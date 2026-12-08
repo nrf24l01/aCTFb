@@ -3305,6 +3305,127 @@ paths:
               path: /api/v2/boards/{boardUuid}/scoreboard/me
       produces:
       - application/json
+  /boards/{boardUuid}/scoreboard/matrix:
+    get:
+      x-error-codes:
+        '401':
+        - UNAUTHORIZED
+        '403':
+        - RATING_HIDDEN
+        - BOARD_ACCESS_DENIED
+        '404':
+        - BOARD_NOT_FOUND
+        '422':
+        - VALIDATION_FAILED
+        '500':
+        - INTERNAL_ERROR
+      tags:
+      - Rating
+      summary: Board scoreboard matrix
+      operationId: getScoreboardMatrix
+      x-required-permissions:
+      - board.read
+      x-scope: board
+      x-scope-params:
+      - boardUuid
+      description: |-
+        Additive, bounded matrix projection of the canonical scoreboard. Row score and place are the
+        exact canonical board totals (accepted scores plus score adjustments plus read-only external
+        awards); they are never recomputed from the returned cells. Columns are the visible tasks of
+        the modules the caller can read right now as a participant (live participation, access group,
+        module audience, ACTIVE availability), paginated independently of the rows. A caller without
+        live participant eligibility (never joined, revoked group/audience, staff preview) still reads
+        the canonical public ranking but receives no columns and no cells. Cells are sparse: an absent
+        cell means no accepted submission for that returned column, and awardedPoints is the frozen
+        accepted score while column points is the current task display value. solvedCount counts only
+        the returned visible columns. History, first blood and event timestamps are not reconstructible
+        and are reported as unavailable rather than invented. Same 403 RATING_HIDDEN gate as the
+        participant scoreboard.
+      parameters:
+      - $ref: '#/parameters/BoardUuidParam'
+      - $ref: '#/parameters/LimitParam'
+      - $ref: '#/parameters/OffsetParam'
+      - $ref: '#/parameters/ColumnLimitParam'
+      - $ref: '#/parameters/ColumnOffsetParam'
+      responses:
+        '200':
+          description: Bounded scoreboard matrix.
+          schema:
+            $ref: '#/definitions/ScoreboardMatrixResponse'
+        '401':
+          description: '401 Unauthorized. Code: UNAUTHORIZED.'
+          schema:
+            $ref: '#/definitions/Http401_Unauthorized_Error'
+          examples:
+            application/json:
+              code: UNAUTHORIZED
+              message: Authentication required or credentials invalid
+              traceId: 00000000-0000-4000-8000-000000000001
+              timestamp: '2026-10-25T00:00:00Z'
+              path: /api/v2/boards/{boardUuid}/scoreboard/matrix
+        '403':
+          description: '403 Forbidden. Code: RATING_HIDDEN, BOARD_ACCESS_DENIED.'
+          schema:
+            $ref: '#/definitions/Http403_RatingHidden_c04579eea0_Error'
+          examples:
+            application/json:
+              code: RATING_HIDDEN
+              message: Rating hidden
+              traceId: 00000000-0000-4000-8000-000000000001
+              timestamp: '2026-10-25T00:00:00Z'
+              path: /api/v2/boards/{boardUuid}/scoreboard/matrix
+          x-examples-by-code:
+            RATING_HIDDEN:
+              code: RATING_HIDDEN
+              message: Rating hidden
+              traceId: 00000000-0000-4000-8000-000000000001
+              timestamp: '2026-10-25T00:00:00Z'
+              path: /api/v2/boards/{boardUuid}/scoreboard/matrix
+            BOARD_ACCESS_DENIED:
+              code: BOARD_ACCESS_DENIED
+              message: Board access denied
+              traceId: 00000000-0000-4000-8000-000000000001
+              timestamp: '2026-10-25T00:00:00Z'
+              path: /api/v2/boards/{boardUuid}/scoreboard/matrix
+        '404':
+          description: '404 Not Found. Code: BOARD_NOT_FOUND.'
+          schema:
+            $ref: '#/definitions/Http404_BoardNotFound_Error'
+          examples:
+            application/json:
+              code: BOARD_NOT_FOUND
+              message: Board not found
+              traceId: 00000000-0000-4000-8000-000000000001
+              timestamp: '2026-10-25T00:00:00Z'
+              path: /api/v2/boards/{boardUuid}/scoreboard/matrix
+        '422':
+          description: '422 Unprocessable Entity. Code: VALIDATION_FAILED.'
+          schema:
+            $ref: '#/definitions/Http422_ValidationFailed_Error'
+          examples:
+            application/json:
+              code: VALIDATION_FAILED
+              message: Validation failed
+              traceId: 00000000-0000-4000-8000-000000000001
+              timestamp: '2026-10-25T00:00:00Z'
+              path: /api/v2/boards/{boardUuid}/scoreboard/matrix
+              fieldErrors:
+              - field: query.columnLimit
+                issue: must be between 1 and 150
+                code: OUT_OF_RANGE
+        '500':
+          description: '500 Internal Server Error. Code: INTERNAL_ERROR.'
+          schema:
+            $ref: '#/definitions/Http500_InternalError_Error'
+          examples:
+            application/json:
+              code: INTERNAL_ERROR
+              message: Internal server error
+              traceId: 00000000-0000-4000-8000-000000000001
+              timestamp: '2026-10-25T00:00:00Z'
+              path: /api/v2/boards/{boardUuid}/scoreboard/matrix
+      produces:
+      - application/json
   /boards/{boardUuid}/audiences/me:
     get:
       x-error-codes:
@@ -25630,6 +25751,26 @@ parameters:
     type: integer
     minimum: 0
     default: 0
+  ColumnLimitParam:
+    name: columnLimit
+    in: query
+    required: false
+    type: integer
+    minimum: 1
+    maximum: 150
+    default: 150
+    description: >-
+      Maximum number of matrix task columns to return. Columns are paginated independently of the
+      ranking rows because one task is one column; out-of-range values return the existing 422
+      VALIDATION_FAILED envelope.
+  ColumnOffsetParam:
+    name: columnOffset
+    in: query
+    required: false
+    type: integer
+    minimum: 0
+    default: 0
+    description: Zero-based matrix column offset in the persisted module/task order.
   CompletionParam:
     name: completion
     in: query
@@ -27101,6 +27242,149 @@ definitions:
       updatedAt:
         type: string
         format: date-time
+  ScoreboardMatrixColumn:
+    type: object
+    description: One matrix column, a visible task in a module the caller can currently read as a participant.
+    required:
+    - taskUuid
+    - moduleUuid
+    - moduleName
+    - category
+    - title
+    - points
+    additionalProperties: false
+    properties:
+      taskUuid:
+        $ref: '#/definitions/UUID'
+      moduleUuid:
+        $ref: '#/definitions/UUID'
+      moduleName:
+        type: string
+        minLength: 1
+        maxLength: 128
+      category:
+        type: string
+        minLength: 1
+        maxLength: 64
+      title:
+        type: string
+        minLength: 1
+        maxLength: 128
+      points:
+        type: integer
+        minimum: 0
+        maximum: 1000000000
+        description: Current task display points, not the frozen awarded score.
+  ScoreboardMatrixCell:
+    type: object
+    description: One solved matrix cell. Absent cells mean no accepted submission for that returned column.
+    required:
+    - taskUuid
+    - awardedPoints
+    additionalProperties: false
+    properties:
+      taskUuid:
+        $ref: '#/definitions/UUID'
+      awardedPoints:
+        type: integer
+        minimum: 0
+        maximum: 1000000000
+        description: Frozen accepted score stored with the accepted submission.
+  ScoreboardMatrixRow:
+    type: object
+    required:
+    - place
+    - subject
+    - score
+    - solvedCount
+    - cells
+    additionalProperties: false
+    properties:
+      place:
+        type: integer
+        minimum: 1
+        description: Canonical merged board place; ties share a place.
+      subject:
+        $ref: '#/definitions/ScoreSubject'
+      score:
+        type: integer
+        description: Canonical merged board total, including adjustments and external awards. Never a sum of the returned cells.
+      solvedCount:
+        type: integer
+        minimum: 0
+        maximum: 150
+        description: Count of returned visible columns this subject has an accepted cell for.
+      cells:
+        type: array
+        items:
+          $ref: '#/definitions/ScoreboardMatrixCell'
+  ScoreboardMatrixResponse:
+    type: object
+    required:
+    - boardUuid
+    - updatedAt
+    - limit
+    - offset
+    - total
+    - columnLimit
+    - columnOffset
+    - columnsTotal
+    - columns
+    - items
+    - scoreSemantics
+    - solvedCountScope
+    - historyAvailable
+    additionalProperties: false
+    properties:
+      boardUuid:
+        $ref: '#/definitions/UUID'
+      updatedAt:
+        type: string
+        format: date-time
+        description: Observation time of this snapshot; not an event timestamp.
+      limit:
+        type: integer
+        minimum: 1
+        maximum: 100
+      offset:
+        type: integer
+        minimum: 0
+      total:
+        type: integer
+        minimum: 0
+        description: Total canonical ranking rows before the row page is applied.
+      columnLimit:
+        type: integer
+        minimum: 1
+        maximum: 150
+      columnOffset:
+        type: integer
+        minimum: 0
+      columnsTotal:
+        type: integer
+        minimum: 0
+        description: Total participant-readable visible task columns before the column page is applied.
+      columns:
+        type: array
+        items:
+          $ref: '#/definitions/ScoreboardMatrixColumn'
+      items:
+        type: array
+        items:
+          $ref: '#/definitions/ScoreboardMatrixRow'
+      scoreSemantics:
+        type: string
+        enum:
+        - BOARD_TOTAL
+        description: Row score/place are the canonical merged board total, not a sum of the returned columns.
+      solvedCountScope:
+        type: string
+        enum:
+        - VISIBLE_COLUMNS
+        description: solvedCount counts only the returned visible columns.
+      historyAvailable:
+        type: boolean
+        description: False while historical scores cannot be reconstructed from real events.
   SubmissionTextPolicy:
     type: object
     required:

@@ -123,9 +123,9 @@ func (h *Handler) AdminListInstances(c *echo.Context) error {
 	if err != nil {
 		return writeError(c, 422, models.ErrorCodeVALIDATIONFAILED, "Validation failed", "limit")
 	}
-	boardID, moduleID, err := optionalFilters(c)
+	boardID, moduleID, field, err := optionalFilters(c)
 	if err != nil {
-		return writeError(c, 422, models.ErrorCodeVALIDATIONFAILED, "Validation failed", "boardUuid")
+		return writeError(c, 422, models.ErrorCodeVALIDATIONFAILED, "Validation failed", field)
 	}
 	items, total, err := h.service.AdminList(c.Request().Context(), actor, boardID, moduleID, limit, offset)
 	if err != nil {
@@ -517,24 +517,32 @@ func pagination(c *echo.Context) (int, int, error) {
 	return limit, offset, nil
 }
 
-func optionalFilters(c *echo.Context) (*uuid.UUID, *uuid.UUID, error) {
+// optionalFilters parses the optional boardUuid/moduleUuid narrowing filters
+// and returns the offending field name for validation errors. A module filter
+// without its board cannot identify a consistent scope, so it is rejected here
+// (and again in the service) instead of widening the listing or failing during
+// authorization.
+func optionalFilters(c *echo.Context) (*uuid.UUID, *uuid.UUID, string, error) {
 	var boardID *uuid.UUID
 	var moduleID *uuid.UUID
 	if raw := c.QueryParam("boardUuid"); raw != "" {
 		parsed, err := uuid.Parse(raw)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, "boardUuid", err
 		}
 		boardID = &parsed
 	}
 	if raw := c.QueryParam("moduleUuid"); raw != "" {
 		parsed, err := uuid.Parse(raw)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, "moduleUuid", err
 		}
 		moduleID = &parsed
 	}
-	return boardID, moduleID, nil
+	if moduleID != nil && boardID == nil {
+		return nil, nil, "moduleUuid", errors.New("boardUuid is required when moduleUuid is set")
+	}
+	return boardID, moduleID, "", nil
 }
 
 func pathUUID(c *echo.Context, name string) (uuid.UUID, error) {

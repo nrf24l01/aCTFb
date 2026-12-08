@@ -54,6 +54,16 @@ const maxLength = computed(
   () => props.task.submission.text?.maxLength ?? SERVER_DEFAULT_FLAG_MAX_LENGTH,
 )
 const minLength = computed(() => props.task.submission.text?.minLength ?? 1)
+/**
+ * The default 1..1_000_000 policy is not useful help, so it is not printed as a
+ * constant hint. A hint appears only when the task declares real bounds, and an
+ * out-of-range message only appears when a value actually violates them.
+ */
+const boundsHint = computed(() =>
+  minLength.value === 1 && maxLength.value === SERVER_DEFAULT_FLAG_MAX_LENGTH
+    ? undefined
+    : `${minLength.value}–${maxLength.value} characters.`,
+)
 const canSubmit = computed(
   () => supportsFlag.value && (props.task.status === 'AVAILABLE' || props.task.status === 'SOLVED'),
 )
@@ -174,12 +184,18 @@ async function retry() {
         </AlertDescription>
       </Alert>
 
-      <form v-if="!task.solved && canSubmit" class="space-y-3" novalidate @submit.prevent="submit">
+      <form
+        v-if="!task.solved && canSubmit"
+        class="flag-submit"
+        novalidate
+        @submit.prevent="submit"
+      >
         <FormField
           label="Flag"
           for-id="task-flag"
           :error="fieldError"
-          :hint="`${minLength}–${maxLength} characters.`"
+          :hint="boundsHint"
+          class="min-w-0 flex-1 sm:max-w-md"
         >
           <Input
             id="task-flag"
@@ -193,7 +209,7 @@ async function retry() {
             :disabled="pending"
           />
         </FormField>
-        <Button type="submit" :disabled="pending || !answer.trim()">
+        <Button type="submit" class="flag-submit__button" :disabled="pending || !answer.trim()">
           {{ pending ? 'Checking…' : 'Submit flag' }}
         </Button>
       </form>
@@ -204,3 +220,28 @@ async function retry() {
     </div>
   </section>
 </template>
+
+<style scoped>
+/*
+ * A flag answer is a short value: input and Submit share one row on desktop so
+ * the input never becomes a 1500px field, and stack at narrow widths.
+ */
+.flag-submit {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+@media (min-width: 640px) {
+  .flag-submit {
+    flex-direction: row;
+    align-items: flex-start;
+    gap: 0.75rem;
+  }
+
+  /* Align the button with the input, below the persistent field label. */
+  .flag-submit__button {
+    margin-top: 1.375rem;
+  }
+}
+</style>

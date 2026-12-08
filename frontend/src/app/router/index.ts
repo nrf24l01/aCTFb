@@ -58,16 +58,19 @@ const router = createRouter({
           component: () => import('@/features/boards/pages/ScoreboardPage.vue'),
         },
         {
+          // The module grid is the durable workspace. A selected task is an
+          // overlay driven by `?task=<uuid>` on this same route, so opening and
+          // closing it never remounts the grid or loses filter/scroll state.
           path: 'boards/:boardUuid/modules/:moduleUuid',
+          name: 'module',
           component: () => import('@/features/boards/pages/ModuleWorkspace.vue'),
-          children: [
-            { path: '', name: 'module', component: { render: () => null } },
-            {
-              path: 'tasks/:taskUuid',
-              name: 'task',
-              component: () => import('@/features/boards/pages/TaskPage.vue'),
-            },
-          ],
+        },
+        {
+          // Canonical standalone task page for new tabs, shared links and long
+          // work. Always the full page: never a forced grid or split pane.
+          path: 'boards/:boardUuid/modules/:moduleUuid/tasks/:taskUuid',
+          name: 'task',
+          component: () => import('@/features/boards/pages/TaskPage.vue'),
         },
         {
           path: 'boards/:boardUuid/modules/:moduleUuid/pentest',
@@ -201,10 +204,15 @@ const router = createRouter({
   ],
   scrollBehavior(to, from, savedPosition) {
     if (savedPosition) return savedPosition
-    const workspace = (name: unknown) => name === 'module' || name === 'task'
-    if (workspace(to.name) && workspace(from.name) &&
+    // Opening/closing the task overlay only changes the query of the same module
+    // entry: keep the participant's scroll position untouched. A real page change
+    // (standalone task, another module) starts at the top.
+    if (
+      to.name === 'module' &&
+      from.name === 'module' &&
       to.params.boardUuid === from.params.boardUuid &&
-      to.params.moduleUuid === from.params.moduleUuid) return false
+      to.params.moduleUuid === from.params.moduleUuid
+    ) return false
     return { top: 0 }
   },
 })

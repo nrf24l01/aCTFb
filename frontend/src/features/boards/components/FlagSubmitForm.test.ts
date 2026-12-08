@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import FlagSubmitForm from '@/features/boards/components/FlagSubmitForm.vue'
@@ -314,5 +316,49 @@ describe('FlagSubmitForm', () => {
     expect(icon.exists()).toBe(true)
     expect(icon.attributes('class') ?? '').not.toContain('text-')
     expect(wrapper.html()).not.toContain('text-pine')
+  })
+})
+describe('FlagSubmitForm compact composer', () => {
+  it('does not print the default 1–1_000_000 policy as constant help', () => {
+    const wrapper = mountForm()
+
+    expect(wrapper.text()).not.toContain('1–1000000 characters')
+    expect(wrapper.text()).not.toContain('1000000 characters')
+    expect(wrapper.get('#task-flag').attributes('maxlength')).toBe('1000000')
+    wrapper.unmount()
+  })
+
+  it('shows a hint only for real declared bounds', () => {
+    const wrapper = mount(FlagSubmitForm, {
+      props: {
+        boardUuid: 'board-1',
+        moduleUuid: 'module-1',
+        task: {
+          ...task,
+          submission: {
+            mode: 'TEXT',
+            checker: 'AUTOMATIC',
+            text: { required: true, minLength: 5, maxLength: 200 },
+            files: null,
+          },
+        },
+      },
+    })
+
+    expect(wrapper.text()).toContain('5–200 characters.')
+    wrapper.unmount()
+  })
+
+  it('keeps input and Submit in one desktop row without a fixed-height field', () => {
+    const wrapper = mountForm()
+    const form = wrapper.get('form')
+
+    expect(form.classes()).toContain('flag-submit')
+    expect(form.get('div').classes()).toContain('flex-1')
+    expect(wrapper.findAll('button').find((button) => button.text().includes('Submit flag'))!.classes())
+      .toContain('flag-submit__button')
+    const source = readFileSync(resolve(process.cwd(), 'src/features/boards/components/FlagSubmitForm.vue'), 'utf8')
+    expect(source).toMatch(/@media \(min-width: 640px\)[\s\S]*flex-direction: row/)
+    wrapper.unmount()
   })
 })

@@ -1,8 +1,8 @@
 import { expect, test, type APIRequestContext, type BrowserContext, type Locator, type Page } from '@playwright/test'
 
 /**
- * Desktop authoring (Task 1) and workspace (Task 2) geometry, measured in a
- * real browser.
+ * Authoring (Task 1) and workspace (Task 2) geometry, measured in a real
+ * browser against the v3 surfaces.
  *
  *   ACTFB_E2E=1 \
  *   E2E_BASE_URL=http://127.0.0.1:5173 \
@@ -12,11 +12,16 @@ import { expect, test, type APIRequestContext, type BrowserContext, type Locator
  *   [E2E_SCREENSHOT_DIR=/tmp/opencode/desktop-workspaces/task2] \
  *   bun run test:e2e -- desktop-workspaces.spec.ts
  *
- * Task 1 covers the four authoring surfaces (three dialogs and the site
- * introduction). Task 2 covers the shared page container, the reader/organizer
- * boards, the module/task workspaces and the administration catalog. Fixtures
- * are created through the real HTTP API; no SQL and no token in browser
- * storage.
+ * Task 1 covers the authoring surfaces. Since the v3 quality pass these are
+ * full pages (`/admin/boards/:uuid/settings`, `.../modules/new`,
+ * `.../modules/:uuid/tasks/new`) sharing one `[data-slot="authoring-layout"]`
+ * with a 320px settings rail, plus the site introduction form. The measured
+ * geometry therefore comes from the page container, not from a 1200px dialog.
+ *
+ * Task 2 covers the shared page container, the reader/organizer boards, the
+ * module workspace (modal-first task overlay plus the canonical standalone task
+ * page) and the administration catalog. Fixtures are created through the real
+ * HTTP API; no SQL and no token in browser storage.
  */
 const enabled = process.env.ACTFB_E2E === '1'
 const apiUrl = (process.env.E2E_API_URL || 'http://127.0.0.1:8080/api/v2').replace(/\/+$/, '')
@@ -89,6 +94,23 @@ async function signIn(page: Page, username: string, password: string): Promise<v
   await expect(page).toHaveURL(/\/boards/)
 }
 
+/**
+ * The auth endpoints are rate limited per IP (60 refreshes per minute) and every
+ * hard navigation boots the SPA, which refreshes the access token once. A
+ * full-file run can cross that budget, so a navigation that lands on the sign-in
+ * page because of a RATE_LIMITED refresh waits out the window and retries
+ * instead of reporting a geometry failure. A real session loss still surfaces on
+ * the next assertion.
+ */
+async function navigate(page: Page, path: string): Promise<void> {
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    await page.goto(path)
+    if (!new URL(page.url()).pathname.startsWith('/sign-in')) return
+    if (await page.getByText(/Too many attempts/).count() === 0) return
+    await page.waitForTimeout(16_000)
+  }
+}
+
 async function box(locator: Locator): Promise<Box> {
   return locator.evaluate((element) => {
     const rect = element.getBoundingClientRect()
@@ -119,8 +141,9 @@ async function capture(page: Page, name: string): Promise<void> {
 
 /**
  * Usable page width: the shared PageContainer is the last direct div in
- * `main`; its content box excludes the 24px desktop side padding. This is the
- * width the CSS container queries see, not `window.innerWidth`.
+ * `main`; its content box excludes the desktop side padding. This is the width
+ * the CSS container queries see, not `window.innerWidth`. Administration pages
+ * keep the persistent 232px shell sidebar, the participant shell has none.
  */
 async function pageContentWidth(page: Page): Promise<number> {
   return page.evaluate(() => {
@@ -149,6 +172,11 @@ async function cardTracks(locator: Locator): Promise<{ columns: number; rows: nu
   }
 }
 
+/** Track count of a grid from its computed `grid-template-columns`. */
+async function gridTracks(locator: Locator): Promise<number> {
+  return locator.evaluate((element) => getComputedStyle(element).gridTemplateColumns.split(' ').filter(Boolean).length)
+}
+
 /**
  * Real catalog fixtures through the documented authoring API. The catalog is
  * always available on the default profile (runtime instances are the separate
@@ -157,7 +185,7 @@ async function cardTracks(locator: Locator): Promise<{ columns: number; rows: nu
  * `ownTarget` is how many templates *this run* owns: the first call guarantees
  * three, the second six. The catalog itself is shared with the root
  * default-profile suite (which creates exactly one template on a fresh CI
- * database), so the grid is always asserted against the real total and against
+ * database), so the list is always asserted against the real total and against
  * the run's own record count, never against a hard-coded catalog size.
  */
 async function createCatalogTemplates(
@@ -201,11 +229,6 @@ async function createCatalogTemplates(
   return { items, created }
 }
 
-/** Rows a three-column grid needs for `count` cards. */
-function gridRows(count: number, columns: number): number {
-  return Math.ceil(count / columns)
-}
-
 /** `getBoundingClientRect` is visually scaled under CSS `zoom`; undo that for layout geometry. */
 async function zoomedBox(locator: Locator, zoom: number): Promise<Box> {
   const rect = await box(locator)
@@ -247,87 +270,97 @@ async function emulateBrowserZoomLayout(page: Page): Promise<() => Promise<void>
   }
 }
 
-async function openBoardDialog(page: Page): Promise<Locator> {
-  await page.getByRole('button', { name: 'Edit board' }).click()
-  const dialog = page.getByRole('dialog')
-  await expect(dialog.locator('#board-description')).toBeVisible()
-  await expect(dialog.locator('.ProseMirror')).toBeVisible()
-  return dialog
+/**
+ * v3 authoring surfaces are full pages, not dialogs: the board, module and task
+ * editors have their own routes. These helpers open the real page through the
+ * shared authoring form and return that form as the measurement scope.
+ */
+async function openBoardEditor(page: Page, boardUuid: string): Promise<Locator> {
+  await navigate(page, `/admin/boards/${boardUuid}/settings`)
+  await expect(page.getByRole('heading', { name: 'Edit board' })).toBeVisible()
+  const form = page.locator('form.authoring-body')
+  await expect(form.locator('#board-description')).toBeVisible()
+  await expect(form.locator('.ProseMirror')).toBeVisible()
+  return form
 }
 
-async function openModuleDialog(page: Page): Promise<Locator> {
-  await page.getByRole('button', { name: 'Create module' }).first().click()
-  const dialog = page.getByRole('dialog')
-  await expect(dialog.locator('#module-name')).toBeVisible()
-  await expect(dialog.locator('.ProseMirror')).toBeVisible()
-  return dialog
+async function openModuleEditor(page: Page, boardUuid: string): Promise<Locator> {
+  await navigate(page, `/admin/boards/${boardUuid}/modules/new`)
+  await expect(page.getByRole('heading', { name: 'Create module' })).toBeVisible()
+  const form = page.locator('form.authoring-body')
+  await expect(form.locator('#module-name')).toBeVisible()
+  await expect(form.locator('.ProseMirror')).toBeVisible()
+  return form
+}
+
+async function openTaskEditor(page: Page, boardUuid: string, moduleUuid: string): Promise<Locator> {
+  await navigate(page, `/admin/boards/${boardUuid}/modules/${moduleUuid}/tasks/new`)
+  await expect(page.getByRole('heading', { name: 'New task' })).toBeVisible()
+  await expect(page.locator('#task-title')).toBeVisible()
+  await expect(page.locator('.ProseMirror')).toBeVisible()
+  return page.locator('form').first()
+}
+
+/** Cancel is a link back to the Studio; unsaved work asks exactly once. */
+async function leaveEditor(page: Page, scope: Locator): Promise<void> {
+  await scope.getByRole('link', { name: 'Cancel' }).click()
+  const discard = page.getByRole('button', { name: 'Discard changes' })
+  if (await discard.isVisible().catch(() => false)) await discard.click()
+  await expect(page).toHaveURL(/\/admin\/boards\/[0-9a-f-]{36}(\?.*)?$/)
 }
 
 async function moduleSection(page: Page, name: string): Promise<Locator> {
   return page.getByRole('heading', { name, exact: true }).locator('xpath=ancestor::section[1]')
 }
 
-async function openTaskDialog(page: Page, moduleName: string): Promise<Locator> {
-  const section = await moduleSection(page, moduleName)
-  await section.getByRole('button', { name: 'Create task' }).click()
-  const dialog = page.getByRole('dialog')
-  await expect(dialog.locator('#task-title')).toBeVisible()
-  await expect(dialog.locator('.ProseMirror')).toBeVisible()
-  return dialog
-}
-
-async function closeDialog(page: Page, dialog: Locator): Promise<void> {
-  await dialog.getByRole('button', { name: 'Cancel' }).click()
-  const discard = page.getByRole('button', { name: 'Discard changes' })
-  if (await discard.isVisible().catch(() => false)) await discard.click()
-  await expect(dialog).toBeHidden()
-}
-
 /** Canonical code enrollment through the product UI, never a request mock. */
 async function joinBoard(page: Page, joinCode: string): Promise<void> {
-  const join = page.getByRole('button', { name: 'Enter board code' })
+  // The v3 board page joins through the "Join this board" entry; the joined
+  // state is confirmed by the persistent Joined badge (Leave lives in a menu).
+  const join = page.getByRole('button', { name: 'Join this board' })
   if (!(await join.isVisible().catch(() => false))) return
   await join.click()
   const dialog = page.getByRole('dialog')
   await dialog.getByLabel('Board code').fill(joinCode)
   await dialog.getByRole('button', { name: 'Join', exact: true }).click()
-  await expect(page.getByRole('button', { name: 'Leave board' })).toBeVisible()
+  await expect(page.getByText('Joined', { exact: true })).toBeVisible()
 }
 
-async function assertSingleScroller(dialog: Locator): Promise<Locator> {
-  const scrollers = dialog.locator('[data-slot="authoring-scroll"]')
-  await expect(scrollers).toHaveCount(1)
-  const scroller = scrollers.first()
-  expect(await scroller.evaluate((element) => getComputedStyle(element).overflowY)).toBe('auto')
-  // Header and footer stay outside the one scrolling body.
-  expect(await dialog.locator('[data-slot="dialog-header"]').evaluate((element) =>
-    element.closest('[data-slot="authoring-scroll"]') === null)).toBe(true)
-  expect(await dialog.locator('[data-slot="dialog-footer"]').evaluate((element) =>
-    element.closest('[data-slot="authoring-scroll"]') === null)).toBe(true)
-  return scroller
+/**
+ * A full-page editor scrolls the document: there is no inner authoring scroller
+ * any more, so the form must not clip its own content and must not reintroduce
+ * the dialog's `authoring-scroll` region.
+ */
+async function assertPageIsTheScroller(scope: Locator): Promise<void> {
+  await expect(scope.locator('[data-slot="authoring-scroll"]')).toHaveCount(0)
+  const metrics = await scope.evaluate((element) => ({
+    scrollHeight: element.scrollHeight,
+    clientHeight: element.clientHeight,
+  }))
+  expect(metrics.scrollHeight).toBeLessThanOrEqual(metrics.clientHeight + 1)
 }
 
-async function assertColumns(dialog: Locator, expectedRail: number): Promise<void> {
-  const layout = dialog.locator('[data-slot="authoring-layout"]')
-  const main = dialog.locator('[data-slot="authoring-main"]')
-  const settings = dialog.locator('[data-slot="authoring-settings"]')
+/** Real column geometry of the shared authoring layout: main + 24px gap + rail. */
+async function assertAuthoringColumns(scope: Locator, expectedRail: number): Promise<void> {
+  const layout = scope.locator('[data-slot="authoring-layout"]')
+  const main = scope.locator('[data-slot="authoring-main"]')
+  const settings = scope.locator('[data-slot="authoring-settings"]')
   const layoutBox = await box(layout)
   const mainBox = await box(main)
   const settingsBox = await box(settings)
 
-  // Real column geometry, not class names: equal top edge, 320px rail and a
-  // 24px gap that together fill the container exactly.
   expect(Math.abs(mainBox.top - settingsBox.top)).toBeLessThanOrEqual(1)
   expect(Math.abs(settingsBox.width - expectedRail)).toBeLessThanOrEqual(1)
   expect(Math.abs(settingsBox.left - mainBox.right - 24)).toBeLessThanOrEqual(1)
   expect(Math.abs(mainBox.width + 24 + settingsBox.width - layoutBox.width)).toBeLessThanOrEqual(1)
+  expect(Math.abs(settingsBox.right - layoutBox.right)).toBeLessThanOrEqual(1)
   expect(layoutBox.width).toBeGreaterThanOrEqual(1040)
 }
 
-async function assertStacked(dialog: Locator, expectedWidth?: number): Promise<void> {
-  const layout = dialog.locator('[data-slot="authoring-layout"]')
-  const main = dialog.locator('[data-slot="authoring-main"]')
-  const settings = dialog.locator('[data-slot="authoring-settings"]')
+async function assertAuthoringStacked(scope: Locator, expectedWidth?: number): Promise<void> {
+  const layout = scope.locator('[data-slot="authoring-layout"]')
+  const main = scope.locator('[data-slot="authoring-main"]')
+  const settings = scope.locator('[data-slot="authoring-settings"]')
   const layoutBox = await box(layout)
   const mainBox = await box(main)
   const settingsBox = await box(settings)
@@ -339,6 +372,10 @@ async function assertStacked(dialog: Locator, expectedWidth?: number): Promise<v
   expect(Math.abs(settingsBox.width - layoutBox.width)).toBeLessThanOrEqual(1)
   expect(Math.abs(mainBox.left - settingsBox.left)).toBeLessThanOrEqual(1)
   expect(settingsBox.top).toBeGreaterThanOrEqual(mainBox.bottom - 1)
+}
+
+async function documentWidth(page: Page): Promise<number> {
+  return page.evaluate(() => document.documentElement.scrollWidth)
 }
 
 test.describe('desktop authoring workspaces', () => {
@@ -480,8 +517,8 @@ test.describe('desktop authoring workspaces', () => {
     for (const index of [2, 3, 4, 5, 6]) {
       await createFlagTask(flagModuleUuid, `Workspace task ${index}`, `Task ${index} description.`)
     }
-    // A single unbroken token: the administrative table may only scroll inside
-    // its own panel, never widen the document.
+    // A single unbroken token: the studio table wraps it inside its own column
+    // instead of widening the page or clipping the title.
     await createFlagTask(longModuleUuid, `Long${'L'.repeat(120)}`, 'Long token fixture.')
 
     await json(request, 'POST', `/admin/boards/${board.uuid}/actions`, { action: 'PUBLISH' }, token)
@@ -515,64 +552,64 @@ test.describe('desktop authoring workspaces', () => {
     await participantContext?.close()
   })
 
-  test('board and module dialogs are 1200px with a 320px rail and one scroller at 1440', async () => {
+  test('board and module editors split into a 320px settings rail and keep the page as the only scroller at 1440', async () => {
     const page = adminPage
     test.skip(test.info().project.name !== 'chromium', 'Desktop geometry runs in the chromium project')
     await page.setViewportSize({ width: 1440, height: 900 })
-    await page.goto(`/admin/boards/${fixture.boardUuid}`)
+
+    // v3: board settings is a page, so the authoring layout fills the page
+    // container (1160 usable at 1440 with the 232px shell sidebar) instead of a
+    // 1200px dialog.
+    const boardForm = await openBoardEditor(page, fixture.boardUuid)
+    expect(Math.abs((await pageContentWidth(page)) - 1160)).toBeLessThanOrEqual(1)
+    const boardLayout = await box(boardForm.locator('[data-slot="authoring-layout"]'))
+    expect(Math.abs(boardLayout.width - 1160)).toBeLessThanOrEqual(1)
+    expect(Math.abs(boardLayout.left - 256)).toBeLessThanOrEqual(1)
+    expect(Math.abs(boardLayout.right - 1416)).toBeLessThanOrEqual(1)
+    await assertAuthoringColumns(boardForm, 320)
+    expect(Math.abs((await box(boardForm.locator('[data-slot="authoring-main"]'))).width - 816))
+      .toBeLessThanOrEqual(1)
+    await assertPageIsTheScroller(boardForm)
+    expect(await documentWidth(page)).toBe(1440)
+
+    // The save action is a real page control, reachable at the end of the form.
+    const save = boardForm.getByRole('button', { name: 'Save changes' })
+    await save.scrollIntoViewIfNeeded()
+    await expect(save).toBeInViewport()
+    expect((await box(save)).height).toBeGreaterThanOrEqual(36)
+    await screenshot(page, 'board-editor-1440')
+    await leaveEditor(page, boardForm)
     await expect(page.getByRole('heading', { name: fixture.boardName })).toBeVisible()
 
-    const boardDialog = await openBoardDialog(page)
-    const dialogBox = await box(boardDialog)
-    expect(Math.abs(dialogBox.width - 1200)).toBeLessThanOrEqual(1)
-    expect(dialogBox.left).toBeGreaterThanOrEqual(24)
-    expect(1440 - dialogBox.right).toBeGreaterThanOrEqual(24)
-    const boardScroller = await assertSingleScroller(boardDialog)
-    await assertColumns(boardDialog, 320)
-
-    // The footer is outside the scroller and stays reachable; scrolling the
-    // body reveals the last rail field without a second scroll region.
-    const footer = boardDialog.locator('[data-slot="dialog-footer"]')
-    const footerBox = await box(footer)
-    expect(footerBox.bottom).toBeLessThanOrEqual(900)
-    await boardScroller.evaluate((element) => {
-      element.scrollTop = element.scrollHeight
-    })
-    const settings = boardDialog.locator('[data-slot="authoring-settings"]')
-    const scrollerBox = await box(boardScroller)
-    const settingsBox = await box(settings)
-    expect(settingsBox.bottom).toBeLessThanOrEqual(scrollerBox.bottom + 1)
-    expect((await box(footer)).bottom).toBeLessThanOrEqual(900)
-    await screenshot(page, 'board-dialog-1440')
-    await closeDialog(page, boardDialog)
-
-    const moduleDialog = await openModuleDialog(page)
-    expect(Math.abs((await box(moduleDialog)).width - 1200)).toBeLessThanOrEqual(1)
-    await assertSingleScroller(moduleDialog)
-    await assertColumns(moduleDialog, 320)
-    await screenshot(page, 'module-dialog-1440')
-    await closeDialog(page, moduleDialog)
+    const moduleForm = await openModuleEditor(page, fixture.boardUuid)
+    const moduleLayout = await box(moduleForm.locator('[data-slot="authoring-layout"]'))
+    expect(Math.abs(moduleLayout.width - 1160)).toBeLessThanOrEqual(1)
+    await assertAuthoringColumns(moduleForm, 320)
+    await assertPageIsTheScroller(moduleForm)
+    await expect(moduleForm.locator('#module-name')).toBeVisible()
+    await expect(moduleForm.locator('.ProseMirror')).toHaveCount(1)
+    await screenshot(page, 'module-editor-1440')
+    await leaveEditor(page, moduleForm)
+    await expect(page.getByRole('heading', { name: fixture.boardName })).toBeVisible()
   })
 
-  test('task dialog is 1360px at 1920 and keeps one editor, selection and undo across width changes', async () => {
+  test('task editor page is 1552 wide at 1920 and keeps one editor, selection and undo across width changes', async () => {
     const page = adminPage
     test.skip(test.info().project.name !== 'chromium', 'Desktop geometry runs in the chromium project')
     await page.setViewportSize({ width: 1920, height: 1080 })
-    await page.goto(`/admin/boards/${fixture.boardUuid}`)
-    await expect(page.getByRole('heading', { name: fixture.boardName })).toBeVisible()
 
-    const taskDialog = await openTaskDialog(page, 'Workspace FLAG')
-    await expect(taskDialog.getByRole('tab')).toHaveCount(0)
-    const dialogBox = await box(taskDialog)
-    expect(Math.abs(dialogBox.width - 1360)).toBeLessThanOrEqual(1)
-    expect(dialogBox.left).toBeGreaterThanOrEqual(24)
-    expect(1920 - dialogBox.right).toBeGreaterThanOrEqual(24)
-    await assertSingleScroller(taskDialog)
-    await assertColumns(taskDialog, 320)
-    await screenshot(page, 'task-dialog-1920')
+    const form = await openTaskEditor(page, fixture.boardUuid, fixture.flagModuleUuid)
+    // v3 task authoring is tabbed on one page (Content/Submission/Files/Settings)
+    // with the editor in the page column, not a 1360px dialog with a rail.
+    const tabs = page.getByRole('tab')
+    await expect(tabs).toHaveCount(4)
+    expect(await tabs.allInnerTexts()).toEqual(['Content', 'Submission', 'Files', 'Settings'])
+    expect(Math.abs((await pageContentWidth(page)) - 1552)).toBeLessThanOrEqual(1)
+    expect(Math.abs((await box(form)).width - 1552)).toBeLessThanOrEqual(1)
 
-    const editor = taskDialog.locator('.ProseMirror')
+    const editor = page.locator('.ProseMirror')
     await expect(editor).toHaveCount(1)
+    expect(Math.abs((await box(editor)).width - 1550)).toBeLessThanOrEqual(2)
     await editor.evaluate((element) => {
       element.dataset.editorInstance = 'kept'
     })
@@ -583,75 +620,106 @@ test.describe('desktop authoring workspaces', () => {
     await expect(editor).not.toContainText('Undoable')
     await page.keyboard.press('Control+Shift+z')
     await expect(editor).toContainText('Undoable')
+    await screenshot(page, 'task-editor-1920')
 
-    // Shrink below the 1040px body threshold: the same DOM editor must survive
-    // the stack, with its undo history and selection still working.
-    await page.setViewportSize({ width: 1100, height: 900 })
-    await expect.poll(async () => Math.round((await box(taskDialog)).width)).toBeLessThanOrEqual(1053)
-    await expect(taskDialog.locator('.ProseMirror')).toHaveCount(1)
-    expect(await taskDialog.locator('.ProseMirror').evaluate((element) =>
+    // Shrink to the 1024 admin column: the same DOM editor survives, now at the
+    // 744px page width, and nothing overflows the document.
+    await page.setViewportSize({ width: 1024, height: 900 })
+    await expect.poll(() => pageContentWidth(page)).toBe(744)
+    await expect(page.locator('.ProseMirror')).toHaveCount(1)
+    expect(await page.locator('.ProseMirror').evaluate((element) =>
       (element as HTMLElement).dataset.editorInstance)).toBe('kept')
-    await assertStacked(taskDialog)
-    await taskDialog.locator('.ProseMirror').click()
+    expect(Math.abs((await box(page.locator('.ProseMirror'))).width - 742)).toBeLessThanOrEqual(2)
+    expect(await documentWidth(page)).toBe(1024)
+    await page.locator('.ProseMirror').click()
     await page.keyboard.type(' again')
-    await expect(taskDialog.locator('.ProseMirror')).toContainText('again')
+    await expect(page.locator('.ProseMirror')).toContainText('again')
     await page.keyboard.press('Control+z')
-    await expect(taskDialog.locator('.ProseMirror')).not.toContainText('again')
+    await expect(page.locator('.ProseMirror')).not.toContainText('again')
+    await screenshot(page, 'task-editor-1024')
 
-    // Grow back: still one editor and the same two-column geometry.
+    // Grow back: still one editor instance and the wider page column.
     await page.setViewportSize({ width: 1440, height: 900 })
-    await expect.poll(async () => Math.round((await box(taskDialog)).width)).toBeGreaterThanOrEqual(1359)
-    await expect(taskDialog.locator('.ProseMirror')).toHaveCount(1)
-    expect(await taskDialog.locator('.ProseMirror').evaluate((element) =>
+    await expect.poll(() => pageContentWidth(page)).toBe(1160)
+    await expect(page.locator('.ProseMirror')).toHaveCount(1)
+    expect(await page.locator('.ProseMirror').evaluate((element) =>
       (element as HTMLElement).dataset.editorInstance)).toBe('kept')
-    await assertColumns(taskDialog, 320)
-    await screenshot(page, 'task-dialog-1440')
-    await closeDialog(page, taskDialog)
+    expect(Math.abs((await box(page.locator('.ProseMirror'))).width - 1158)).toBeLessThanOrEqual(2)
+    await screenshot(page, 'task-editor-1440')
+    await leaveEditor(page, form)
+    await expect(page.getByRole('heading', { name: fixture.boardName })).toBeVisible()
   })
 
-  test('long MANUAL and INSTANCE task forms keep their fields in the settings rail', async () => {
+  test('MANUAL and INSTANCE task forms keep their fields on their own page tabs', async () => {
     const page = adminPage
     test.skip(test.info().project.name !== 'chromium', 'Desktop geometry runs in the chromium project')
     await page.setViewportSize({ width: 1920, height: 1080 })
-    await page.goto(`/admin/boards/${fixture.boardUuid}`)
-    await expect(page.getByRole('heading', { name: fixture.boardName })).toBeVisible()
 
-    const manualDialog = await openTaskDialog(page, 'Workspace MANUAL')
-    await assertSingleScroller(manualDialog)
-    await assertColumns(manualDialog, 320)
-    await expect(manualDialog.getByRole('tab')).toHaveCount(0)
-    await expect(manualDialog.locator('[data-slot="authoring-main"] #task-description')).toBeVisible()
-    await expect(manualDialog.locator('[data-slot="authoring-settings"] #task-choice')).toBeVisible()
-    await expect(manualDialog.locator('[data-slot="authoring-settings"] #task-text-min')).toBeVisible()
-    await screenshot(page, 'task-dialog-manual-1920')
-    await closeDialog(page, manualDialog)
+    const manualForm = await openTaskEditor(page, fixture.boardUuid, fixture.manualModuleUuid)
+    const contentWidth = await pageContentWidth(page)
+    expect(contentWidth).toBe(1552)
+    // Content owns the description editor; the submission policy and the
+    // identity fields live on their own tabs, all in the same page column.
+    await expect(page.locator('[data-slot="authoring-main"]')).toHaveCount(0)
+    await expect(page.locator('#task-description')).toBeVisible()
+    expect(Math.abs((await box(page.locator('#task-description'))).width - contentWidth)).toBeLessThanOrEqual(2)
+    await page.getByRole('tab', { name: 'Submission' }).click()
+    await expect(page.locator('#task-choice')).toBeVisible()
+    await expect(page.locator('#task-text-min')).toBeVisible()
+    expect(Math.abs((await box(page.locator('#task-choice'))).width - contentWidth)).toBeLessThanOrEqual(2)
+    // Accepting files is a real policy choice: the file constraints then exist
+    // on the Files tab instead of being hidden behind the TEXT default.
+    await page.locator('#task-choice').selectOption('BOTH')
+    await page.getByRole('tab', { name: 'Files' }).click()
+    await expect(page.locator('#task-files-min')).toBeVisible()
+    await page.getByRole('tab', { name: 'Settings' }).click()
+    await expect(page.locator('#task-points')).toBeVisible()
+    expect(Math.abs((await box(page.locator('#task-points'))).width - contentWidth)).toBeLessThanOrEqual(2)
+    await screenshot(page, 'task-editor-manual-1920')
+    await leaveEditor(page, manualForm)
 
     // Runtime instances are the separate switch: the default profile disables
-    // `deployment.enabled`, so the approved-template binding endpoint is not
-    // registered and the dialog says so honestly. The authoring *catalog* stays
-    // available and is measured with real templates in the catalog test.
-    const instanceDialog = await openTaskDialog(page, 'Workspace INSTANCE')
-    await assertSingleScroller(instanceDialog)
-    await assertColumns(instanceDialog, 320)
-    const instanceMain = instanceDialog.locator('[data-slot="authoring-main"]')
-    await expect(instanceMain).toContainText('Could not load approved templates')
-    await expect(instanceMain).not.toContainText('Template management is disabled')
+    // `deployment.enabled`, so no approved version is bound and the Runtime tab
+    // reports the honest empty state (never a fake success, never a disabled
+    // feature claim). The authoring *catalog* stays available and is measured
+    // with real templates in the catalog test.
+    const instanceForm = await openTaskEditor(page, fixture.boardUuid, fixture.instanceModuleUuid)
+    await expect(page.getByRole('tab')).toHaveCount(5)
+    await expect(page.getByRole('tab', { name: 'Runtime' })).toBeVisible()
+    await page.getByRole('tab', { name: 'Runtime' }).click()
+    const runtimePanel = page.getByRole('tabpanel', { name: 'Runtime' })
+    await expect(runtimePanel).toContainText('No approved template version is available for this module.')
+    await expect(runtimePanel).not.toContainText('Template management is disabled')
+    await expect(runtimePanel.getByRole('link', { name: 'Open deployment templates' })).toBeVisible()
     const binding = await page.request.get(
-      `/api/v2/boards/${fixture.boardUuid}/modules/${fixture.instanceModuleUuid}/instance-templates`,
+      `${apiUrl}/boards/${fixture.boardUuid}/modules/${fixture.instanceModuleUuid}/instance-templates`,
+      { headers: { Authorization: `Bearer ${adminToken}` } },
     )
-    expect(binding.status()).toBe(404)
-    await expect(instanceDialog.locator('[data-slot="authoring-settings"]').getByText('Lifetime', { exact: true })).toBeVisible()
-    await instanceDialog.locator('[data-slot="authoring-settings"]').getByRole('button', { name: 'Custom' }).click()
-    await expect(instanceDialog.locator('[data-slot="authoring-settings"] #task-lifetime-initial')).toBeVisible()
-    await screenshot(page, 'task-dialog-instance-1920')
-    await closeDialog(page, instanceDialog)
+    // The API the page reads agrees with the empty state: no approved version
+    // is bound to this fresh module.
+    expect(binding.status()).toBe(200)
+    expect(((await binding.json()) as { items: unknown[] }).items).toHaveLength(0)
+    await expect(runtimePanel.getByText('Lifetime', { exact: true })).toBeVisible()
+    await runtimePanel.getByRole('group', { name: 'Lifetime policy' }).getByRole('button', { name: 'Custom' }).click()
+    await expect(page.locator('#task-lifetime-initial')).toBeVisible()
+    // The lifetime override is a real number field beside its unit select, both
+    // inside the page column.
+    const lifetimeBox = await box(page.locator('#task-lifetime-initial'))
+    expect(lifetimeBox.width).toBeGreaterThan(100)
+    expect(lifetimeBox.width).toBeLessThanOrEqual(contentWidth)
+    const unit = page.getByRole('combobox', { name: 'Lifetime unit' })
+    await expect(unit).toBeVisible()
+    expect((await box(unit)).left).toBeGreaterThanOrEqual(lifetimeBox.right)
+    await screenshot(page, 'task-editor-instance-1920')
+    await leaveEditor(page, instanceForm)
+    await expect(page.getByRole('heading', { name: fixture.boardName })).toBeVisible()
   })
 
   test('site introduction form uses the 1100px main/settings split and stacks at 1024', async () => {
     const page = adminPage
     test.skip(test.info().project.name !== 'chromium', 'Desktop geometry runs in the chromium project')
     await page.setViewportSize({ width: 1440, height: 900 })
-    await page.goto('/admin/site')
+    await navigate(page, '/admin/site')
     await expect(page.locator('.ProseMirror')).toBeVisible()
 
     const form = page.locator('form.authoring-home')
@@ -661,10 +729,10 @@ test.describe('desktop authoring workspaces', () => {
     const layoutBox = await box(layout)
     const mainBox = await box(main)
     const settingsBox = await box(settings)
-    // Task 2 raises the shared page cap to 1600px outer / 1552px usable at
-    // 1920, so 1440 now has 1180px of usable page width.
-    expect(Math.abs(layoutBox.width - 1180)).toBeLessThanOrEqual(1)
-    expect(Math.abs(mainBox.width - 836)).toBeLessThanOrEqual(1)
+    // The shared page cap is 1600px outer / 1552px usable at 1920, and the
+    // administration shell keeps its 232px sidebar, so 1440 has 1160px usable.
+    expect(Math.abs(layoutBox.width - 1160)).toBeLessThanOrEqual(1)
+    expect(Math.abs(mainBox.width - 816)).toBeLessThanOrEqual(1)
     expect(Math.abs(mainBox.top - settingsBox.top)).toBeLessThanOrEqual(1)
     expect(Math.abs(settingsBox.width - 320)).toBeLessThanOrEqual(1)
     expect(Math.abs(settingsBox.left - mainBox.right - 24)).toBeLessThanOrEqual(1)
@@ -685,7 +753,7 @@ test.describe('desktop authoring workspaces', () => {
 
     // Below the 1100px usable-width threshold the form stacks in one column.
     await page.setViewportSize({ width: 1024, height: 900 })
-    await expect.poll(async () => Math.round((await box(form)).width)).toBe(764)
+    await expect.poll(async () => Math.round((await box(form)).width)).toBe(744)
     const stackedForm = await box(form)
     const stackedMain = await box(main)
     const stackedSettings = await box(settings)
@@ -695,63 +763,75 @@ test.describe('desktop authoring workspaces', () => {
     expect(stackedSettings.top).toBeGreaterThanOrEqual(stackedMain.bottom - 1)
   })
 
-  test('phone dialogs are exactly viewport wide, stack at 343px and keep 44px controls', async () => {
+  test('phone authoring pages are exactly viewport wide, stack at 343px and keep 44px controls', async () => {
     const page = adminPage
     test.skip(test.info().project.name !== 'phone', 'Phone geometry runs in the 375px phone project')
-    await page.goto(`/admin/boards/${fixture.boardUuid}`)
-    await expect(page.getByRole('heading', { name: fixture.boardName })).toBeVisible()
+    await page.setViewportSize({ width: 375, height: 812 })
 
-    const boardDialog = await openBoardDialog(page)
-    const boardBox = await box(boardDialog)
-    expect(Math.abs(boardBox.width - 375)).toBeLessThanOrEqual(1)
-    expect(Math.abs(boardBox.left)).toBeLessThanOrEqual(1)
-    expect(Math.abs(boardBox.top)).toBeLessThanOrEqual(1)
-    const boardScroller = await assertSingleScroller(boardDialog)
-    await assertStacked(boardDialog, 343)
-    expect((await box(boardDialog.locator('#board-name'))).height).toBeGreaterThanOrEqual(44)
-    const footer = boardDialog.locator('[data-slot="dialog-footer"]')
-    expect((await box(footer.getByRole('button', { name: 'Cancel' }))).height).toBeGreaterThanOrEqual(44)
-    await boardScroller.evaluate((element) => {
-      element.scrollTop = element.scrollHeight
-    })
-    const boardScrollerBox = await box(boardScroller)
-    expect((await box(boardDialog.locator('[data-slot="authoring-settings"]'))).bottom)
-      .toBeLessThanOrEqual(boardScrollerBox.bottom + 1)
-    expect((await box(footer)).bottom).toBeLessThanOrEqual(812)
-    await screenshot(page, 'board-dialog-375')
-    await closeDialog(page, boardDialog)
+    // v3 authoring is a page, so the phone contract is "one full-width column
+    // with 44px controls", not "a full-viewport dialog".
+    const boardForm = await openBoardEditor(page, fixture.boardUuid)
+    expect(await pageContentWidth(page)).toBe(343)
+    await assertAuthoringStacked(boardForm, 343)
+    expect((await box(boardForm.locator('#board-name'))).height).toBeGreaterThanOrEqual(44)
+    const save = boardForm.getByRole('button', { name: 'Save changes' })
+    await save.scrollIntoViewIfNeeded()
+    await expect(save).toBeInViewport()
+    expect((await box(save)).height).toBeGreaterThanOrEqual(44)
+    expect(await documentWidth(page)).toBe(375)
+    await screenshot(page, 'board-editor-375')
+    await leaveEditor(page, boardForm)
 
-    const moduleDialog = await openModuleDialog(page)
-    expect(Math.abs((await box(moduleDialog)).width - 375)).toBeLessThanOrEqual(1)
-    await assertSingleScroller(moduleDialog)
-    await assertStacked(moduleDialog, 343)
-    await screenshot(page, 'module-dialog-375')
-    await closeDialog(page, moduleDialog)
+    const moduleForm = await openModuleEditor(page, fixture.boardUuid)
+    await assertAuthoringStacked(moduleForm, 343)
+    expect((await box(moduleForm.locator('#module-name'))).height).toBeGreaterThanOrEqual(44)
+    await screenshot(page, 'module-editor-375')
+    await leaveEditor(page, moduleForm)
 
-    const taskDialog = await openTaskDialog(page, 'Workspace FLAG')
-    expect(Math.abs((await box(taskDialog)).width - 375)).toBeLessThanOrEqual(1)
-    await assertSingleScroller(taskDialog)
-    await assertStacked(taskDialog, 343)
-    await expect(taskDialog.getByRole('tab')).toHaveCount(0)
+    const taskForm = await openTaskEditor(page, fixture.boardUuid, fixture.flagModuleUuid)
+    expect(await pageContentWidth(page)).toBe(343)
+    await expect(page.getByRole('tab')).toHaveCount(4)
     // Visual/Source stay functional on the phone, in one editor surface.
-    await taskDialog.getByRole('button', { name: 'Source mode' }).click()
-    const phoneSource = taskDialog.locator('#task-description')
+    await page.getByRole('button', { name: 'Source mode' }).click()
+    const phoneSource = page.locator('#task-description')
     await expect(phoneSource).toBeVisible()
     expect(await phoneSource.evaluate((element) => getComputedStyle(element).overflowY)).toBe('auto')
-    await taskDialog.getByRole('button', { name: 'Visual mode' }).click()
-    await expect(taskDialog.locator('.ProseMirror')).toHaveCount(1)
-    await expect(taskDialog.locator('[data-slot="dialog-footer"]').getByRole('button', { name: 'Cancel' }))
-      .toBeVisible()
-    expect((await box(taskDialog.locator('[data-slot="dialog-footer"]').getByRole('button', { name: 'Cancel' }))).height)
-      .toBeGreaterThanOrEqual(44)
-    await screenshot(page, 'task-dialog-375')
-    await closeDialog(page, taskDialog)
+    await page.getByRole('button', { name: 'Visual mode' }).click()
+    await expect(page.locator('.ProseMirror')).toHaveCount(1)
+    const cancel = taskForm.getByRole('link', { name: 'Cancel' })
+    await cancel.scrollIntoViewIfNeeded()
+    expect((await box(cancel)).height).toBeGreaterThanOrEqual(44)
+    expect(await documentWidth(page)).toBe(375)
+    await screenshot(page, 'task-editor-375')
+    await leaveEditor(page, taskForm)
+
+    // The modal-first task overlay is a full-viewport sheet on the phone: it
+    // must sit exactly on the viewport origin, never half off-screen.
+    const participant = participantPage!
+    test.skip(!participantUser || !participantPass, 'E2E_PARTICIPANT_USERNAME/PASSWORD are required')
+    await participant.setViewportSize({ width: 375, height: 812 })
+    await navigate(participant, `/boards/${fixture.boardUuid}`)
+    await expect(participant.getByRole('heading', { name: fixture.boardName })).toBeVisible()
+    await joinBoard(participant, fixture.joinCode)
+    await navigate(participant, `/boards/${fixture.boardUuid}/modules/${fixture.flagModuleUuid}?task=${fixture.firstTaskUuid}`)
+    const sheet = participant.getByRole('dialog')
+    await expect(sheet).toBeVisible()
+    const sheetBox = await box(sheet)
+    expect(Math.abs(sheetBox.width - 375)).toBeLessThanOrEqual(1)
+    expect(Math.abs(sheetBox.height - 812)).toBeLessThanOrEqual(1)
+    expect(Math.abs(sheetBox.left)).toBeLessThanOrEqual(1)
+    expect(Math.abs(sheetBox.top)).toBeLessThanOrEqual(1)
+    await expect(sheet.locator('[data-slot="task-reader-body"]')).toHaveCount(1)
+    expect(await documentWidth(participant)).toBe(375)
+    await screenshot(participant, 'task-modal-375')
+    await participant.keyboard.press('Escape')
+    await expect(sheet).toBeHidden()
 
     // The desktop sidebar becomes a Sheet drawer; its entries stay 44px tall
     // and the page never widens past the phone viewport.
-    await page.goto('/boards')
+    await navigate(page, '/boards')
     await expect(page.getByRole('heading', { name: 'Boards', exact: true })).toBeVisible()
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375)
+    expect(await documentWidth(page)).toBe(375)
     await page.getByRole('button', { name: 'Open navigation' }).click()
     const drawer = page.getByRole('dialog')
     const boardsLink = drawer.getByRole('link', { name: 'Boards', exact: true })
@@ -760,14 +840,16 @@ test.describe('desktop authoring workspaces', () => {
     await page.keyboard.press('Escape')
     await expect(drawer).toBeHidden()
 
-    await page.goto('/admin/site')
+    await navigate(page, '/admin/site')
     await expect(page.locator('.ProseMirror')).toBeVisible()
     const form = page.locator('form.authoring-home')
     expect(Math.abs((await box(form)).width - 343)).toBeLessThanOrEqual(1)
     const main = await box(form.locator('[data-slot="authoring-main"]'))
     const settings = await box(form.locator('[data-slot="authoring-settings"]'))
     expect(settings.top).toBeGreaterThanOrEqual(main.bottom - 1)
-    expect((await box(form.getByRole('button', { name: 'Save changes' }))).height).toBeGreaterThanOrEqual(44)
+    const siteSave = form.getByRole('button', { name: 'Save changes' })
+    await siteSave.scrollIntoViewIfNeeded()
+    expect((await box(siteSave)).height).toBeGreaterThanOrEqual(44)
     await screenshot(page, 'site-introduction-375')
   })
 
@@ -775,26 +857,32 @@ test.describe('desktop authoring workspaces', () => {
     const page = adminPage
     test.skip(test.info().project.name !== 'chromium', 'Desktop geometry runs in the chromium project')
     await page.setViewportSize({ width: 1920, height: 1080 })
-    await page.goto('/boards')
+    await navigate(page, '/admin/boards')
     await expect(page.getByRole('heading', { name: 'Boards', exact: true })).toBeVisible()
     await expect.poll(() => pageContentWidth(page)).toBe(1552)
 
+    // 1440 and 1024 keep the persistent 232px administration sidebar.
     await page.setViewportSize({ width: 1440, height: 900 })
-    await expect.poll(() => pageContentWidth(page)).toBe(1180)
+    await expect.poll(() => pageContentWidth(page)).toBe(1160)
 
     await page.setViewportSize({ width: 1024, height: 900 })
-    await expect.poll(() => pageContentWidth(page)).toBe(764)
+    await expect.poll(() => pageContentWidth(page)).toBe(744)
 
     // A simple account form stays on its previous bounded width; the wider
     // workspace never stretches every input to the page.
     await page.setViewportSize({ width: 1920, height: 1080 })
-    await page.goto('/profile')
+    await navigate(page, '/profile')
     await expect(page.getByRole('heading', { name: 'Profile', exact: true })).toBeVisible()
     await expect.poll(() => pageContentWidth(page)).toBe(1104)
     expect((await box(page.locator('#profile-username'))).width).toBeLessThanOrEqual(1104)
+    // The participant shell has no sidebar, so the bounded form only narrows
+    // once the viewport itself is narrower than its cap.
+    await page.setViewportSize({ width: 1024, height: 900 })
+    await expect.poll(() => pageContentWidth(page)).toBe(976)
 
     // Administrative tables use the wide page; their search control does not.
-    await page.goto('/admin/users')
+    await page.setViewportSize({ width: 1920, height: 1080 })
+    await navigate(page, '/admin/users')
     await expect(page.getByRole('heading', { name: 'Users', exact: true })).toBeVisible()
     expect((await box(page.getByPlaceholder('Search users'))).width).toBeLessThanOrEqual(384)
     const table = page.locator('[data-slot="table-container"]').first()
@@ -802,71 +890,144 @@ test.describe('desktop authoring workspaces', () => {
     expect((await box(table)).width).toBeGreaterThan(1200)
     await capture(page, 'admin-users-1920')
 
-    // Administration navigation cards use the same content-width tracks. The
-    // card count follows the seeded admin's roles, so rows are derived from the
-    // real number of rendered cards instead of a hard-coded total.
-    await page.goto('/admin')
-    await expect(page.getByRole('heading', { name: 'Administration', exact: true })).toBeVisible()
-    const adminCards = page.locator('[data-slot="admin-cards"] .workspace-card-grid > *')
-    const adminCardCount = await adminCards.count()
-    expect(adminCardCount).toBeGreaterThanOrEqual(6)
-    expect(await cardTracks(adminCards)).toEqual({
-      columns: 3,
-      rows: Math.ceil(adminCardCount / 3),
-    })
+    // Platform administration is the shell destination list; `/admin` resolves
+    // to the board list, and every catalog page keeps the same content width.
+    await navigate(page, '/admin')
+    await expect(page).toHaveURL(/\/admin\/boards$/)
+    await expect(page.getByRole('heading', { name: 'Boards', exact: true })).toBeVisible()
+    const nav = page.getByRole('navigation', { name: 'Main navigation' })
+    for (const destination of ['Boards', 'Users', 'Access groups', 'Integrations', 'Templates', 'Instances', 'Plugins', 'Site settings']) {
+      await expect(nav.getByRole('link', { name: destination, exact: true })).toBeVisible()
+    }
     await page.setViewportSize({ width: 1440, height: 900 })
-    await expect.poll(() => pageContentWidth(page)).toBe(1180)
-    expect(await cardTracks(adminCards)).toEqual({
-      columns: 2,
-      rows: Math.ceil(adminCardCount / 2),
-    })
+    await expect.poll(() => pageContentWidth(page)).toBe(1160)
+    await capture(page, 'admin-boards-1440')
   })
 
-  test('participant board uses a 320px rail and two module card columns at 1920', async () => {
+  test('participant board renders the joined module grid in three columns at 1920/1440', async () => {
     const page = participantPage!
     test.skip(test.info().project.name !== 'chromium', 'Desktop geometry runs in the chromium project')
     test.skip(!participantUser || !participantPass, 'E2E_PARTICIPANT_USERNAME/PASSWORD are required')
     await page.setViewportSize({ width: 1920, height: 1080 })
-    await page.goto(`/boards/${fixture.boardUuid}`)
+    await navigate(page, `/boards/${fixture.boardUuid}`)
     await expect(page.getByRole('heading', { name: fixture.boardName })).toBeVisible()
 
     // Real canonical code enrollment through the UI, no request interception.
     await joinBoard(page, fixture.joinCode)
-    await expect(page.getByRole('heading', { name: 'Your standing' })).toBeVisible()
+    // Membership-first v3 board: own standing is a compact meta line above the
+    // one module grid (the former rail was removed by the redesign).
+    await expect(page.locator('[data-slot="board-standing"]')).toContainText('Place')
 
-    const workspace = page.locator('[data-slot="workspace"]')
-    const main = workspace.locator('[data-slot="workspace-main"]')
-    const aside = workspace.locator('[data-slot="workspace-aside"]')
-    const mainBox = await box(main)
-    const asideBox = await box(aside)
-    expect(Math.abs(asideBox.width - 320)).toBeLessThanOrEqual(1)
-    expect(Math.abs(asideBox.left - mainBox.right - 24)).toBeLessThanOrEqual(1)
-    expect(Math.abs(mainBox.top - asideBox.top)).toBeLessThanOrEqual(1)
-
-    const cards = main.locator('[data-slot="board-modules"] .workspace-card-grid > *')
+    const grid = page.locator('[data-slot="board-modules"] .workspace-card-grid')
+    const cards = grid.locator('> *')
     await expect(cards).toHaveCount(4)
-    expect(await cardTracks(cards)).toEqual({ columns: 2, rows: 2 })
+    expect(await cardTracks(cards)).toEqual({ columns: 3, rows: 2 })
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(1920)
     await capture(page, 'board-participant-1920')
 
-    // 1440: 1180 usable -> 836 main + 320 rail + 24 gap.
+    // 1440: the module container stays at or above 1120px, so the three
+    // columns persist without horizontal overflow.
     await page.setViewportSize({ width: 1440, height: 900 })
-    await expect.poll(async () => Math.round((await box(main)).width)).toBe(836)
-    expect(Math.abs((await box(aside)).width - 320)).toBeLessThanOrEqual(1)
+    await expect(cards).toHaveCount(4)
+    expect(await cardTracks(cards)).toEqual({ columns: 3, rows: 2 })
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(1440)
     await capture(page, 'board-participant-1440')
 
-    // Module tasks count their own width: three columns at 1920, two at 1440.
+    // Module tasks use the v3 dense tile grid: with the container at or above
+    // 720px the tiles keep a 224px minimum and auto-fill the usable width, so
+    // the track count follows the container math exactly and the document
+    // never overflows.
     await page.setViewportSize({ width: 1920, height: 1080 })
-    await page.goto(`/boards/${fixture.boardUuid}/modules/${fixture.flagModuleUuid}`)
+    await navigate(page, `/boards/${fixture.boardUuid}/modules/${fixture.flagModuleUuid}`)
     await expect(page.getByRole('heading', { name: 'Workspace FLAG' })).toBeVisible()
-    const taskCards = page.locator('[data-slot="module-tasks"] .workspace-card-grid > *')
-    await expect(taskCards).toHaveCount(6)
-    expect(await cardTracks(taskCards)).toEqual({ columns: 3, rows: 2 })
+    const taskTiles = page.locator('[data-slot="module-tasks"] .module-task-grid__item')
+    await expect(taskTiles).toHaveCount(6)
+    const tileGrid = taskTiles.first().locator('xpath=..')
+    const tracksAt = (width: number) => Math.floor((width + 8) / 232)
+    const container1920 = await page.locator('[data-slot="module-tasks"]').evaluate((element) => element.clientWidth)
+    const trackCount1920 = await gridTracks(tileGrid)
+    expect(trackCount1920).toBe(tracksAt(container1920))
+    expect((await box(taskTiles.first())).width).toBeGreaterThanOrEqual(224)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(1920)
     await capture(page, 'module-participant-1920')
 
     await page.setViewportSize({ width: 1440, height: 900 })
-    await expect.poll(async () => Math.round((await box(page.locator('[data-slot="module-tasks"]'))).width)).toBe(1180)
-    expect(await cardTracks(taskCards)).toEqual({ columns: 2, rows: 3 })
+    const container1440 = await page.locator('[data-slot="module-tasks"]').evaluate((element) => element.clientWidth)
+    const trackCount1440 = await gridTracks(tileGrid)
+    expect(trackCount1440).toBe(tracksAt(container1440))
+    expect(trackCount1440).toBeLessThan(trackCount1920)
+    expect((await box(taskTiles.first())).width).toBeGreaterThanOrEqual(224)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(1440)
     await capture(page, 'module-participant-1440')
+  })
+
+  test('task overlay is a 680-800px modal over the intact module grid at 1920/1440', async () => {
+    const page = participantPage!
+    test.skip(test.info().project.name !== 'chromium', 'Desktop geometry runs in the chromium project')
+    test.skip(!participantUser || !participantPass, 'E2E_PARTICIPANT_USERNAME/PASSWORD are required')
+    await page.setViewportSize({ width: 1920, height: 1080 })
+    await navigate(page, `/boards/${fixture.boardUuid}`)
+    await expect(page.getByRole('heading', { name: fixture.boardName })).toBeVisible()
+    await joinBoard(page, fixture.joinCode)
+
+    await navigate(page, `/boards/${fixture.boardUuid}/modules/${fixture.flagModuleUuid}`)
+    await expect(page.getByRole('heading', { name: 'Workspace FLAG' })).toBeVisible()
+    const tiles = page.locator('[data-slot="module-tasks"] .module-task-grid__item')
+    await expect(tiles).toHaveCount(6)
+    const gridBefore = await tiles.evaluateAll((elements) =>
+      elements.map((element) => Math.round(element.getBoundingClientRect().left)))
+    const tracksBefore = await cardTracks(tiles)
+
+    // Opening a task is an overlay on the module workspace, not a route away.
+    await tiles.first().getByRole('link').first().click()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog).toBeVisible()
+    const dialogBox = await box(dialog)
+    // The owner contract for desktop short tasks is 680-800px wide.
+    expect(dialogBox.width).toBeGreaterThanOrEqual(680)
+    expect(dialogBox.width).toBeLessThanOrEqual(800)
+    expect(Math.abs(dialogBox.width - 760)).toBeLessThanOrEqual(1)
+    expect(Math.abs(dialogBox.left - (1920 - dialogBox.width) / 2)).toBeLessThanOrEqual(1)
+    expect(dialogBox.left).toBeGreaterThanOrEqual(24)
+    expect(1920 - dialogBox.right).toBeGreaterThanOrEqual(24)
+    expect(dialogBox.height).toBeLessThanOrEqual(900)
+    expect(new URL(page.url()).searchParams.get('task')).toBe(fixture.firstTaskUuid)
+
+    // Exactly one inner scroller; the dialog header stays outside it.
+    const scrollers = dialog.locator('[data-slot="task-reader-body"]')
+    await expect(scrollers).toHaveCount(1)
+    expect(await scrollers.first().evaluate((element) => getComputedStyle(element).overflowY)).toBe('auto')
+    expect(await dialog.locator('[data-slot="task-dialog-header"]').evaluate((element) =>
+      element.closest('[data-slot="task-reader-body"]') === null)).toBe(true)
+
+    // The canonical standalone link is a real anchor to the task route.
+    const newTab = dialog.getByRole('link', { name: /new tab/i })
+    await expect(newTab).toHaveCount(1)
+    expect(await newTab.getAttribute('target')).toBe('_blank')
+    expect(await newTab.getAttribute('rel')).toContain('noopener')
+    expect(await newTab.getAttribute('href'))
+      .toBe(`/boards/${fixture.boardUuid}/modules/${fixture.flagModuleUuid}/tasks/${fixture.firstTaskUuid}`)
+
+    // The grid underneath keeps its DOM, its column count and its scroll state.
+    expect(await tiles.evaluateAll((elements) =>
+      elements.map((element) => Math.round(element.getBoundingClientRect().left)))).toEqual(gridBefore)
+    expect(await cardTracks(tiles)).toEqual(tracksBefore)
+    expect(await documentWidth(page)).toBe(1920)
+    await screenshot(page, 'task-modal-1920')
+
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await expect.poll(async () => Math.round((await box(dialog)).width)).toBe(760)
+    expect(await cardTracks(tiles)).toEqual(tracksBefore)
+    expect(await documentWidth(page)).toBe(1440)
+    await screenshot(page, 'task-modal-1440')
+
+    // Escape closes the overlay, restores the module URL and leaves the grid in
+    // place (no grid remount, no lost columns).
+    await page.keyboard.press('Escape')
+    await expect(dialog).toBeHidden()
+    expect(new URL(page.url()).searchParams.get('task')).toBeNull()
+    await expect(page.getByRole('heading', { name: 'Workspace FLAG' })).toBeVisible()
+    expect(await cardTracks(tiles)).toEqual(tracksBefore)
   })
 
   test('participant task stacks at 1024 and splits at 1920/1440 with an 80ch prose measure', async () => {
@@ -876,7 +1037,7 @@ test.describe('desktop authoring workspaces', () => {
     await page.setViewportSize({ width: 1920, height: 1080 })
     // Join through the real canonical code flow if the previous participant
     // test has not already enrolled this fixture account.
-    await page.goto(`/boards/${fixture.boardUuid}`)
+    await navigate(page, `/boards/${fixture.boardUuid}`)
     await expect(page.getByRole('heading', { name: fixture.boardName })).toBeVisible()
     await joinBoard(page, fixture.joinCode)
     let historyRequests = 0
@@ -884,7 +1045,7 @@ test.describe('desktop authoring workspaces', () => {
       if (request.url().includes('/submissions/me')) historyRequests += 1
     })
 
-    await page.goto(
+    await navigate(page, 
       `/boards/${fixture.boardUuid}/modules/${fixture.flagModuleUuid}/tasks/${fixture.firstTaskUuid}`,
     )
     await expect(page.getByRole('heading', { name: 'Workspace task 1' })).toBeVisible()
@@ -902,13 +1063,12 @@ test.describe('desktop authoring workspaces', () => {
     await expect(page.getByRole('heading', { name: 'Your submissions' })).toBeVisible()
     expect(historyRequests).toBe(1)
 
-    // Prose text blocks keep the 80ch measure; code uses the panel and scrolls
-    // inside itself instead of widening the document.
+    // Prose text blocks keep the 80ch measure (16px reader: ~768px); code uses
+    // the panel and scrolls inside itself instead of widening the document.
     const description = page.locator('section[aria-label="Task description"]')
     const paragraphBox = await box(description.locator('.markdown-body p').first())
-    // 80ch at the 14px reader size is ~672px, far below the 1136px panel.
-    expect(paragraphBox.width).toBeGreaterThan(600)
-    expect(paragraphBox.width).toBeLessThanOrEqual(680)
+    expect(paragraphBox.width).toBeGreaterThan(700)
+    expect(paragraphBox.width).toBeLessThanOrEqual(780)
     const pre = description.locator('.markdown-body pre').first()
     const preBox = await box(pre)
     expect(preBox.width).toBeGreaterThan(paragraphBox.width)
@@ -920,19 +1080,20 @@ test.describe('desktop authoring workspaces', () => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(1920)
     await capture(page, 'task-participant-1920')
 
-    // 1440: 1180 usable -> 796 main + 360 rail + 24 gap.
+    // 1440: full-width participant shell (no persistent sidebar) -> 1392
+    // inner -> 1008 main + 360 rail + 24 gap.
     await page.setViewportSize({ width: 1440, height: 900 })
-    await expect.poll(async () => Math.round((await box(main)).width)).toBe(796)
+    await expect.poll(async () => Math.round((await box(main)).width)).toBe(1008)
     expect(Math.abs((await box(aside)).width - 360)).toBeLessThanOrEqual(1)
     await capture(page, 'task-participant-1440')
 
-    // 1024 with the persistent 212px sidebar: 764 usable -> full-width stack.
+    // 1024: the 976px inner container is below the 1100px workspace
+    // breakpoint -> full-width stack.
     await page.setViewportSize({ width: 1024, height: 900 })
-    await expect.poll(() => pageContentWidth(page)).toBe(764)
     const stackedMain = await box(main)
     const stackedAside = await box(aside)
-    expect(Math.abs(stackedMain.width - 764)).toBeLessThanOrEqual(1)
-    expect(Math.abs(stackedAside.width - 764)).toBeLessThanOrEqual(1)
+    expect(Math.abs(stackedMain.width - 976)).toBeLessThanOrEqual(1)
+    expect(Math.abs(stackedAside.width - 976)).toBeLessThanOrEqual(1)
     expect(stackedAside.top).toBeGreaterThanOrEqual(stackedMain.bottom - 1)
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(1024)
     // Resizing neither refetches own history nor mounts a second form.
@@ -950,7 +1111,7 @@ test.describe('desktop authoring workspaces', () => {
       if (request.url().includes('/submissions/me')) ownHistory.push(request.url())
     })
 
-    await page.goto(
+    await navigate(page, 
       `/boards/${fixture.boardUuid}/modules/${fixture.flagModuleUuid}/tasks/${fixture.firstTaskUuid}`,
     )
     await expect(page.getByText('Organizer preview')).toBeVisible()
@@ -962,88 +1123,144 @@ test.describe('desktop authoring workspaces', () => {
     await capture(page, 'task-preview-1920')
   })
 
-  test('admin board puts module work beside the Join code and lifecycle rail at 1920 and 1440', async () => {
+  test('admin board studio keeps a 220px module rail beside the dense task table at 1920/1440/1024', async () => {
     const page = adminPage
     test.skip(test.info().project.name !== 'chromium', 'Desktop geometry runs in the chromium project')
     await page.setViewportSize({ width: 1920, height: 1080 })
-    await page.goto(`/admin/boards/${fixture.boardUuid}`)
+    await navigate(page, `/admin/boards/${fixture.boardUuid}`)
     await expect(page.getByRole('heading', { name: fixture.boardName })).toBeVisible()
 
-    const workspace = page.locator('[data-slot="workspace"]')
-    const main = workspace.locator('[data-slot="workspace-main"]')
-    const aside = workspace.locator('[data-slot="workspace-aside"]')
-    const mainBox = await box(main)
-    const asideBox = await box(aside)
-    expect(Math.abs(asideBox.width - 320)).toBeLessThanOrEqual(1)
-    expect(Math.abs(asideBox.left - mainBox.right - 24)).toBeLessThanOrEqual(1)
-    expect(Math.abs(mainBox.top - asideBox.top)).toBeLessThanOrEqual(1)
-    expect(mainBox.width).toBeGreaterThanOrEqual(1207)
+    // v3 Board Studio: a module master-detail instead of a workspace split with
+    // a Join code / Lifecycle rail. The rail is 220px and the task table owns
+    // the rest of the page column.
+    const studio = page.locator('[data-slot="studio-content"]')
+    await expect(studio).toBeVisible()
+    const rail = page.locator('.studio-modules')
+    await expect(rail).toBeVisible()
+    await expect(page.locator('.studio-module-select')).toBeHidden()
+    await page.locator('.studio-module-option', { hasText: 'Workspace FLAG' }).click()
+    const section = await moduleSection(page, 'Workspace FLAG')
+    await expect(section).toBeVisible()
 
-    // Module work now starts at or above the Lifecycle section instead of below
-    // it; Join code and Lifecycle live in the rail.
-    const modulesTop = (await box(page.locator('#admin-modules-heading'))).top
-    const lifecycleTop = (await box(page.locator('#lifecycle-heading'))).top
-    expect(modulesTop).toBeLessThanOrEqual(lifecycleTop + 1)
-    await expect(main.locator('#admin-modules-heading')).toBeVisible()
-    await expect(aside.locator('#join-code-heading')).toBeVisible()
-    await expect(aside.locator('#lifecycle-heading')).toBeVisible()
+    const railBox = await box(rail)
+    const contentWidth = await pageContentWidth(page)
+    expect(contentWidth).toBe(1552)
+    expect(Math.abs(railBox.width - 220)).toBeLessThanOrEqual(1)
+    expect(Math.abs(railBox.left - 300)).toBeLessThanOrEqual(1)
+    expect(Math.abs((await box(studio)).width - contentWidth)).toBeLessThanOrEqual(1)
+    const tableBox = await box(section.locator('[data-slot="table-container"]').first())
+    expect(Math.abs(tableBox.left - railBox.right - 16)).toBeLessThanOrEqual(2)
+    expect(Math.abs(tableBox.right - (300 + contentWidth))).toBeLessThanOrEqual(2)
 
-    const toggle = aside.getByRole('button', { name: 'Show lifecycle actions' })
+    // Dense rows: the 44-52px target with the category in its own column.
+    const rows = section.locator('[data-slot="studio-task-table"] tbody tr')
+    await expect(rows).toHaveCount(6)
+    const rowHeights = await rows.evaluateAll((elements) =>
+      elements.map((element) => Math.round(element.getBoundingClientRect().height)))
+    for (const height of rowHeights) {
+      expect(height).toBeGreaterThanOrEqual(44)
+      expect(height).toBeLessThanOrEqual(52)
+    }
+    await expect(rows.first().locator('td').nth(1)).toBeVisible()
+    await capture(page, 'admin-board-studio-1920')
+
+    // 1440: 1160 usable -> 220 rail + 16 gap + 924 table column, and the
+    // ordinary module table fits without local horizontal scrolling.
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await expect.poll(async () => Math.round((await box(rail)).width)).toBe(220)
+    const wideTable = section.locator('[data-slot="table-container"]').first()
+    const wideMetrics = await wideTable.evaluate((element) => ({
+      scrollWidth: element.scrollWidth,
+      clientWidth: element.clientWidth,
+    }))
+    expect(wideMetrics.scrollWidth).toBeLessThanOrEqual(wideMetrics.clientWidth + 1)
+    expect(Math.abs((await box(wideTable)).width - 922)).toBeLessThanOrEqual(2)
+    expect(await documentWidth(page)).toBe(1440)
+    await capture(page, 'admin-board-studio-1440')
+
+    // 1024: the rail stays (the studio keeps the master-detail at its narrowest
+    // desktop width) and the row folds category/points/state into one meta line.
+    await page.setViewportSize({ width: 1024, height: 900 })
+    await expect(page.locator('.studio-modules')).toBeVisible()
+    await expect(page.locator('.studio-module-select')).toBeHidden()
+    expect(await pageContentWidth(page)).toBe(744)
+    const narrowHeights = await rows.evaluateAll((elements) =>
+      elements.map((element) => Math.round(element.getBoundingClientRect().height)))
+    for (const height of narrowHeights) {
+      expect(height).toBeGreaterThanOrEqual(44)
+      expect(height).toBeLessThanOrEqual(72)
+    }
+    await expect(rows.first().locator('td').nth(1)).toBeHidden()
+    await expect(rows.first().locator('td').first()).toContainText('misc · 50 points · Published')
+    expect(await documentWidth(page)).toBe(1024)
+
+    // Sections are query state, not a second navigation: Registration owns the
+    // join code, Settings owns the lifecycle disclosure.
+    await page.setViewportSize({ width: 1920, height: 1080 })
+    await navigate(page, `/admin/boards/${fixture.boardUuid}?section=access`)
+    await expect(page.getByRole('heading', { name: 'Registration' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Join code' })).toBeVisible()
+
+    await navigate(page, `/admin/boards/${fixture.boardUuid}?section=settings`)
+    await expect(page.getByRole('heading', { name: 'Board details' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Lifecycle' })).toBeVisible()
+    await expect(page.getByRole('link', { name: 'Edit board' })).toBeVisible()
+    const toggle = page.getByRole('button', { name: 'Show lifecycle actions' })
     expect(await toggle.getAttribute('aria-expanded')).toBe('false')
     await expect(page.getByRole('button', { name: 'Delete board' })).toHaveCount(0)
-    await capture(page, 'admin-board-1920')
+    await capture(page, 'admin-board-settings-1920')
 
     await toggle.click()
     await expect(page.getByRole('button', { name: 'Delete board' })).toBeVisible()
-    await capture(page, 'admin-board-1920-lifecycle-open')
+    await capture(page, 'admin-board-settings-1920-lifecycle-open')
     await page.getByRole('button', { name: 'Delete board' }).click()
     const dialog = page.getByRole('dialog')
     await expect(dialog.getByRole('heading', { name: 'Delete board' })).toBeVisible()
     await dialog.getByRole('button', { name: 'Cancel' }).click()
-
-    // 1440: 1180 usable -> 836 main + 320 rail + 24 gap; the ordinary module
-    // table fits without local scrolling.
-    await page.setViewportSize({ width: 1440, height: 900 })
-    await expect.poll(async () => Math.round((await box(main)).width)).toBe(836)
-    expect(Math.abs((await box(aside)).width - 320)).toBeLessThanOrEqual(1)
-    const flagScroller = (await moduleSection(page, 'Workspace FLAG')).locator('[data-slot="table-container"]').first()
-    const flagMetrics = await flagScroller.evaluate((element) => ({
-      scrollWidth: element.scrollWidth,
-      clientWidth: element.clientWidth,
-    }))
-    expect(flagMetrics.scrollWidth).toBeLessThanOrEqual(flagMetrics.clientWidth + 1)
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(1440)
-    await capture(page, 'admin-board-1440')
   })
 
-  test('admin board keeps a long table token inside its own scroller at 1024', async () => {
+  test('admin studio wraps a long task title inside its own column at 1024', async () => {
     const page = adminPage
     test.skip(test.info().project.name !== 'chromium', 'Desktop geometry runs in the chromium project')
     await page.setViewportSize({ width: 1024, height: 900 })
-    await page.goto(`/admin/boards/${fixture.boardUuid}`)
+    await navigate(page, `/admin/boards/${fixture.boardUuid}`)
     await expect(page.getByRole('heading', { name: fixture.boardName })).toBeVisible()
 
-    const workspace = page.locator('[data-slot="workspace"]')
-    const mainBox = await box(workspace.locator('[data-slot="workspace-main"]'))
-    const asideBox = await box(workspace.locator('[data-slot="workspace-aside"]'))
-    expect(Math.abs(mainBox.width - 764)).toBeLessThanOrEqual(1)
-    expect(Math.abs(asideBox.width - 764)).toBeLessThanOrEqual(1)
-    expect(asideBox.top).toBeGreaterThanOrEqual(mainBox.bottom - 1)
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(1024)
+    const rail = page.locator('.studio-modules')
+    await page.locator('.studio-module-option', { hasText: 'Workspace LONG' }).click()
+    const section = await moduleSection(page, 'Workspace LONG')
+    await expect(section).toBeVisible()
+    const railBox = await box(rail)
+    expect(Math.abs(railBox.width - 220)).toBeLessThanOrEqual(1)
 
-    const scroller = (await moduleSection(page, 'Workspace LONG')).locator('[data-slot="table-container"]').first()
+    // v3 wraps long titles instead of horizontally scrolling the table: the row
+    // grows, the title link is never clipped and the document keeps its width.
+    const scroller = section.locator('[data-slot="table-container"]').first()
     const metrics = await scroller.evaluate((element) => ({
       scrollWidth: element.scrollWidth,
       clientWidth: element.clientWidth,
     }))
-    expect(metrics.scrollWidth).toBeGreaterThan(metrics.clientWidth)
-    await capture(page, 'admin-board-1024')
+    expect(metrics.scrollWidth).toBeLessThanOrEqual(metrics.clientWidth + 1)
+    expect(await documentWidth(page)).toBe(1024)
+
+    const row = section.locator('[data-slot="studio-task-table"] tbody tr').first()
+    const rowBox = await box(row)
+    expect(rowBox.height).toBeGreaterThan(88)
+    const titleLink = row.locator('a').first()
+    const titleMetrics = await titleLink.evaluate((element) => ({
+      scrollWidth: element.scrollWidth,
+      clientWidth: element.clientWidth,
+      text: element.textContent ?? '',
+    }))
+    expect(titleMetrics.text.length).toBeGreaterThan(120)
+    expect(titleMetrics.scrollWidth).toBeLessThanOrEqual(titleMetrics.clientWidth + 1)
+    await capture(page, 'admin-board-long-token-1024')
   })
 
   test('legacy invite action wraps inside 375px without widening the document', async () => {
     const page = adminPage
     test.skip(test.info().project.name !== 'phone', 'Phone geometry runs in the 375px phone project')
-    await page.goto(`/admin/boards/${fixture.boardUuid}`)
+    await navigate(page, `/admin/boards/${fixture.boardUuid}?section=access`)
     await expect(page.getByRole('heading', { name: fixture.boardName })).toBeVisible()
 
     const legacy = page.getByRole('button', { name: /Legacy invite code/ })
@@ -1056,7 +1273,7 @@ test.describe('desktop authoring workspaces', () => {
     await capture(page, 'admin-board-375')
   })
 
-  test('deployment template catalog measures real three- and six-template grids', async () => {
+  test('deployment template catalog renders every real record as a dense list row', async () => {
     const page = adminPage
     test.skip(test.info().project.name !== 'chromium', 'Desktop geometry runs in the chromium project')
     await page.setViewportSize({ width: 1920, height: 1080 })
@@ -1071,47 +1288,55 @@ test.describe('desktop authoring workspaces', () => {
     // default-profile suite already created, are in the catalog.
     expect(ownCount(three.items)).toBe(3)
     expect(three.items.length).toBeGreaterThanOrEqual(3)
-    await page.goto('/admin/templates')
+    await navigate(page, '/admin/templates')
     await expect(page.getByRole('heading', { name: 'Deployment templates' })).toBeVisible()
     await expect(page.getByText('Template management is disabled')).toHaveCount(0)
     await expect(page.getByText('Could not load deployment templates')).toHaveCount(0)
 
-    const cards = page.locator('[data-slot="admin-cards"] .workspace-card-grid > *')
-    await expect(cards).toHaveCount(three.items.length)
-    expect(await cardTracks(cards)).toEqual({ columns: 3, rows: gridRows(three.items.length, 3) })
-
-    // Every card is a real navigable link to its own template route, and the
-    // run's own three templates are real rendered records.
-    const links = page.locator('[data-slot="admin-cards"] a[href^="/admin/templates/"]')
-    await expect(links).toHaveCount(three.items.length)
-    expect(await links.first().getAttribute('href')).toMatch(/^\/admin\/templates\/[0-9a-f-]{36}$/)
-    const ownLinks = page.getByRole('link', { name: new RegExp(catalogPrefix) })
-    await expect(ownLinks).toHaveCount(3)
+    // The v3 catalog is a dense list, not a card grid: one row per record, each
+    // row a real navigable link to its own template route.
+    const rows = page.locator('main a[href^="/admin/templates/"]')
+    await expect(rows).toHaveCount(three.items.length)
+    expect(await rows.first().getAttribute('href')).toMatch(/^\/admin\/templates\/[0-9a-f-]{36}$/)
+    await expect(page.getByRole('link', { name: new RegExp(catalogPrefix) })).toHaveCount(3)
+    expect(Math.abs((await box(rows.first())).width - 1552)).toBeLessThanOrEqual(2)
+    expect(await documentWidth(page)).toBe(1920)
     await capture(page, 'admin-templates-1920-3')
 
-    // 1440 -> 1180 usable, below the 1200px three-column threshold.
+    // 1440 -> 1160 usable, still the wide page with no document overflow.
     await page.setViewportSize({ width: 1440, height: 900 })
-    await expect.poll(() => pageContentWidth(page)).toBe(1180)
-    expect(await cardTracks(cards)).toEqual({ columns: 2, rows: gridRows(three.items.length, 2) })
+    await expect.poll(() => pageContentWidth(page)).toBe(1160)
+    expect(Math.abs((await box(rows.first())).width - 1160)).toBeLessThanOrEqual(2)
+    expect(await documentWidth(page)).toBe(1440)
     await capture(page, 'admin-templates-1440-3')
 
-    // 1024 -> 764 usable: two columns and no page overflow.
+    // 1024 -> 744 usable: the row keeps its three catalog columns (the `lg`
+    // breakpoint) and still fits the page without horizontal scrolling.
     await page.setViewportSize({ width: 1024, height: 768 })
-    await expect.poll(() => pageContentWidth(page)).toBe(764)
-    expect(await cardTracks(cards)).toEqual({ columns: 2, rows: gridRows(three.items.length, 2) })
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(1024)
+    await expect.poll(() => pageContentWidth(page)).toBe(744)
+    expect(await gridTracks(rows.first())).toBe(3)
+    expect(Math.abs((await box(rows.first())).width - 744)).toBeLessThanOrEqual(2)
+    expect(await documentWidth(page)).toBe(1024)
 
-    // Three more templates through the same API, then the product's own Refresh
-    // control: six of this run's records in a three-column grid at 1920.
+    // 1023 -> 743 usable: below the breakpoint the same record stacks into one
+    // column instead of squeezing three tracks.
+    await page.setViewportSize({ width: 1023, height: 768 })
+    await expect.poll(() => pageContentWidth(page)).toBe(743)
+    expect(await gridTracks(rows.first())).toBe(1)
+    expect(Math.abs((await box(rows.first())).width - 743)).toBeLessThanOrEqual(2)
+    expect(await documentWidth(page)).toBe(1023)
+
+    // Three more templates through the same API, then the product's own search
+    // submit (the list's refresh control): six of this run's records.
     const six = await createCatalogTemplates(page.request, adminToken, catalogPrefix, 6)
     expect(ownCount(six.items)).toBe(6)
     expect(six.items.length).toBeGreaterThanOrEqual(6)
     expect(six.created).toBe(3)
     await page.setViewportSize({ width: 1920, height: 1080 })
-    await page.getByRole('button', { name: 'Refresh', exact: true }).click()
-    await expect(cards).toHaveCount(six.items.length)
-    expect(await cardTracks(cards)).toEqual({ columns: 3, rows: gridRows(six.items.length, 3) })
-    await expect(ownLinks).toHaveCount(6)
+    await page.getByRole('button', { name: 'Search', exact: true }).click()
+    await expect(rows).toHaveCount(six.items.length)
+    await expect(page.getByRole('link', { name: new RegExp(catalogPrefix) })).toHaveCount(6)
+    expect(await gridTracks(rows.first())).toBe(3)
     const listed = await json<{ items: Array<{ name: string }> }>(
       page.request,
       'GET',
@@ -1120,20 +1345,26 @@ test.describe('desktop authoring workspaces', () => {
       adminToken,
     )
     expect(listed.items).toHaveLength(six.items.length)
-    expect(await cards.count()).toBe(listed.items.length)
+    expect(await rows.count()).toBe(listed.items.length)
     await capture(page, 'admin-templates-1920-6')
   })
 
-  test('workspace and card thresholds switch on the measured container width', async () => {
-    const admin = adminPage
+  test('workspace and grid thresholds switch on the measured container width', async () => {
     const page = participantPage!
     test.skip(test.info().project.name !== 'chromium', 'Desktop geometry runs in the chromium project')
     test.skip(!participantUser || !participantPass, 'E2E_PARTICIPANT_USERNAME/PASSWORD are required')
 
-    // The 1100px usable-width threshold has 1px neighbours: 1360px viewport
-    // gives 1100px usable (split, 716px task main); 1359 gives 1099 (stacked).
-    await page.setViewportSize({ width: 1360, height: 900 })
-    await page.goto(`/boards/${fixture.boardUuid}/modules/${fixture.flagModuleUuid}/tasks/${fixture.firstTaskUuid}`)
+    // The participant account must be enrolled before any task read; joining is
+    // idempotent, so this keeps the test runnable in isolation.
+    await page.setViewportSize({ width: 1148, height: 900 })
+    await navigate(page, `/boards/${fixture.boardUuid}`)
+    await expect(page.getByRole('heading', { name: fixture.boardName })).toBeVisible()
+    await joinBoard(page, fixture.joinCode)
+
+    // The task workspace switches at 1100px of usable width. The participant
+    // shell has no sidebar, so 1148px viewport gives exactly 1100px usable
+    // (split, 716px task main) and 1147px gives 1099px (stacked).
+    await navigate(page, `/boards/${fixture.boardUuid}/modules/${fixture.flagModuleUuid}/tasks/${fixture.firstTaskUuid}`)
     await expect(page.getByRole('heading', { name: 'Workspace task 1' })).toBeVisible()
     await expect.poll(() => pageContentWidth(page)).toBe(1100)
     const taskMain = page.locator('[data-slot="workspace-main"]')
@@ -1141,85 +1372,76 @@ test.describe('desktop authoring workspaces', () => {
     expect(Math.abs((await box(taskMain)).width - 716)).toBeLessThanOrEqual(1)
     expect(Math.abs((await box(taskAside)).width - 360)).toBeLessThanOrEqual(1)
     expect(Math.abs((await box(taskAside)).left - (await box(taskMain)).right - 24)).toBeLessThanOrEqual(1)
-    await capture(page, 'task-participant-1360-threshold')
+    await capture(page, 'task-participant-1148-threshold')
 
-    await page.setViewportSize({ width: 1359, height: 900 })
+    await page.setViewportSize({ width: 1147, height: 900 })
     await expect.poll(() => pageContentWidth(page)).toBe(1099)
     expect(Math.abs((await box(taskMain)).width - 1099)).toBeLessThanOrEqual(1)
     expect(Math.abs((await box(taskAside)).width - 1099)).toBeLessThanOrEqual(1)
     expect((await box(taskAside)).top).toBeGreaterThanOrEqual((await box(taskMain)).bottom - 1)
 
-    // Board modules switch at their own 760px main-column width: 1364px
-    // viewport gives 1104 usable -> 760 main (two columns); 1363 -> 759 (one).
-    await page.setViewportSize({ width: 1364, height: 900 })
-    await page.goto(`/boards/${fixture.boardUuid}`)
+    // Board modules count their own container: three columns from 1120px, two
+    // from 640px, one below. 1168px viewport -> 1120 usable; 1167 -> 1119.
+    await page.setViewportSize({ width: 1168, height: 900 })
+    await navigate(page, `/boards/${fixture.boardUuid}`)
     await expect(page.getByRole('heading', { name: fixture.boardName })).toBeVisible()
     await joinBoard(page, fixture.joinCode)
-    await expect.poll(() => pageContentWidth(page)).toBe(1104)
-    const boardMain = page.locator('[data-slot="workspace-main"]')
-    expect(Math.abs((await box(boardMain)).width - 760)).toBeLessThanOrEqual(1)
+    await expect.poll(() => pageContentWidth(page)).toBe(1120)
     const boardCards = page.locator('[data-slot="board-modules"] .workspace-card-grid > *')
     await expect(boardCards).toHaveCount(4)
+    expect(await cardTracks(boardCards)).toEqual({ columns: 3, rows: 2 })
+
+    await page.setViewportSize({ width: 1167, height: 900 })
+    await expect.poll(() => pageContentWidth(page)).toBe(1119)
     expect(await cardTracks(boardCards)).toEqual({ columns: 2, rows: 2 })
 
-    await page.setViewportSize({ width: 1363, height: 900 })
-    await expect.poll(() => pageContentWidth(page)).toBe(1103)
-    expect(Math.abs((await box(boardMain)).width - 759)).toBeLessThanOrEqual(1)
+    await page.setViewportSize({ width: 688, height: 900 })
+    await expect.poll(() => pageContentWidth(page)).toBe(640)
+    expect(await cardTracks(boardCards)).toEqual({ columns: 2, rows: 2 })
+
+    await page.setViewportSize({ width: 687, height: 900 })
+    await expect.poll(() => pageContentWidth(page)).toBe(639)
     expect(await cardTracks(boardCards)).toEqual({ columns: 1, rows: 4 })
 
-    // Module tasks switch at 1200px of their own width: 1460px viewport gives
-    // 1200 usable (three columns); 1459 -> 1199 (two).
-    await page.setViewportSize({ width: 1460, height: 900 })
-    await page.goto(`/boards/${fixture.boardUuid}/modules/${fixture.flagModuleUuid}`)
+    // Module tiles switch their minimum at 720px of container width: 224px
+    // above it, 148px below, so the auto-fill track count is derived from the
+    // container and the current minimum, never from the viewport.
+    const tilesAt = (width: number) =>
+      width >= 720 ? Math.floor((width + 8) / 232) : Math.floor((width + 8) / 156)
+    await page.setViewportSize({ width: 768, height: 900 })
+    await navigate(page, `/boards/${fixture.boardUuid}/modules/${fixture.flagModuleUuid}`)
     await expect(page.getByRole('heading', { name: 'Workspace FLAG' })).toBeVisible()
-    await expect.poll(() => pageContentWidth(page)).toBe(1200)
-    const taskCards = page.locator('[data-slot="module-tasks"] .workspace-card-grid > *')
-    await expect(taskCards).toHaveCount(6)
-    expect(await cardTracks(taskCards)).toEqual({ columns: 3, rows: 2 })
+    const taskTiles = page.locator('[data-slot="module-tasks"] .module-task-grid__item')
+    await expect(taskTiles).toHaveCount(6)
+    const tileGrid = taskTiles.first().locator('xpath=..')
+    const container768 = await page.locator('[data-slot="module-tasks"]').evaluate((element) => element.clientWidth)
+    expect(container768).toBe(720)
+    expect(await gridTracks(tileGrid)).toBe(tilesAt(720))
+    expect((await box(taskTiles.first())).width).toBeGreaterThanOrEqual(224)
 
-    await page.setViewportSize({ width: 1459, height: 900 })
-    await expect.poll(() => pageContentWidth(page)).toBe(1199)
-    expect(await cardTracks(taskCards)).toEqual({ columns: 2, rows: 3 })
+    await page.setViewportSize({ width: 767, height: 900 })
+    const container767 = await page.locator('[data-slot="module-tasks"]').evaluate((element) => element.clientWidth)
+    expect(container767).toBe(719)
+    expect(await gridTracks(tileGrid)).toBe(tilesAt(719))
+    expect((await box(taskTiles.first())).width).toBeGreaterThanOrEqual(148)
+    expect(await documentWidth(page)).toBe(767)
 
-    // Administration tracks: 720px for two columns, 1200px for three.
-    await admin.setViewportSize({ width: 980, height: 900 })
-    await admin.goto('/admin')
-    await expect(admin.getByRole('heading', { name: 'Administration', exact: true })).toBeVisible()
-    await expect.poll(() => pageContentWidth(admin)).toBe(720)
-    const hubCards = admin.locator('[data-slot="admin-cards"] .workspace-card-grid > *')
-    const hubCount = await hubCards.count()
-    expect(await cardTracks(hubCards)).toEqual({ columns: 2, rows: Math.ceil(hubCount / 2) })
+    // The Studio master-detail switches at the 1024px media breakpoint: the
+    // module rail above it, the compact select below it.
+    const admin = adminPage
+    await admin.setViewportSize({ width: 1024, height: 900 })
+    await navigate(admin, `/admin/boards/${fixture.boardUuid}`)
+    await expect(admin.getByRole('heading', { name: fixture.boardName })).toBeVisible()
+    await expect(admin.locator('.studio-modules')).toBeVisible()
+    await expect(admin.locator('.studio-module-select')).toBeHidden()
+    expect(await pageContentWidth(admin)).toBe(744)
 
-    await admin.setViewportSize({ width: 979, height: 900 })
-    await expect.poll(() => pageContentWidth(admin)).toBe(719)
-    expect(await cardTracks(hubCards)).toEqual({ columns: 1, rows: hubCount })
-
-    // The same 1200px boundary on the real template catalog.
-    const catalog = await json<{ items: Array<{ uuid: string }> }>(
-      admin.request,
-      'GET',
-      '/admin/deployment-templates?limit=100&offset=0',
-      undefined,
-      adminToken,
-    )
-    expect(catalog.items.length).toBeGreaterThanOrEqual(6)
-    await admin.setViewportSize({ width: 1460, height: 900 })
-    await admin.goto('/admin/templates')
-    await expect(admin.getByRole('heading', { name: 'Deployment templates' })).toBeVisible()
-    await expect.poll(() => pageContentWidth(admin)).toBe(1200)
-    const templateCards = admin.locator('[data-slot="admin-cards"] .workspace-card-grid > *')
-    await expect(templateCards).toHaveCount(catalog.items.length)
-    expect(await cardTracks(templateCards)).toEqual({
-      columns: 3,
-      rows: gridRows(catalog.items.length, 3),
-    })
-
-    await admin.setViewportSize({ width: 1459, height: 900 })
-    await expect.poll(() => pageContentWidth(admin)).toBe(1199)
-    expect(await cardTracks(templateCards)).toEqual({
-      columns: 2,
-      rows: gridRows(catalog.items.length, 2),
-    })
+    await admin.setViewportSize({ width: 1023, height: 900 })
+    await expect(admin.locator('.studio-module-select')).toBeVisible()
+    await expect(admin.locator('.studio-modules')).toBeHidden()
+    expect(await pageContentWidth(admin)).toBe(743)
+    expect(await gridTracks(admin.locator('[data-slot="studio-content"]'))).toBe(1)
+    expect(await documentWidth(admin)).toBe(1023)
   })
 
   test('200% CSS zoom reflows columns instead of shrinking controls', async () => {
@@ -1228,31 +1450,32 @@ test.describe('desktop authoring workspaces', () => {
     test.skip(!participantUser || !participantPass, 'E2E_PARTICIPANT_USERNAME/PASSWORD are required')
 
     // CSS `zoom` is an honest layout surrogate: the layout viewport becomes
-    // 1920 / 2 = 960 CSS px, so the persistent sidebar and the page padding
-    // leave the same 700px usable width a real 200% browser zoom produces. It is
-    // not OS zoom, and `vw` units are deliberately not adjusted by it; the
-    // dialog/`vw` behaviour of a real 200% zoom is covered by the device-metrics
-    // test below.
+    // 1920 / 2 = 960 CSS px. The participant shell has no sidebar, so the page
+    // padding leaves 912px usable. It is not OS zoom, and `vw` units are
+    // deliberately not adjusted by it; the dialog/`vw` behaviour of a real 200%
+    // zoom is covered by the device-metrics test below.
     await page.setViewportSize({ width: 1920, height: 1080 })
-    await page.goto(`/boards/${fixture.boardUuid}/modules/${fixture.flagModuleUuid}/tasks/${fixture.firstTaskUuid}`)
-    await expect(page.getByRole('heading', { name: 'Workspace task 1' })).toBeVisible()
+    await navigate(page, `/boards/${fixture.boardUuid}`)
+    await expect(page.getByRole('heading', { name: fixture.boardName })).toBeVisible()
     await joinBoard(page, fixture.joinCode)
+    await navigate(page, `/boards/${fixture.boardUuid}/modules/${fixture.flagModuleUuid}/tasks/${fixture.firstTaskUuid}`)
+    await expect(page.getByRole('heading', { name: 'Workspace task 1' })).toBeVisible()
     await setCssZoom(page, 2)
-    await expect.poll(() => pageContentWidth(page)).toBe(700)
+    await expect.poll(() => pageContentWidth(page)).toBe(912)
 
     const taskMain = page.locator('[data-slot="workspace-main"]')
     const taskAside = page.locator('[data-slot="workspace-aside"]')
     const zoomMain = await zoomedBox(taskMain, 2)
     const zoomAside = await zoomedBox(taskAside, 2)
-    expect(Math.abs(zoomMain.width - 700)).toBeLessThanOrEqual(1)
-    expect(Math.abs(zoomAside.width - 700)).toBeLessThanOrEqual(1)
+    expect(Math.abs(zoomMain.width - 912)).toBeLessThanOrEqual(1)
+    expect(Math.abs(zoomAside.width - 912)).toBeLessThanOrEqual(1)
     expect(zoomAside.top).toBeGreaterThanOrEqual(zoomMain.bottom - 1)
 
     // The submission control keeps its size and stays focusable; nothing is
     // squeezed to fit a column that no longer exists.
     const flag = page.getByRole('textbox', { name: 'Flag', exact: true })
     await expect(flag).toHaveCount(1)
-    expect((await zoomedBox(flag, 2)).width).toBeLessThanOrEqual(700)
+    expect((await zoomedBox(flag, 2)).width).toBeLessThanOrEqual(912)
     expect((await zoomedBox(flag, 2)).height).toBeGreaterThanOrEqual(32)
     await flag.focus()
     expect(await flag.evaluate((element) => document.activeElement === element)).toBe(true)
@@ -1266,38 +1489,42 @@ test.describe('desktop authoring workspaces', () => {
     expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.innerWidth * 2 + 1)
     await capture(page, 'task-participant-200zoom')
 
-    // Module cards at an effective 700px: one column, never three squeezed
-    // columns.
+    // Module tiles at an effective 912px: the auto-fill math still holds, so
+    // three 224px tracks instead of squeezed columns. The module workspace root
+    // is a full-bleed wrapper, so the tile container is measured directly.
     await setCssZoom(page, 1)
-    await page.goto(`/boards/${fixture.boardUuid}/modules/${fixture.flagModuleUuid}`)
+    await navigate(page, `/boards/${fixture.boardUuid}/modules/${fixture.flagModuleUuid}`)
     await expect(page.getByRole('heading', { name: 'Workspace FLAG' })).toBeVisible()
     await setCssZoom(page, 2)
-    await expect.poll(() => pageContentWidth(page)).toBe(700)
-    const taskCards = page.locator('[data-slot="module-tasks"] .workspace-card-grid > *')
-    await expect(taskCards).toHaveCount(6)
-    expect(await cardTracks(taskCards)).toEqual({ columns: 1, rows: 6 })
-    expect((await zoomedBox(taskCards.first(), 2)).width).toBeGreaterThan(600)
+    const moduleContainer = page.locator('[data-slot="module-tasks"]')
+    await expect.poll(() => moduleContainer.evaluate((element) => element.clientWidth)).toBe(912)
+    const taskTiles = page.locator('[data-slot="module-tasks"] .module-task-grid__item')
+    await expect(taskTiles).toHaveCount(6)
+    const tileGrid = taskTiles.first().locator('xpath=..')
+    expect(await gridTracks(tileGrid)).toBe(Math.floor((912 + 8) / 232))
+    expect((await zoomedBox(taskTiles.first(), 2)).width).toBeGreaterThanOrEqual(224)
     await capture(page, 'module-participant-200zoom')
 
     // The site form stacks at the same effective width and its save action
     // stays reachable, not clipped. This is the organizer surface, so it uses
-    // the admin session rather than the participant one.
+    // the admin session (680px usable at an effective 960px viewport) rather
+    // than the participant one.
     await setCssZoom(page, 1)
     const admin = adminPage
     await admin.setViewportSize({ width: 1920, height: 1080 })
-    await admin.goto('/admin/site')
+    await navigate(admin, '/admin/site')
     await expect(admin.locator('.ProseMirror')).toBeVisible()
     await setCssZoom(admin, 2)
-    await expect.poll(() => pageContentWidth(admin)).toBe(700)
+    await expect.poll(() => pageContentWidth(admin)).toBe(680)
     const siteForm = admin.locator('form.authoring-home')
-    expect((await zoomedBox(siteForm, 2)).width).toBeLessThanOrEqual(700)
+    expect((await zoomedBox(siteForm, 2)).width).toBeLessThanOrEqual(680)
     const save = siteForm.getByRole('button', { name: 'Save changes' })
     await save.scrollIntoViewIfNeeded()
     await expect(save).toBeInViewport()
     await setCssZoom(admin, 1)
   })
 
-  test('the effective 960px layout of a 200% browser zoom keeps dialogs and focus usable', async () => {
+  test('the effective 960px layout of a 200% browser zoom keeps editors and the task overlay usable', async () => {
     const page = adminPage
     test.skip(test.info().project.name !== 'chromium', 'Desktop geometry runs in the chromium project')
 
@@ -1311,65 +1538,55 @@ test.describe('desktop authoring workspaces', () => {
       expect(await page.evaluate(() => window.innerWidth)).toBe(960)
       expect(await page.evaluate(() => window.devicePixelRatio)).toBe(2)
 
-      await page.goto(`/admin/boards/${fixture.boardUuid}`)
+      // 960 - 232 sidebar - 48 padding = 680 usable: the studio collapses to
+      // one column and switches to the compact module select.
+      await navigate(page, `/admin/boards/${fixture.boardUuid}`)
       await expect(page.getByRole('heading', { name: fixture.boardName })).toBeVisible()
-      await expect.poll(() => pageContentWidth(page)).toBe(700)
-      const main = page.locator('[data-slot="workspace-main"]')
-      const aside = page.locator('[data-slot="workspace-aside"]')
-      expect(Math.abs((await box(main)).width - 700)).toBeLessThanOrEqual(1)
-      expect(Math.abs((await box(aside)).width - 700)).toBeLessThanOrEqual(1)
-      expect((await box(aside)).top).toBeGreaterThanOrEqual((await box(main)).bottom - 1)
+      await expect.poll(() => pageContentWidth(page)).toBe(680)
+      expect(await gridTracks(page.locator('[data-slot="studio-content"]'))).toBe(1)
+      await expect(page.locator('.studio-module-select')).toBeVisible()
+      await expect(page.locator('.studio-modules')).toBeHidden()
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(960)
 
-      // The 1200px dialog is capped by the real viewport: 912px with 24px
-      // clearance on both sides, one scroller, stacked body.
-      const dialog = await openBoardDialog(page)
-      const dialogBox = await box(dialog)
-      expect(Math.abs(dialogBox.width - 912)).toBeLessThanOrEqual(1)
-      expect(dialogBox.left).toBeGreaterThanOrEqual(24)
-      expect(960 - dialogBox.right).toBeGreaterThanOrEqual(24)
-      await assertSingleScroller(dialog)
-      await assertStacked(dialog)
-
-      // The footer stays outside the scroller and inside the 540px viewport.
-      const footer = dialog.locator('[data-slot="dialog-footer"]')
-      expect((await box(footer)).bottom).toBeLessThanOrEqual(540)
-      const save = dialog.getByRole('button', { name: 'Save changes' })
-      await expect(save).toBeVisible()
-
-      // Source mode is the exact-bytes guard: it scrolls internally and the
-      // save action is still reachable by keyboard, never clipped.
-      await dialog.getByRole('button', { name: 'Source mode' }).click()
-      const source = dialog.locator('#board-description')
-      await source.fill(['Long source at 200% zoom', '', '```', 'x'.repeat(4000), '```'].join('\n'))
-      expect(await source.evaluate((element) => getComputedStyle(element).overflowY)).toBe('auto')
-      expect(await source.evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(true)
-      let reachedSave = false
-      for (let step = 0; step < 120; step += 1) {
-        await page.keyboard.press('Tab')
-        if (await save.evaluate((element) => document.activeElement === element)) {
-          reachedSave = true
-          break
-        }
-      }
-      expect(reachedSave).toBe(true)
+      // The board editor stacks at 680px, its save action stays reachable and
+      // the form is still the document's only scroller.
+      const boardForm = await openBoardEditor(page, fixture.boardUuid)
+      await assertAuthoringStacked(boardForm, 680)
+      await assertPageIsTheScroller(boardForm)
+      const save = boardForm.getByRole('button', { name: 'Save changes' })
+      await save.scrollIntoViewIfNeeded()
       await expect(save).toBeInViewport()
-      await screenshot(page, 'board-dialog-960-effective-200zoom')
-      await closeDialog(page, dialog)
+      await screenshot(page, 'board-editor-960-effective-200zoom')
+      await leaveEditor(page, boardForm)
 
-      // The organizer preview stacks at 700px as well; its rail keeps the
+      // The organizer preview stacks at 912px as well (the task route is a
+      // participant surface, so it has no shell sidebar); its rail keeps the
       // explanation and still offers no participant form or own history.
-      await page.goto(`/boards/${fixture.boardUuid}/modules/${fixture.flagModuleUuid}/tasks/${fixture.firstTaskUuid}`)
+      await navigate(page, `/boards/${fixture.boardUuid}/modules/${fixture.flagModuleUuid}/tasks/${fixture.firstTaskUuid}`)
       await expect(page.getByRole('heading', { name: 'Workspace task 1' })).toBeVisible()
       const taskMain = page.locator('[data-slot="workspace-main"]')
       const taskAside = page.locator('[data-slot="workspace-aside"]')
-      expect(Math.abs((await box(taskMain)).width - 700)).toBeLessThanOrEqual(1)
-      expect(Math.abs((await box(taskAside)).width - 700)).toBeLessThanOrEqual(1)
+      expect(Math.abs((await box(taskMain)).width - 912)).toBeLessThanOrEqual(1)
+      expect(Math.abs((await box(taskAside)).width - 912)).toBeLessThanOrEqual(1)
       expect((await box(taskAside)).top).toBeGreaterThanOrEqual((await box(taskMain)).bottom - 1)
       await expect(page.getByText('Organizer preview')).toBeVisible()
       await expect(page.getByRole('textbox', { name: 'Flag', exact: true })).toHaveCount(0)
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(960)
       await capture(page, 'task-preview-960-effective-200zoom')
+
+      // The modal-first overlay still fits the effective viewport: 760px with
+      // 100px clearance on both sides, one inner scroller.
+      await navigate(page, `/boards/${fixture.boardUuid}/modules/${fixture.flagModuleUuid}?task=${fixture.firstTaskUuid}`)
+      const dialog = page.getByRole('dialog')
+      await expect(dialog).toBeVisible()
+      const dialogBox = await box(dialog)
+      expect(Math.abs(dialogBox.width - 760)).toBeLessThanOrEqual(1)
+      expect(dialogBox.left).toBeGreaterThanOrEqual(24)
+      expect(960 - dialogBox.right).toBeGreaterThanOrEqual(24)
+      await expect(dialog.locator('[data-slot="task-reader-body"]')).toHaveCount(1)
+      await expect(dialog.locator('[data-slot="task-dialog-header"]')).toBeVisible()
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(960)
+      await screenshot(page, 'task-modal-960-effective-200zoom')
     } finally {
       await restore()
     }
@@ -1379,13 +1596,11 @@ test.describe('desktop authoring workspaces', () => {
     const page = adminPage
     test.skip(test.info().project.name !== 'chromium', 'Desktop geometry runs in the chromium project')
     await page.setViewportSize({ width: 1440, height: 900 })
-    await page.goto(`/admin/boards/${fixture.boardUuid}`)
-    await expect(page.getByRole('heading', { name: fixture.boardName })).toBeVisible()
 
-    const dialog = await openBoardDialog(page)
+    const form = await openBoardEditor(page, fixture.boardUuid)
     // Direct authoring: no outer Write/Preview tabs anywhere on this surface.
-    await expect(dialog.getByRole('tab')).toHaveCount(0)
-    const editor = dialog.locator('.ProseMirror')
+    await expect(page.getByRole('tab')).toHaveCount(0)
+    const editor = form.locator('.ProseMirror')
     await expect(editor).toHaveCount(1)
     await editor.click()
     await page.keyboard.press('Control+a')
@@ -1402,28 +1617,28 @@ test.describe('desktop authoring workspaces', () => {
       'print("héllo")',
       '```',
     ].join('\n')
-    await dialog.getByRole('button', { name: 'Source mode' }).click()
-    const source = dialog.locator('#board-description')
+    await form.getByRole('button', { name: 'Source mode' }).click()
+    const source = form.locator('#board-description')
     await source.fill(exact)
     const runes = Array.from(exact).length
     const utf16 = exact.length
     expect(utf16).toBeGreaterThan(runes)
-    await expect(dialog.locator('.markdown-editor-shell')).toContainText(`${runes} / 50000`)
+    await expect(form.locator('.markdown-editor-shell')).toContainText(`${runes} / 50000`)
 
     // 25,001 emoji are 50,002 UTF-16 units but only 25,001 Go runes, so the
     // form is still valid: the counter must count code points.
     await source.fill('🎯'.repeat(25_001))
-    await expect(dialog.locator('.markdown-editor-shell')).toContainText('25001 / 50000')
-    await expect(dialog.getByRole('alert')).toHaveCount(0)
+    await expect(form.locator('.markdown-editor-shell')).toContainText('25001 / 50000')
+    await expect(form.getByRole('alert')).toHaveCount(0)
 
     // One more rune crosses the 50,000 limit; the form owns one message.
     await source.fill('🎯'.repeat(50_001))
-    const alert = dialog.getByRole('alert').filter({ hasText: 'at most 50,000 characters' })
+    const alert = form.getByRole('alert').filter({ hasText: 'at most 50,000 characters' })
     await expect(alert).toHaveCount(1)
-    await expect(dialog.locator('.markdown-editor-shell')).toContainText('50001 / 50000')
+    await expect(form.locator('.markdown-editor-shell')).toContainText('50001 / 50000')
     const describedBy = await source.getAttribute('aria-describedby')
     expect(describedBy).toBeTruthy()
-    await expect(dialog.locator(`#${describedBy}`)).toContainText('at most 50,000 characters')
+    await expect(form.locator(`#${describedBy}`)).toContainText('at most 50,000 characters')
     expect(await source.getAttribute('aria-invalid')).toBe('true')
 
     let patches = 0
@@ -1432,16 +1647,17 @@ test.describe('desktop authoring workspaces', () => {
         patches += 1
       }
     })
-    await dialog.getByRole('button', { name: 'Save changes' }).click()
+    await form.getByRole('button', { name: 'Save changes' }).click()
     await expect(alert).toHaveCount(1)
     await page.waitForTimeout(300)
     expect(patches).toBe(0)
 
-    // A valid payload saves exactly once and stores the exact bytes.
+    // A valid payload saves exactly once, stays on the page and stores the
+    // exact bytes.
     await source.fill(exact)
     await expect(alert).toHaveCount(0)
-    await dialog.getByRole('button', { name: 'Save changes' }).click()
-    await expect(dialog).toBeHidden()
+    await form.getByRole('button', { name: 'Save changes' }).click()
+    await expect(page.getByText('Changes saved')).toBeVisible()
     expect(patches).toBe(1)
     const stored = await json<{ description: string }>(
       page.request,
@@ -1453,12 +1669,13 @@ test.describe('desktop authoring workspaces', () => {
     expect(stored.description).toBe(exact)
 
     // Reopening shows the same bytes; cancelling never rewrites them.
-    const reopened = await openBoardDialog(page)
+    const reopened = await openBoardEditor(page, fixture.boardUuid)
     await reopened.getByRole('button', { name: 'Source mode' }).click()
     expect(await reopened.locator('#board-description').inputValue()).toBe(exact)
-    await reopened.getByRole('button', { name: 'Cancel' }).click()
-    await expect(reopened).toBeHidden()
+    await reopened.getByRole('link', { name: 'Cancel' }).click()
+    await expect(page).toHaveURL(new RegExp(`/admin/boards/${fixture.boardUuid}`))
     await expect(page.getByRole('button', { name: 'Discard changes' })).toHaveCount(0)
+    expect(patches).toBe(1)
   })
 
   test('navigation and resizes add no duplicate editor, request or hidden form target', async () => {
@@ -1475,99 +1692,115 @@ test.describe('desktop authoring workspaces', () => {
     })
 
     await page.setViewportSize({ width: 1920, height: 1080 })
-    await page.goto(`/admin/boards/${fixture.boardUuid}`)
+    await navigate(page, `/admin/boards/${fixture.boardUuid}`)
     await expect(page.getByRole('heading', { name: fixture.boardName })).toBeVisible()
-    // No editor or form field is mounted outside a dialog.
+    // No editor or form field is mounted outside an authoring page.
     await expect(page.locator('.ProseMirror')).toHaveCount(0)
     await expect(page.locator('#board-name, #module-name, #task-title')).toHaveCount(0)
     const afterLoad = boardGets
 
     // Responsive resizes reflow only: no refetch, no second mount.
-    for (const [width, usable] of [[1440, 1180], [1024, 764], [1920, 1552]] as const) {
+    for (const [width, usable] of [[1440, 1160], [1024, 744], [1920, 1552]] as const) {
       await page.setViewportSize({ width, height: 900 })
       await expect.poll(() => pageContentWidth(page)).toBe(usable)
     }
     expect(boardGets).toBe(afterLoad)
     await expect(page.locator('.ProseMirror')).toHaveCount(0)
 
-    // Opening and closing a dialog leaves exactly one editor and no orphan
-    // focus target behind.
-    const moduleDialog = await openModuleDialog(page)
-    await expect(moduleDialog.locator('.ProseMirror')).toHaveCount(1)
-    await closeDialog(page, moduleDialog)
+    // The Studio's own "Create module" entry opens the editor page with exactly
+    // one editor and no orphan focus target behind.
+    await page.getByRole('link', { name: 'Create module' }).first().click()
+    await expect(page.getByRole('heading', { name: 'Create module' })).toBeVisible()
+    await expect(page.locator('.ProseMirror')).toHaveCount(1)
+    await leaveEditor(page, page.locator('form.authoring-body'))
+    await expect(page.getByRole('heading', { name: fixture.boardName })).toBeVisible()
     await expect(page.locator('.ProseMirror')).toHaveCount(0)
     await expect(page.locator('[role="dialog"]')).toHaveCount(0)
     await expect(page.locator('#module-name')).toHaveCount(0)
 
-    // SPA navigation away and back: one page form each time, no stale dialog.
+    // SPA navigation away and back: one page form each time, no stale editor.
+    // The participant shell has no sidebar, so the account menu is the real
+    // route from a participant page into platform administration.
     await page.getByRole('link', { name: 'Boards', exact: true }).click()
     await expect(page.getByRole('heading', { name: 'Boards', exact: true })).toBeVisible()
     await expect(page.locator('.ProseMirror')).toHaveCount(0)
-    await page.getByRole('link', { name: 'Admin', exact: true }).click()
-    await expect(page.getByRole('heading', { name: 'Administration', exact: true })).toBeVisible()
+    await page.getByRole('button', { name: 'Account menu' }).click()
+    await page.getByRole('menuitem', { name: 'Platform administration' }).click()
+    await expect(page).toHaveURL(/\/admin\/boards$/)
+    await page.getByRole('link', { name: 'Users', exact: true }).click()
+    await expect(page.getByRole('heading', { name: 'Users', exact: true })).toBeVisible()
     await expect(page.locator('.ProseMirror')).toHaveCount(0)
     await expect(page.locator('[role="dialog"]')).toHaveCount(0)
   })
 
-  test('phone catalog and admin hub use one card column at 375', async () => {
+  test('phone catalog and board lists use one column at 375', async () => {
     const page = adminPage
     test.skip(test.info().project.name !== 'phone', 'Phone geometry runs in the 375px phone project')
 
-    await page.goto('/admin/templates')
+    await navigate(page, '/admin/templates')
     await expect(page.getByRole('heading', { name: 'Deployment templates' })).toBeVisible()
-    const cards = page.locator('[data-slot="admin-cards"] .workspace-card-grid > *')
-    const count = await cards.count()
+    const rows = page.locator('main a[href^="/admin/templates/"]')
+    const count = await rows.count()
     expect(count).toBeGreaterThanOrEqual(1)
-    expect(await cardTracks(cards)).toEqual({ columns: 1, rows: count })
-    expect((await box(cards.first())).width).toBeLessThanOrEqual(343)
+    expect(await cardTracks(rows)).toEqual({ columns: 1, rows: count })
+    expect((await box(rows.first())).width).toBeLessThanOrEqual(343)
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375)
     await capture(page, 'admin-templates-375')
 
-    await page.goto('/admin')
-    await expect(page.getByRole('heading', { name: 'Administration', exact: true })).toBeVisible()
-    const hubCards = page.locator('[data-slot="admin-cards"] .workspace-card-grid > *')
-    const hubCount = await hubCards.count()
-    expect(hubCount).toBeGreaterThanOrEqual(3)
-    expect(await cardTracks(hubCards)).toEqual({ columns: 1, rows: hubCount })
+    await navigate(page, '/admin/boards')
+    await expect(page.getByRole('heading', { name: 'Boards', exact: true })).toBeVisible()
+    const boardRows = page.locator('main a[href^="/admin/boards/"]')
+    const boardCount = await boardRows.count()
+    expect(boardCount).toBeGreaterThanOrEqual(3)
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375)
-    await capture(page, 'admin-hub-375')
+    await capture(page, 'admin-boards-375')
   })
 
-  test('participant board and module cards fall back to one column at 375', async () => {
+  test('participant board and module grids fall back at 375', async () => {
     const page = participantPage!
     test.skip(test.info().project.name !== 'phone', 'Phone geometry runs in the 375px phone project')
     test.skip(!participantUser || !participantPass, 'E2E_PARTICIPANT_USERNAME/PASSWORD are required')
 
-    await page.goto(`/boards/${fixture.boardUuid}`)
+    await navigate(page, `/boards/${fixture.boardUuid}`)
     await expect(page.getByRole('heading', { name: fixture.boardName })).toBeVisible()
     await joinBoard(page, fixture.joinCode)
 
-    const main = page.locator('[data-slot="workspace-main"]')
-    const aside = page.locator('[data-slot="workspace-aside"]')
-    expect(Math.abs((await box(main)).width - 343)).toBeLessThanOrEqual(1)
-    expect(Math.abs((await box(aside)).width - 343)).toBeLessThanOrEqual(1)
-    expect((await box(aside)).top).toBeGreaterThanOrEqual((await box(main)).bottom - 1)
-    const boardCards = main.locator('[data-slot="board-modules"] .workspace-card-grid > *')
+    // The board page is one membership-first column: 343px of content with the
+    // module grid in a single track.
+    expect(await pageContentWidth(page)).toBe(343)
+    const boardCards = page.locator('[data-slot="board-modules"] .workspace-card-grid > *')
     await expect(boardCards).toHaveCount(4)
     expect(await cardTracks(boardCards)).toEqual({ columns: 1, rows: 4 })
+    expect((await box(boardCards.first())).width).toBeLessThanOrEqual(343)
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375)
     await capture(page, 'board-participant-375')
 
-    await page.goto(`/boards/${fixture.boardUuid}/modules/${fixture.flagModuleUuid}`)
+    // The dense tile grid keeps its 148px minimum below 720px, so 343px holds
+    // two tracks: floor((343 + 8) / 156).
+    await navigate(page, `/boards/${fixture.boardUuid}/modules/${fixture.flagModuleUuid}`)
     await expect(page.getByRole('heading', { name: 'Workspace FLAG' })).toBeVisible()
-    const taskCards = page.locator('[data-slot="module-tasks"] .workspace-card-grid > *')
-    await expect(taskCards).toHaveCount(6)
-    expect(await cardTracks(taskCards)).toEqual({ columns: 1, rows: 6 })
+    const taskTiles = page.locator('[data-slot="module-tasks"] .module-task-grid__item')
+    await expect(taskTiles).toHaveCount(6)
+    const container = await page.locator('[data-slot="module-tasks"]').evaluate((element) => element.clientWidth)
+    expect(container).toBe(343)
+    expect(await gridTracks(taskTiles.first().locator('xpath=..'))).toBe(Math.floor((343 + 8) / 156))
+    expect((await box(taskTiles.first())).width).toBeGreaterThanOrEqual(148)
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375)
     await capture(page, 'module-participant-375')
   })
 
-  test('participant task stacks at 375 with one 44px form and a reachable footer', async () => {
+  test('participant task stacks at 375 with one 44px form and a reachable history', async () => {
     const page = participantPage!
     test.skip(test.info().project.name !== 'phone', 'Phone geometry runs in the 375px phone project')
     test.skip(!participantUser || !participantPass, 'E2E_PARTICIPANT_USERNAME/PASSWORD are required')
 
-    await page.goto(`/boards/${fixture.boardUuid}/modules/${fixture.flagModuleUuid}/tasks/${fixture.firstTaskUuid}`)
+    // Join first so the task read succeeds even when this test runs in
+    // isolation; joinBoard skips silently when the account is already in.
+    await page.setViewportSize({ width: 375, height: 812 })
+    await navigate(page, `/boards/${fixture.boardUuid}`)
+    await expect(page.getByRole('heading', { name: fixture.boardName })).toBeVisible()
+    await joinBoard(page, fixture.joinCode)
+    await navigate(page, `/boards/${fixture.boardUuid}/modules/${fixture.flagModuleUuid}/tasks/${fixture.firstTaskUuid}`)
     await expect(page.getByRole('heading', { name: 'Workspace task 1' })).toBeVisible()
     const main = page.locator('[data-slot="workspace-main"]')
     const aside = page.locator('[data-slot="workspace-aside"]')

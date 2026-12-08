@@ -1,0 +1,188 @@
+import type {
+  ScoreboardMatrixColumn,
+  ScoreboardMatrixResponse,
+  ScoreboardMatrixRow,
+  ScoreSubject,
+} from '@/shared/types/api'
+import { isSameSubject } from '@/features/boards/scoreboard/ranking'
+
+/**
+ * Server bounds of `GET /boards/{boardUuid}/scoreboard/matrix`
+ * (docs/swagger.yaml). The matrix never asks for more than these, so a large
+ * board always stays a bounded payload.
+ */
+export const MATRIX_ROW_LIMIT = 50
+export const MATRIX_ROW_LIMIT_MAX = 100
+export const MATRIX_COLUMN_LIMIT = 150
+export const MATRIX_COLUMN_LIMIT_MAX = 150
+
+export interface MatrixCategoryGroup {
+  /**
+   * Stable header identity: module + category + the first task of this
+   * contiguous run. A repeated category later in the page is a new run with a
+   * different key, so header keys never collide.
+   */
+  key: string
+  category: string
+  columns: ScoreboardMatrixColumn[]
+}
+
+export interface MatrixModuleGroup {
+  /** Module + first task of this contiguous run. */
+  key: string
+  moduleUuid: string
+  moduleName: string
+  /** Columns of this module inside the returned page, in server order. */
+  columns: ScoreboardMatrixColumn[]
+  categories: MatrixCategoryGroup[]
+}
+
+/**
+ * Group the returned columns into *contiguous* module and category runs,
+ * keeping the exact server column order.
+ *
+ * The server orders columns by module sort order and then task creation time,
+ * not by category, so the same category can reappear later in a page
+ * (`Warmup, Injection, Warmup`). Merging those occurrences would reorder the
+ * table and produce a wrong `colspan`, so every header describes one adjacent
+ * run only. A page can also begin or end inside a module, so a group describes
+ * only the returned page: it never implies a module score, module rank or a
+ * complete module.
+ */
+export function groupMatrixColumns(columns: ScoreboardMatrixColumn[]): MatrixModuleGroup[] {
+  const groups: MatrixModuleGroup[] = []
+
+  for (const column of columns) {
+    let module = groups.at(-1)
+    if (!module || module.moduleUuid !== column.moduleUuid) {
+      module = {
+        key: `${column.moduleUuid}:${column.taskUuid}`,
+        moduleUuid: column.moduleUuid,
+        moduleName: column.moduleName,
+        columns: [],
+        categories: [],
+      }
+      groups.push(module)
+    }
+    module.columns.push(column)
+
+    let category = module.categories.at(-1)
+    if (!category || category.category !== column.category) {
+      category = {
+        key: `${column.moduleUuid}:${column.category}:${column.taskUuid}`,
+        category: column.category,
+        columns: [],
+      }
+      module.categories.push(category)
+    }
+    category.columns.push(column)
+  }
+
+  return groups
+}
+
+/** Canonical subject identity: the server owns `type` and `uuid`. */
+export function matrixSubjectKey(subject: ScoreSubject): string {
+  return `${subject.type}:${subject.uuid}`
+}
+
+/** Subject key -> task uuid -> awarded points, restricted to returned columns. */
+export type MatrixCellIndex = Map<string, Map<string, number>>
+
+/**
+ * Cell lookup for the returned page.
+ *
+ * Only cells whose task is one of the returned columns are indexed, so a cell
+ * can never create a column or leak a task outside the authorized page. The
+ * values are the frozen awarded points; they are displayed per cell and are
+ * never summed into `score` or used to recompute `place`.
+ */
+export function buildMatrixCellIndex(
+  rows: ScoreboardMatrixRow[],
+  columns: ScoreboardMatrixColumn[],
+): MatrixCellIndex {
+  const columnIds = new Set(columns.map((column) => column.taskUuid))
+  const index: MatrixCellIndex = new Map()
+
+  for (const row of rows) {
+    const cells = new Map<string, number>()
+    for (const cell of row.cells) {
+      if (!columnIds.has(cell.taskUuid)) continue
+      cells.set(cell.taskUuid, cell.awardedPoints)
+    }
+    index.set(matrixSubjectKey(row.subject), cells)
+  }
+
+  return index
+}
+
+/** Awarded points for a subject/column pair, or `null` when it is unsolved. */
+export function matrixAwardedPoints(
+  index: MatrixCellIndex,
+  subject: ScoreSubject,
+  taskUuid: string,
+): number | null {
+  return index.get(matrixSubjectKey(subject))?.get(taskUuid) ?? null
+}
+
+/**
+ * The caller's own matrix row, matched by subject type + uuid. The matrix row
+ * itself is not used to establish identity: `getMyScoreboardEntry` stays the
+ * authoritative own entry and this only finds its row.
+ */
+export function findOwnMatrixRow(
+  rows: ScoreboardMatrixRow[],
+  own?: ScoreSubject | null,
+): ScoreboardMatrixRow | null {
+  if (!own) return null
+  return rows.find((row) => isSameSubject(row.subject, own)) ?? null
+}
+
+/**
+ * Participant search over the already-authorized matrix page. It only removes
+ * rows; server order and canonical `place` values are untouched, so a filtered
+ * matrix never renumbers ranks or reties them.
+ */
+export function filterMatrixRows(
+  rows: ScoreboardMatrixRow[],
+  query: string,
+): ScoreboardMatrixRow[] {
+  const needle = query.trim().toLocaleLowerCase()
+  if (!needle) return rows
+  return rows.filter((row) => row.subject.name.toLocaleLowerCase().includes(needle))
+}
+
+export interface MatrixPageBounds {
+  /** 1-based first item on this page, 0 when the page is empty. */
+  from: number
+  /** 1-based last item on this page, 0 when the page is empty. */
+  to: number
+  total: number
+  hasPrevious: boolean
+  hasNext: boolean
+}
+
+function pageBounds(offset: number, count: number, total: number): MatrixPageBounds {
+  const safeOffset = Math.max(0, offset)
+  return {
+    from: count === 0 ? 0 : safeOffset + 1,
+    to: safeOffset + count,
+    total,
+    hasPrevious: safeOffset > 0,
+    hasNext: safeOffset + count < total,
+  }
+}
+
+/** Row bounds echo the applied server page, not the locally requested one. */
+export function matrixRowBounds(
+  matrix: Pick<ScoreboardMatrixResponse, 'offset' | 'items' | 'total'>,
+): MatrixPageBounds {
+  return pageBounds(matrix.offset, matrix.items.length, matrix.total)
+}
+
+/** Column bounds echo the applied server page. */
+export function matrixColumnBounds(
+  matrix: Pick<ScoreboardMatrixResponse, 'columnOffset' | 'columns' | 'columnsTotal'>,
+): MatrixPageBounds {
+  return pageBounds(matrix.columnOffset, matrix.columns.length, matrix.columnsTotal)
+}

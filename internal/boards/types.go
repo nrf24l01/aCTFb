@@ -391,6 +391,64 @@ type Scoreboard struct {
 	UpdatedAt time.Time
 }
 
+// Scoreboard matrix wire semantics. They are fixed strings in the additive
+// matrix contract: a row score/place is always the canonical merged board total
+// (accepted scores + adjustments + external awards), never the sum of the
+// returned visible columns, and solvedCount only counts the returned columns.
+const (
+	ScoreSemanticsBoardTotal       = "BOARD_TOTAL"
+	SolvedCountScopeVisibleColumns = "VISIBLE_COLUMNS"
+)
+
+// ScoreboardColumn is one matrix column: a visible task inside a module the
+// caller can currently read as a participant. Points is the current task
+// display value, not the frozen awarded score.
+type ScoreboardColumn struct {
+	TaskID     uuid.UUID
+	ModuleID   uuid.UUID
+	ModuleName string
+	Category   string
+	Title      string
+	Points     int
+}
+
+// ScoreboardCell is one solved matrix cell. Absence means "no accepted
+// submission for this returned column", never a zero score. AwardedPoints is
+// the frozen accepted score stored with the submission.
+type ScoreboardCell struct {
+	Subject       ScoreSubject
+	TaskID        uuid.UUID
+	AwardedPoints int
+}
+
+// ScoreboardMatrixRow is one canonical ranking row plus its sparse cells for
+// the returned column page. Score and Place are the exact canonical merged
+// board totals; SolvedCount counts only the returned visible columns.
+type ScoreboardMatrixRow struct {
+	Place       int
+	Subject     ScoreSubject
+	Name        string
+	Score       int
+	SolvedCount int
+	Cells       map[uuid.UUID]int
+}
+
+// ScoreboardMatrix is one bounded, paginated matrix snapshot. Columns and rows
+// are paginated independently so a large board never returns an unbounded
+// payload.
+type ScoreboardMatrix struct {
+	BoardID      uuid.UUID
+	UpdatedAt    time.Time
+	Limit        int
+	Offset       int
+	Total        int
+	ColumnLimit  int
+	ColumnOffset int
+	ColumnsTotal int
+	Columns      []ScoreboardColumn
+	Items        []ScoreboardMatrixRow
+}
+
 // Page is the common list envelope used by the service layer.
 type Page[T any] struct {
 	Items  []T

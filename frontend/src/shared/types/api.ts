@@ -317,6 +317,59 @@ export interface ScoreboardResponse {
   updatedAt: string
 }
 
+/*
+ * Additive scoreboard matrix contract (P1), copied from
+ * `ScoreboardMatrixResponse` in docs/swagger.yaml.
+ *
+ * Row `score`/`place` are the canonical board totals (accepted scores plus
+ * adjustments plus external awards) and are never recomputed from `cells`.
+ * `cells` are sparse: an absent cell means "no accepted submission for that
+ * returned column". `points` is the current task display value while
+ * `awardedPoints` is the frozen accepted score.
+ */
+export type ScoreSemantics = 'BOARD_TOTAL'
+export type SolvedCountScope = 'VISIBLE_COLUMNS'
+
+export interface ScoreboardMatrixColumn {
+  taskUuid: string
+  moduleUuid: string
+  moduleName: string
+  category: string
+  title: string
+  points: number
+}
+
+export interface ScoreboardMatrixCell {
+  taskUuid: string
+  awardedPoints: number
+}
+
+export interface ScoreboardMatrixRow {
+  place: number
+  subject: ScoreSubject
+  score: number
+  solvedCount: number
+  cells: ScoreboardMatrixCell[]
+}
+
+export interface ScoreboardMatrixResponse {
+  boardUuid: string
+  /** Observation time of this snapshot, not an event timestamp. */
+  updatedAt: string
+  limit: number
+  offset: number
+  total: number
+  columnLimit: number
+  columnOffset: number
+  columnsTotal: number
+  columns: ScoreboardMatrixColumn[]
+  items: ScoreboardMatrixRow[]
+  scoreSemantics: ScoreSemantics
+  solvedCountScope: SolvedCountScope
+  /** False while historical scores cannot be reconstructed from real events. */
+  historyAvailable: boolean
+}
+
 export interface FinalizeSubmissionRequest {
   text?: string
   draftUuid?: string

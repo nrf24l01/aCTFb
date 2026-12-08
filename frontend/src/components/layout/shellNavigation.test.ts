@@ -35,6 +35,18 @@ describe('capability-driven shell navigation', () => {
     expect(isShellEntryActive(reviews, '/admin/boards/b', undefined)).toBe(false)
     expect(isShellEntryActive(content, '/admin/boards/b/modules/m/tasks/t/edit', 'reviews')).toBe(true)
     expect(isShellEntryActive(content, '/admin/boards/b/modules/m/edit', undefined)).toBe(true)
-    expect(isShellEntryActive({ ...content, section: 'settings' }, '/admin/boards/b/settings', undefined)).toBe(true)
+    expect(isShellEntryActive({ ...content, to: '/admin/boards/b/settings', section: 'settings' }, '/admin/boards/b/settings', undefined)).toBe(true)
+    expect(isShellEntryActive({ ...content, to: '/admin/boards/b?section=settings', section: 'settings' }, '/admin/boards/b/settings', undefined)).toBe(false)
+  })
+
+  it('does not highlight platform administration alongside a Studio destination', () => {
+    const nav = buildShellNavigation({
+      mode: 'studio', authenticated: true, isAdmin: true,
+      boardUuid: 'board-a', permissions: { ...scoped, permissions: ['board.publish'] },
+    })
+    const platform = nav.find((entry) => entry.label === 'Platform administration')!
+    expect(isShellEntryActive(platform, '/admin/boards/board-a', 'content')).toBe(false)
+    expect(isShellEntryActive(platform, '/admin/boards', undefined)).toBe(true)
+    expect(nav.find((entry) => entry.label === 'Lifecycle')?.to).toBe('/admin/boards/board-a?section=settings')
   })
 })

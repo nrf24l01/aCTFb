@@ -162,6 +162,34 @@ func (h *Handler) GetScoreboard(c *echo.Context) error {
 	return c.JSON(http.StatusOK, scoreboardModel(scoreboard))
 }
 
+func (h *Handler) GetScoreboardMatrix(c *echo.Context) error {
+	principal, ok := httpapi.CurrentPrincipal(c)
+	if !ok {
+		return writeError(c, boards.ErrUnauthorized)
+	}
+	boardID, problem := pathUUID(c, "boardUuid")
+	if problem != nil {
+		return problem.write(c)
+	}
+	limit, offset, problem := queryLimitOffset(c)
+	if problem != nil {
+		return problem.write(c)
+	}
+	columnLimit, columnOffset, problem := queryColumnLimitOffset(c)
+	if problem != nil {
+		return problem.write(c)
+	}
+	matrix, err := h.service.GetScoreboardMatrix(c.Request().Context(), principal, boardID,
+		boards.ScoreboardMatrixQuery{
+			Limit: limit, Offset: offset,
+			ColumnLimit: columnLimit, ColumnOffset: columnOffset,
+		})
+	if err != nil {
+		return writeError(c, err)
+	}
+	return c.JSON(http.StatusOK, scoreboardMatrixModel(matrix))
+}
+
 func (h *Handler) GetMyScoreboardEntry(c *echo.Context) error {
 	principal, ok := httpapi.CurrentPrincipal(c)
 	if !ok {

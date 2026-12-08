@@ -123,8 +123,10 @@ const reviewerPermissions: BoardPermissionsResponse = {
   modules: [],
 }
 
+const mounted: Array<{ unmount: () => void }> = []
+
 function mountPage() {
-  return mount(AdminBoardPage, {
+  const wrapper = mount(AdminBoardPage, {
     attachTo: document.body,
     global: {
       stubs: {
@@ -134,8 +136,11 @@ function mountPage() {
         },
         AdminModuleSection: {
           props: ['module', 'boardUuid', 'canEditModule', 'canDeleteModule', 'canManageTasks'],
-          emits: ['edit-module', 'delete-module', 'changed'],
-          template: '<div data-test="module-section" :data-module="module.uuid"><button data-test="edit-module" @click="$emit(\'edit-module\')">Edit module</button></div>',
+          emits: ['delete-module', 'changed'],
+          template: `<div data-test="module-section" :data-module="module.uuid"
+            :data-can-edit="String(canEditModule)" :data-can-manage-tasks="String(canManageTasks)">
+            <button data-test="emit-changed" @click="$emit('changed')">changed</button>
+          </div>`,
         },
         ReviewSubmissionsPanel: {
           props: ['boardUuid', 'modules', 'permissions', 'canReview'],
@@ -144,6 +149,8 @@ function mountPage() {
       },
     },
   })
+  mounted.push(wrapper)
+  return wrapper
 }
 
 async function mountLoaded() {
@@ -176,11 +183,26 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  mounted.splice(0).forEach((wrapper) => wrapper.unmount())
   document.body.innerHTML = ''
 })
 
-describe('AdminBoardPage studio sections', () => {
-  it('renders the back link with an SVG chevron instead of a text glyph', async () => {
+describe('AdminBoardPage studio navigation', () => {
+  it('renders no second destination navigation: the shell owns Studio destinations', async () => {
+    const wrapper = await mountLoaded()
+
+    expect(wrapper.find('nav[aria-label="Board Studio sections"]').exists()).toBe(false)
+    expect(wrapper.find('[aria-current="page"]').exists()).toBe(false)
+    // No duplicate destination links for sections the shell already lists.
+    const headerLinks = wrapper
+      .findAll('a')
+      .map((link) => link.attributes('data-to') ?? '')
+    expect(headerLinks.some((to) => to.includes('/settings'))).toBe(false)
+    expect(headerLinks.some((to) => to.includes('/staff'))).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('keeps the back link with an SVG chevron and exactly one participant-view link', async () => {
     const wrapper = await mountLoaded()
 
     const backLink = wrapper.findAll('a').find((link) => link.text().includes('Admin boards'))
@@ -189,16 +211,42 @@ describe('AdminBoardPage studio sections', () => {
     expect(icon.exists()).toBe(true)
     expect(icon.attributes('aria-hidden')).toBe('true')
     expect(document.body.textContent ?? '').not.toContain('‹')
+
+    const participantLinks = wrapper
+      .findAll('a')
+      .filter((link) => link.text().includes('View as participant'))
+    expect(participantLinks).toHaveLength(1)
+    expect(participantLinks[0].attributes('data-to')).toBe(JSON.stringify(`/boards/${boardUuid}`))
     wrapper.unmount()
   })
 
-  it('offers only the sections the live scoped permissions allow', async () => {
+  it('still resolves every query section contract', async () => {
+    routeState.route.query = { section: 'content' }
+    const content = await mountLoaded()
+    expect(content.find('[data-slot="studio-content"]').exists()).toBe(true)
+    content.unmount()
+
+    routeState.route.query = { section: 'reviews' }
+    const reviews = await mountLoaded()
+    expect(reviews.find('[data-test="review-panel"]').exists()).toBe(true)
+    reviews.unmount()
+
+    routeState.route.query = { section: 'access' }
+    const access = await mountLoaded()
+    expect(access.find('#join-code-heading').exists()).toBe(true)
+    access.unmount()
+
+    routeState.route.query = { section: 'settings' }
+    const settings = await mountLoaded()
+    expect(settings.find('[data-slot="board-info"]').exists()).toBe(true)
+    settings.unmount()
+  })
+
+  it('falls back to the first authorized section for an unknown ?section=', async () => {
+    routeState.route.query = { section: 'nonsense' }
     const wrapper = await mountLoaded()
 
-    const nav = wrapper.get('nav[aria-label="Board Studio sections"]')
-    const labels = nav.findAll('a').map((link) => link.text())
-    expect(labels).toEqual(['Content', 'Reviews', 'Access', 'Lifecycle'])
-    expect(nav.get('[aria-current="page"]').text()).toBe('Content')
+    expect(wrapper.find('[data-slot="studio-content"]').exists()).toBe(true)
     wrapper.unmount()
   })
 
@@ -207,8 +255,6 @@ describe('AdminBoardPage studio sections', () => {
     routeState.route.query = { section: 'reviews' }
     const wrapper = await mountLoaded()
 
-    const nav = wrapper.get('nav[aria-label="Board Studio sections"]')
-    expect(nav.findAll('a').map((link) => link.text())).toEqual(['Reviews'])
     expect(wrapper.find('[data-test="review-panel"]').exists()).toBe(true)
     expect(wrapper.find('[data-slot="studio-content"]').exists()).toBe(false)
     wrapper.unmount()
@@ -237,6 +283,27 @@ describe('AdminBoardPage content master-detail', () => {
       'Workspace FLAGFlag challenges',
       'Workspace MANUALManual review',
     ])
+    // Scoped capabilities reach the section.
+    expect(content.get('[data-test="module-section"]').attributes('data-can-edit')).toBe('true')
+    expect(content.get('[data-test="module-section"]').attributes('data-can-manage-tasks')).toBe('true')
+    wrapper.unmount()
+  })
+
+  it('offers a compact module picker for narrow layouts', async () => {
+    const wrapper = await mountLoaded()
+
+    const picker = wrapper.get('#studio-module-picker')
+    expect((picker.element as HTMLSelectElement).value).toBe(moduleUuid)
+    const options = picker.findAll('option').map((option) => option.text())
+    expect(options).toEqual([
+      'Workspace FLAG — Flag challenges',
+      'Workspace MANUAL — Manual review',
+    ])
+    await picker.setValue(secondModuleUuid)
+    expect(routeState.replace).toHaveBeenCalledWith({
+      path: `/admin/boards/${boardUuid}`,
+      query: { section: 'content', module: secondModuleUuid },
+    })
     wrapper.unmount()
   })
 
@@ -272,30 +339,40 @@ describe('AdminBoardPage content master-detail', () => {
     wrapper.unmount()
   })
 
-  it('keeps one Create module action inside the selected-content context', async () => {
+  it('offers module creation in both the rail and the compact picker only', async () => {
     const wrapper = await mountLoaded()
 
     const createLinks = wrapper.findAll('a').filter((link) => link.text().includes('Create module'))
-    expect(createLinks).toHaveLength(1)
-    expect(createLinks[0].attributes('data-to')).toBe(
-      JSON.stringify(`/admin/boards/${boardUuid}/modules/new`),
-    )
+    expect(createLinks.length).toBeGreaterThan(0)
+    for (const link of createLinks) {
+      expect(link.attributes('data-to')).toBe(JSON.stringify(`/admin/boards/${boardUuid}/modules/new`))
+    }
     wrapper.unmount()
   })
 
-  it('routes module editing and board settings to their dedicated pages', async () => {
+  it('refreshes the board after a task change without unmounting the loaded section', async () => {
     const wrapper = await mountLoaded()
 
-    const editBoardLinks = wrapper.findAll('a').filter((link) => link.text().includes('Edit board'))
-    expect(editBoardLinks.length).toBeGreaterThan(0)
-    expect(editBoardLinks[0].attributes('data-to')).toBe(
-      JSON.stringify(`/admin/boards/${boardUuid}/settings`),
-    )
+    getAdminBoard.mockClear()
+    await wrapper.get('[data-test="emit-changed"]').trigger('click')
+    await flushPromises()
 
-    await wrapper.get('[data-test="edit-module"]').trigger('click')
-    expect(routeState.push).toHaveBeenCalledWith(
-      `/admin/boards/${boardUuid}/modules/${moduleUuid}/edit`,
-    )
+    expect(getAdminBoard).toHaveBeenCalledTimes(1)
+    expect(wrapper.find('[data-test="module-section"]').exists()).toBe(true)
+    // No page-level skeleton replaced the working pane.
+    expect(wrapper.find('[role="status"][aria-label="Loading"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('reports a failed background refresh without discarding the section', async () => {
+    const wrapper = await mountLoaded()
+
+    getAdminBoard.mockRejectedValueOnce(new Error('network down'))
+    await wrapper.get('[data-test="emit-changed"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('Could not refresh this board')
+    expect(wrapper.find('[data-test="module-section"]').exists()).toBe(true)
     wrapper.unmount()
   })
 })

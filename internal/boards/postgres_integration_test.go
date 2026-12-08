@@ -484,7 +484,7 @@ func grantBindingAt(t *testing.T, ctx context.Context, db *postgres.DB, boardID 
 	}
 }
 
-func createBoardUser(t *testing.T, ctx context.Context, db *postgres.DB, username string, roles []string) uuid.UUID {
+func createBoardUser(t testing.TB, ctx context.Context, db *postgres.DB, username string, roles []string) uuid.UUID {
 	t.Helper()
 	var id uuid.UUID
 	err := db.Pool.QueryRow(ctx, `
@@ -497,7 +497,7 @@ func createBoardUser(t *testing.T, ctx context.Context, db *postgres.DB, usernam
 	return id
 }
 
-func openIsolatedBoardDB(t *testing.T, ctx context.Context, dsn string) (*postgres.DB, func()) {
+func openIsolatedBoardDB(t testing.TB, ctx context.Context, dsn string) (*postgres.DB, func()) {
 	t.Helper()
 	admin, err := sql.Open("pgx", dsn)
 	if err != nil {

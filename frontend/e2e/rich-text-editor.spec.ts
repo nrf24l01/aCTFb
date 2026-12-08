@@ -13,6 +13,14 @@ import { expect, test, type APIRequestContext, type Locator, type Page } from '@
  * The CI default-profile runner supplies all of these, so the spec executes
  * there rather than skipping. Board/module/task fixtures are created through
  * the real HTTP API and the UI; no SQL and no token in browser storage.
+ *
+ * Since the v3 quality pass every authoring surface is a full page sharing one
+ * `[data-slot="authoring-layout"]` form (`/admin/boards/:uuid/settings`,
+ * `.../modules/new`, `.../modules/:uuid/edit`, `.../tasks/new`,
+ * `.../tasks/:uuid/edit`), reached from the Board Studio and its content list.
+ * The measured contract is unchanged: exact Markdown bytes are authored in the
+ * real Tiptap editor, persisted by one real request, re-read byte-for-byte and
+ * rendered read-only for participants.
  */
 const enabled = process.env.ACTFB_E2E === '1'
 const apiUrl = (process.env.E2E_API_URL || 'http://127.0.0.1:8080/api/v2').replace(/\/+$/, '')
@@ -81,6 +89,22 @@ async function ensureParticipant(request: APIRequestContext): Promise<{ username
   return created
 }
 
+/**
+ * `refresh` is rate limited per IP (60/minute) and every hard navigation boots
+ * the SPA, which refreshes the access token once. A navigation that lands on the
+ * sign-in page because of a RATE_LIMITED refresh waits out the window and
+ * retries instead of reporting an authoring failure; a real session loss still
+ * surfaces on the next assertion.
+ */
+async function navigate(page: Page, path: string): Promise<void> {
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    await page.goto(path)
+    if (!new URL(page.url()).pathname.startsWith('/sign-in')) return
+    if (await page.getByText(/Too many attempts/).count() === 0) return
+    await page.waitForTimeout(16_000)
+  }
+}
+
 async function signIn(page: Page, username: string, password: string): Promise<void> {
   for (let attempt = 0; attempt < 2; attempt += 1) {
     await page.goto('/sign-in')
@@ -109,10 +133,37 @@ async function pasteHtml(page: Page, selector: string, html: string): Promise<vo
   }, html)
 }
 
-async function openModuleEditor(page: Page): Promise<void> {
-  await page.getByRole('button', { name: 'Edit module' }).click()
-  const dialog = page.getByRole('dialog')
-  await expect(dialog.locator('.ProseMirror')).toBeVisible()
+/**
+ * v3 authoring surfaces are full pages reached from the Board Studio. The board
+ * settings section owns the `Edit board` link, so the real UI path is walked
+ * here rather than a hard-coded deep link.
+ */
+async function openBoardEditor(page: Page, boardUuid: string, boardName: string): Promise<Locator> {
+  await navigate(page, `/admin/boards/${boardUuid}?section=settings`)
+  await expect(page.getByRole('heading', { name: boardName })).toBeVisible()
+  await page.getByRole('link', { name: 'Edit board' }).click()
+  await expect(page).toHaveURL(new RegExp(`/admin/boards/${boardUuid}/settings$`))
+  await expect(page.getByRole('heading', { name: 'Edit board' })).toBeVisible()
+  const form = page.locator('form.authoring-body')
+  await expect(form.locator('.ProseMirror')).toBeVisible()
+  return form
+}
+
+async function openModuleEditor(page: Page, boardUuid: string, moduleUuid: string): Promise<Locator> {
+  await navigate(page, `/admin/boards/${boardUuid}/modules/${moduleUuid}/edit`)
+  await expect(page.getByRole('heading', { name: 'Edit module' })).toBeVisible()
+  const form = page.locator('form.authoring-body')
+  await expect(form.locator('#module-name')).toBeVisible()
+  await expect(form.locator('.ProseMirror')).toBeVisible()
+  return form
+}
+
+async function openTaskEditor(page: Page, boardUuid: string, moduleUuid: string, taskUuid: string): Promise<Locator> {
+  await navigate(page, `/admin/boards/${boardUuid}/modules/${moduleUuid}/tasks/${taskUuid}/edit`)
+  await expect(page.getByRole('heading', { name: 'Edit task' })).toBeVisible()
+  await expect(page.locator('#task-title')).toBeVisible()
+  await expect(page.locator('.ProseMirror')).toBeVisible()
+  return page.locator('form').first()
 }
 
 /**
@@ -123,8 +174,8 @@ async function openModuleEditor(page: Page): Promise<void> {
  * not a timeout, a retry or a global `networkidle` wait. The popup is then
  * awaited through its `aria-expanded` state before the option is clicked.
  */
-async function selectCodeLanguage(dialog: Locator, label: string): Promise<void> {
-  const codeBlock = dialog.getByRole('button', { name: 'Code block' })
+async function selectCodeLanguage(scope: Locator, label: string): Promise<void> {
+  const codeBlock = scope.getByRole('button', { name: 'Code block' })
   // `aria-pressed` is the toggle's own state; `data-state` belongs to the
   // tooltip wrapper, so it is not the pressed condition.
   await expect(codeBlock).toHaveAttribute('aria-pressed', 'true')
@@ -132,11 +183,11 @@ async function selectCodeLanguage(dialog: Locator, label: string): Promise<void>
   // contenteditable keeps focus and the caret stays inside the new block. If
   // that invariant regresses, fail here with the cause instead of letting the
   // next keystrokes land in the previous paragraph.
-  await expect(dialog.locator('.ProseMirror')).toBeFocused()
+  await expect(scope.locator('.ProseMirror')).toBeFocused()
   // While the listbox is open reka-ui hides the rest of the tree from the
-  // accessibility tree (the dialog's role stops resolving), so the trigger and
-  // the option are addressed at page level and by their stable attributes.
-  const page = dialog.page()
+  // accessibility tree (the surrounding role stops resolving), so the trigger
+  // and the option are addressed at page level and by their stable attributes.
+  const page = scope.page()
   const combobox = page.locator('[data-slot="select-trigger"][aria-label="Code language"]')
   await expect(combobox).toHaveCount(1)
   await expect(combobox).toHaveAttribute('aria-expanded', 'false')
@@ -170,7 +221,7 @@ test.describe('rich-text authoring acceptance', () => {
   })
 
   test('authors all four surfaces, persists exact Markdown and renders it read-only', async ({ page }) => {
-    // ---- Board description through the real dialog -------------------------
+    // ---- Board description through the real board settings page ------------
     await signIn(page, adminUser, adminPass)
     token = await accessToken(page)
 
@@ -178,7 +229,7 @@ test.describe('rich-text authoring acceptance', () => {
     // component module directly; the built chunk is measured in the report.
     const requested: string[] = []
     page.on('request', (request) => requested.push(request.url()))
-    await page.goto('/')
+    await navigate(page, '/')
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
     await page.waitForLoadState('networkidle')
     expect(requested.some((url) => url.includes('MarkdownEditor.vue'))).toBe(false)
@@ -206,29 +257,40 @@ test.describe('rich-text authoring acceptance', () => {
     fixture.boardName = `E2E Markdown ${suffix}`
     fixture.joinCode = join.code
 
-    await page.goto(`/admin/boards/${fixture.boardUuid}`)
-    await expect(page.getByRole('heading', { name: fixture.boardName })).toBeVisible()
-
-    await page.getByRole('button', { name: 'Edit board' }).click()
-    const boardDialog = page.getByRole('dialog')
-    await expect(boardDialog.locator('.ProseMirror')).toBeVisible()
+    const boardForm = await openBoardEditor(page, fixture.boardUuid, fixture.boardName)
     expect(requested.some((url) => url.includes('MarkdownEditor.vue'))).toBe(true)
 
     if ((page.viewportSize()?.width ?? 1280) <= 400) {
-      const toolbar = boardDialog.getByRole('toolbar', { name: 'Formatting' })
+      // Phone: the formatting toolbar stays usable inside the page column (it
+      // wraps instead of scrolling) and the editor never widens the document.
+      // The page itself is the only scroller now, so there is no inner
+      // `.overflow-y-auto` region to measure.
+      const toolbar = boardForm.getByRole('toolbar', { name: 'Formatting' })
       expect(await toolbar.evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBe(true)
-      const scroller = boardDialog.locator('.overflow-y-auto').first()
-      expect(await scroller.evaluate((element) => getComputedStyle(element).overflowY)).toBe('auto')
+      const column = await boardForm.locator('[data-slot="authoring-main"]').evaluate((element) => element.clientWidth)
+      expect(column).toBe(343)
+      expect(await boardForm.locator('.ProseMirror').evaluate((element) => element.clientWidth))
+        .toBeLessThanOrEqual(column)
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375)
+      await expect(page.getByRole('button', { name: 'Save changes' })).toBeVisible()
     }
 
-    await boardDialog.locator('.ProseMirror').click()
+    await boardForm.locator('.ProseMirror').click()
     await page.keyboard.press('Control+a')
     await page.keyboard.type('Board ')
     await page.keyboard.press('Control+b')
     await page.keyboard.type('bold')
     await page.keyboard.press('Control+b')
-    await boardDialog.getByRole('button', { name: 'Save changes' }).click()
-    await expect(boardDialog).toBeHidden()
+    let boardPatches = 0
+    page.on('request', (request) => {
+      if (request.method() === 'PATCH' && request.url().endsWith(`/admin/boards/${fixture.boardUuid}`)) {
+        boardPatches += 1
+      }
+    })
+    await boardForm.getByRole('button', { name: 'Save changes' }).click()
+    await expect(page.getByText('Changes saved')).toBeVisible()
+    // One surface, one write.
+    expect(boardPatches).toBe(1)
 
     const storedBoard = await json<{ description: string }>(
       page.request, 'GET', `/admin/boards/${fixture.boardUuid}`, undefined, token,
@@ -236,41 +298,42 @@ test.describe('rich-text authoring acceptance', () => {
     expect(storedBoard.description).toContain('**bold**')
 
     // ---- Module description, including a Python code block -----------------
-    await page.getByRole('button', { name: 'Create module' }).first().click()
-    const moduleDialog = page.getByRole('dialog')
-    await expect(moduleDialog.locator('#module-name')).toBeVisible()
-    await moduleDialog.locator('#module-name').fill('Rich module')
-    await moduleDialog.locator('.ProseMirror').click()
+    await navigate(page, `/admin/boards/${fixture.boardUuid}/modules/new`)
+    await expect(page.getByRole('heading', { name: 'Create module' })).toBeVisible()
+    const moduleForm = page.locator('form.authoring-body')
+    await expect(moduleForm.locator('#module-name')).toBeVisible()
+    await moduleForm.locator('#module-name').fill('Rich module')
+    await moduleForm.locator('.ProseMirror').click()
     await page.keyboard.type('Module ')
     await page.keyboard.press('Control+b')
     await page.keyboard.type('bold')
     await page.keyboard.press('Control+b')
     await page.keyboard.press('Enter')
-    await expect(moduleDialog.locator('.ProseMirror p')).toHaveCount(2)
-    await moduleDialog.getByRole('button', { name: 'Code block' }).click()
+    await expect(moduleForm.locator('.ProseMirror p')).toHaveCount(2)
+    await moduleForm.getByRole('button', { name: 'Code block' }).click()
     await page.keyboard.type('def f():')
     await page.keyboard.press('Enter')
     await page.keyboard.type('  return 1')
-    await selectCodeLanguage(moduleDialog, 'Python')
+    await selectCodeLanguage(moduleForm, 'Python')
 
     // Add a heading and a GFM table through Source mode; both are supported
     // Markdown, so returning to Visual keeps them.
-    await moduleDialog.getByRole('button', { name: 'Source mode' }).click()
-    const moduleSourceBox = moduleDialog.locator('#module-description')
+    await moduleForm.getByRole('button', { name: 'Source mode' }).click()
+    const moduleSourceBox = moduleForm.locator('#module-description')
     const moduleSourceText = await moduleSourceBox.inputValue()
     expect(moduleSourceText).toContain('```python')
     await moduleSourceBox.fill(
       `${moduleSourceText}\n\n## Module heading\n\n| name | value |\n| :-- | --: |\n| a | b |`,
     )
-    await moduleDialog.getByRole('button', { name: 'Visual mode' }).click()
-    await expect(moduleDialog.locator('.ProseMirror h2')).toBeVisible()
+    await moduleForm.getByRole('button', { name: 'Visual mode' }).click()
+    await expect(moduleForm.locator('.ProseMirror h2')).toBeVisible()
 
     // Direct authoring: the Visual editor itself must show the published
     // formatting (the shared `.markdown-editor .ProseMirror` typography),
     // including a styled code block, a real heading and a bordered table. There
     // is no outer Preview tab any more.
-    await expect(moduleDialog.getByRole('tab')).toHaveCount(0)
-    const moduleEditor = moduleDialog.locator('.ProseMirror')
+    await expect(page.getByRole('tab')).toHaveCount(0)
+    const moduleEditor = moduleForm.locator('.ProseMirror')
     await expect(moduleEditor.locator('pre').first()).toBeVisible()
     expect(await moduleEditor.locator('pre').first().evaluate((element) =>
       getComputedStyle(element).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)')
@@ -286,14 +349,32 @@ test.describe('rich-text authoring acceptance', () => {
     expect(await moduleEditor.locator('td').first().evaluate((element) =>
       Number.parseFloat(getComputedStyle(element).borderTopWidth))).toBeGreaterThanOrEqual(1)
 
-    await moduleDialog.getByRole('button', { name: 'Create module' }).click()
-    await expect(moduleDialog).toBeHidden()
-    await expect(page.getByRole('heading', { name: 'Rich module' })).toBeVisible()
+    let modulePosts = 0
+    page.on('request', (request) => {
+      if (
+        request.method() === 'POST'
+        && request.url().endsWith(`/admin/boards/${fixture.boardUuid}/modules`)
+      ) {
+        modulePosts += 1
+      }
+    })
+    await moduleForm.getByRole('button', { name: 'Create module' }).click()
+    // A created module is not published content: the same shared form continues
+    // on the module's own edit route, so the author sees the saved draft. The
+    // route records differ, so the page is fresh and only the URL plus the
+    // persisted record prove the single write.
+    await expect(page).toHaveURL(new RegExp(`/admin/boards/${fixture.boardUuid}/modules/[0-9a-f-]{36}/edit$`))
+    await expect(page.getByRole('heading', { name: 'Edit module' })).toBeVisible()
+    expect(modulePosts).toBe(1)
+    const createdModuleUuid = /\/modules\/([0-9a-f-]{36})\/edit$/.exec(new URL(page.url()).pathname)![1]
 
     const modules = await json<{ items: Array<{ uuid: string; name: string }> }>(
       page.request, 'GET', `/admin/boards/${fixture.boardUuid}/modules?limit=100`, undefined, token,
     )
-    fixture.moduleUuid = modules.items.find((module) => module.name === 'Rich module')!.uuid
+    const listedModule = modules.items.find((module) => module.name === 'Rich module')
+    expect(listedModule).toBeTruthy()
+    expect(listedModule!.uuid).toBe(createdModuleUuid)
+    fixture.moduleUuid = createdModuleUuid
 
     const storedModule = await json<{ description: string }>(
       page.request,
@@ -306,36 +387,61 @@ test.describe('rich-text authoring acceptance', () => {
     expect(storedModule.description).toContain('```python')
 
     // Reopen unchanged: Source must show the exact stored bytes.
-    await openModuleEditor(page)
-    const reopenedModule = page.getByRole('dialog')
+    const reopenedModule = await openModuleEditor(page, fixture.boardUuid, fixture.moduleUuid)
     await reopenedModule.getByRole('button', { name: 'Source mode' }).click()
     const moduleSource = await reopenedModule.locator('#module-description').inputValue()
     expect(moduleSource).toBe(storedModule.description)
-    await reopenedModule.getByRole('button', { name: 'Cancel' }).click()
-    await expect(reopenedModule).toBeHidden()
+    await reopenedModule.getByRole('link', { name: 'Cancel' }).click()
+    await expect(page).toHaveURL(new RegExp(`/admin/boards/${fixture.boardUuid}\\?section=content`))
+    await expect(page.getByRole('heading', { name: fixture.boardName })).toBeVisible()
 
     // ---- Task description with a styled paste and a code block -------------
-    await page.getByRole('button', { name: 'Create task' }).click()
-    const taskDialog = page.getByRole('dialog')
-    await expect(taskDialog.locator('#task-title')).toBeVisible()
-    await taskDialog.locator('#task-title').fill('Rich flag')
-    await taskDialog.locator('#task-category').fill('misc')
-    await taskDialog.locator('#task-answers').fill('flag{rich_text}')
-    await taskDialog.locator('.ProseMirror').click()
+    await navigate(page, `/admin/boards/${fixture.boardUuid}/modules/${fixture.moduleUuid}/tasks/new`)
+    await expect(page.getByRole('heading', { name: 'New task' })).toBeVisible()
+    const taskForm = page.locator('form').first()
+    await expect(taskForm.locator('#task-title')).toBeVisible()
+    await taskForm.locator('#task-title').fill('Rich flag')
+    await taskForm.locator('#task-category').fill('misc')
+    await taskForm.locator('.ProseMirror').click()
     await page.keyboard.type('Paste ')
-    await pasteHtml(page, '[role="dialog"] .ProseMirror', '<b style="color:red" onclick="window.__xss=1">x</b>')
-    await expect(taskDialog.locator('.ProseMirror strong')).toHaveText('x')
+    await pasteHtml(page, '.ProseMirror', '<b style="color:red" onclick="window.__xss=1">x</b>')
+    await expect(taskForm.locator('.ProseMirror strong')).toHaveText('x')
     await page.keyboard.press('End')
     await page.keyboard.press('Enter')
-    await expect(taskDialog.locator('.ProseMirror p')).toHaveCount(2)
-    await taskDialog.getByRole('button', { name: 'Code block' }).click()
+    await expect(taskForm.locator('.ProseMirror p')).toHaveCount(2)
+    await taskForm.getByRole('button', { name: 'Code block' }).click()
     await page.keyboard.type('def g():')
     await page.keyboard.press('Enter')
     await page.keyboard.type('  return 2')
-    await selectCodeLanguage(taskDialog, 'Python')
-    await taskDialog.getByRole('checkbox', { name: 'Visible to participants' }).click()
-    await taskDialog.getByRole('button', { name: 'Save draft' }).click()
-    await expect(taskDialog).toBeHidden()
+    await selectCodeLanguage(taskForm, 'Python')
+    // The submission policy and the participant visibility are separate tabs,
+    // so the flag answer and the publish decision are set on their own sections.
+    await page.getByRole('tab', { name: 'Submission' }).click()
+    await expect(page.locator('#task-answers')).toBeVisible()
+    await page.locator('#task-answers').fill('flag{rich_text}')
+    await page.getByRole('tab', { name: 'Settings' }).click()
+    await page.getByRole('checkbox', { name: 'Visible to participants' }).click()
+    let taskPosts = 0
+    page.on('request', (request) => {
+      if (
+        request.method() === 'POST'
+        && request.url().endsWith(`/admin/boards/${fixture.boardUuid}/modules/${fixture.moduleUuid}/tasks`)
+      ) {
+        taskPosts += 1
+      }
+    })
+    await page.getByRole('button', { name: 'Save draft' }).click()
+    // Saving a new draft is not publishing it: the shared form continues on the
+    // draft's own edit route. That route is a different record, so the page
+    // remounts and the transient banner is gone; the single write and the
+    // persisted bytes below are the acceptance evidence.
+    await expect(page).toHaveURL(
+      new RegExp(`/admin/boards/${fixture.boardUuid}/modules/${fixture.moduleUuid}/tasks/[0-9a-f-]{36}/edit$`),
+    )
+    await expect(page.getByRole('heading', { name: 'Edit task' })).toBeVisible()
+    expect(taskPosts).toBe(1)
+    await expect(page.getByRole('checkbox', { name: 'Visible to participants' })).toBeChecked()
+    const createdTaskUuid = /\/tasks\/([0-9a-f-]{36})\/edit$/.exec(new URL(page.url()).pathname)![1]
 
     const tasks = await json<{ items: Array<{ uuid: string; title: string }> }>(
       page.request,
@@ -344,7 +450,10 @@ test.describe('rich-text authoring acceptance', () => {
       undefined,
       token,
     )
-    fixture.taskUuid = tasks.items.find((task) => task.title === 'Rich flag')!.uuid
+    const listedTask = tasks.items.find((task) => task.title === 'Rich flag')
+    expect(listedTask).toBeTruthy()
+    expect(listedTask!.uuid).toBe(createdTaskUuid)
+    fixture.taskUuid = createdTaskUuid
 
     const storedTask = await json<{ description: string }>(
       page.request,
@@ -359,48 +468,48 @@ test.describe('rich-text authoring acceptance', () => {
     expect(storedTask.description).toContain('```python')
 
     // Reopen unchanged: exact stored bytes, then cancel without a rewrite.
-    await page.getByRole('button', { name: 'Edit', exact: true }).click()
-    const taskEdit = page.getByRole('dialog')
-    await expect(taskEdit.locator('.ProseMirror')).toBeVisible()
+    const taskEdit = await openTaskEditor(page, fixture.boardUuid, fixture.moduleUuid, fixture.taskUuid)
     await taskEdit.getByRole('button', { name: 'Source mode' }).click()
-    expect(await taskEdit.locator('#task-description').inputValue()).toBe(storedTask.description)
-    await taskEdit.getByRole('button', { name: 'Cancel' }).click()
-    await expect(taskEdit).toBeHidden()
+    expect(await page.locator('#task-description').inputValue()).toBe(storedTask.description)
+    await taskEdit.getByRole('link', { name: 'Cancel' }).click()
+    await expect(page).toHaveURL(new RegExp(`/admin/boards/${fixture.boardUuid}\\?section=content`))
+    await expect(page.getByRole('heading', { name: fixture.boardName })).toBeVisible()
 
     // ---- Over-limit description cannot be saved, and the error is visible ---
-    await openModuleEditor(page)
-    const limitDialog = page.getByRole('dialog')
-    await limitDialog.getByRole('button', { name: 'Source mode' }).click()
-    await limitDialog.locator('#module-description').fill('x'.repeat(50_001))
+    const limitForm = await openModuleEditor(page, fixture.boardUuid, fixture.moduleUuid)
+    await limitForm.getByRole('button', { name: 'Source mode' }).click()
+    await limitForm.locator('#module-description').fill('x'.repeat(50_001))
 
     // One owner for the message: the editor does not duplicate the parent alert.
-    const limitAlert = limitDialog.getByRole('alert').filter({ hasText: 'at most 50,000 characters' })
+    const limitAlert = limitForm.getByRole('alert').filter({ hasText: 'at most 50,000 characters' })
     await expect(limitAlert).toHaveCount(1)
-    const describedBy = await limitDialog.locator('#module-description').getAttribute('aria-describedby')
+    const describedBy = await limitForm.locator('#module-description').getAttribute('aria-describedby')
     expect(describedBy).toBeTruthy()
-    await expect(limitDialog.locator(`#${describedBy}`)).toContainText('at most 50,000 characters')
-    expect(await limitDialog.locator('#module-description').getAttribute('aria-invalid')).toBe('true')
+    await expect(limitForm.locator(`#${describedBy}`)).toContainText('at most 50,000 characters')
+    expect(await limitForm.locator('#module-description').getAttribute('aria-invalid')).toBe('true')
 
     // The form-owned message stays visible while the author is in Source mode,
     // and the editor does not duplicate it.
-    await expect(limitDialog.getByRole('tab')).toHaveCount(0)
+    await expect(page.getByRole('tab')).toHaveCount(0)
     let modulePatches = 0
     page.on('request', (request) => {
       if (request.method() === 'PATCH' && request.url().includes(`/modules/${fixture.moduleUuid}`)) {
         modulePatches += 1
       }
     })
-    await limitDialog.getByRole('button', { name: 'Save changes' }).click()
+    await limitForm.getByRole('button', { name: 'Save changes' }).click()
     await expect(limitAlert).toHaveCount(1)
     await page.waitForTimeout(300)
     expect(modulePatches).toBe(0)
-    await limitDialog.getByRole('button', { name: 'Cancel' }).click()
+    await limitForm.getByRole('link', { name: 'Cancel' }).click()
     await expect(page.getByText('Discard module changes?')).toBeVisible()
     await page.getByRole('button', { name: 'Discard changes' }).click()
     await expect(page.getByText('Discard module changes?')).toBeHidden()
+    // The discard really leaves the editor: the URL is the Studio again.
+    await expect(page).toHaveURL(new RegExp(`/admin/boards/${fixture.boardUuid}\\?section=content`))
 
     // ---- Site introduction -------------------------------------------------
-    await page.goto('/admin/site')
+    await navigate(page, '/admin/site')
     await expect(page.locator('.ProseMirror')).toBeVisible()
     await page.locator('.ProseMirror').click()
     await page.keyboard.press('Control+a')
@@ -415,7 +524,7 @@ test.describe('rich-text authoring acceptance', () => {
       Number.parseInt(getComputedStyle(element).fontWeight, 10))).toBeGreaterThanOrEqual(600)
     await page.getByRole('button', { name: 'Save changes' }).click()
     await expect(page.getByText('Saved.')).toBeVisible()
-    await page.goto('/')
+    await navigate(page, '/')
     await expect(page.locator('.markdown-body')).toContainText('Site bold')
     await expect(page.locator('.markdown-body strong').first()).toHaveText('bold')
 
@@ -426,16 +535,18 @@ test.describe('rich-text authoring acceptance', () => {
     try {
       const participant = await participantContext.newPage()
       await signIn(participant, fixture.participant.username, fixture.participant.password)
-      await participant.goto(`/boards/${fixture.boardUuid}`)
-      await participant.getByRole('button', { name: 'Enter board code' }).click()
+      await navigate(participant, `/boards/${fixture.boardUuid}`)
+      // The v3 board page joins through the "Join this board" entry.
+      await participant.getByRole('button', { name: 'Join this board' }).click()
       await participant.getByLabel('Board code').fill(fixture.joinCode)
       await participant.getByRole('button', { name: 'Join', exact: true }).click()
+      await expect(participant.getByText('Joined', { exact: true })).toBeVisible()
 
       await expect(participant.locator('.markdown-body')).toContainText('Board bold')
       await expect(participant.locator('.markdown-body strong').first()).toHaveText('bold')
       expect(await participant.locator('body').innerText()).not.toContain('**bold**')
 
-      await participant.goto(`/boards/${fixture.boardUuid}/modules/${fixture.moduleUuid}`)
+      await navigate(participant, `/boards/${fixture.boardUuid}/modules/${fixture.moduleUuid}`)
       await expect(participant.locator('.markdown-body')).toContainText('Module bold')
       await expect(participant.locator('.markdown-body strong').first()).toHaveText('bold')
       await expect(participant.locator('.markdown-body .hljs-keyword').first()).toBeVisible()
@@ -450,7 +561,8 @@ test.describe('rich-text authoring acceptance', () => {
         Number.parseFloat(getComputedStyle(element).borderTopWidth))).toBeGreaterThanOrEqual(1)
       expect(await participant.locator('body').innerText()).not.toContain('```')
 
-      await participant.goto(
+      await navigate(
+        participant,
         `/boards/${fixture.boardUuid}/modules/${fixture.moduleUuid}/tasks/${fixture.taskUuid}`,
       )
       const description = participant.locator('section[aria-label="Task description"] article')

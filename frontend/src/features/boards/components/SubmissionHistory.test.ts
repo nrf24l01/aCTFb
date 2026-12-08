@@ -21,3 +21,14 @@ describe('SubmissionHistory', () => {
     expect(wrapper.text()).not.toContain('Your submission history')
   })
 })
+
+describe('SubmissionHistory empty state', () => {
+  it('states an empty history in one quiet sentence, not a dashed panel', () => {
+    const wrapper = mount(SubmissionHistory, { props: { submissions: [] } })
+
+    expect(wrapper.text().trim()).toBe('No submissions yet.')
+    expect(wrapper.find('.border-dashed').exists()).toBe(false)
+    expect(wrapper.find('[data-slot="submission-history-empty"]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+})

@@ -249,6 +249,39 @@ func queryLimitOffset(c *echo.Context) (int, int, *apiProblem) {
 	return limit, offset, nil
 }
 
+// queryColumnLimitOffset validates the additive matrix column page. Columns are
+// wider than ordinary list pages because one task is one column, and the cap
+// keeps the payload bounded for a large board.
+func queryColumnLimitOffset(c *echo.Context) (int, int, *apiProblem) {
+	limit := 150
+	offset := 0
+	if raw := strings.TrimSpace(c.QueryParam("columnLimit")); raw != "" {
+		parsed, err := strconv.Atoi(raw)
+		if err != nil || parsed < 1 || parsed > 150 {
+			return 0, 0, &apiProblem{
+				status: http.StatusUnprocessableEntity, code: oapimodels.ErrorCodeVALIDATIONFAILED,
+				message: "Validation failed", fieldErrors: []*oapimodels.FieldError{
+					fieldError("query.columnLimit", "must be between 1 and 150", "OUT_OF_RANGE"),
+				},
+			}
+		}
+		limit = parsed
+	}
+	if raw := strings.TrimSpace(c.QueryParam("columnOffset")); raw != "" {
+		parsed, err := strconv.Atoi(raw)
+		if err != nil || parsed < 0 {
+			return 0, 0, &apiProblem{
+				status: http.StatusUnprocessableEntity, code: oapimodels.ErrorCodeVALIDATIONFAILED,
+				message: "Validation failed", fieldErrors: []*oapimodels.FieldError{
+					fieldError("query.columnOffset", "must be at least 0", "OUT_OF_RANGE"),
+				},
+			}
+		}
+		offset = parsed
+	}
+	return limit, offset, nil
+}
+
 func querySearch(c *echo.Context) (string, *apiProblem) {
 	value := strings.TrimSpace(c.QueryParam("query"))
 	if len(value) > 128 {

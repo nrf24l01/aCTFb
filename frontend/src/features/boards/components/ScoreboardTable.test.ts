@@ -58,4 +58,116 @@ describe('ScoreboardTable', () => {
     expect(scroll.attributes('tabindex')).toBe('0')
     wrapper.unmount()
   })
+
+  it('bounds a one-participant table instead of stretching name to score', () => {
+    const wrapper = mount(ScoreboardTable, { props: { items: [items[0]!], own: null } })
+    const scroll = wrapper.get('[data-slot="scoreboard-scroll"]')
+    expect(scroll.classes()).toContain('w-fit')
+    expect(scroll.classes()).toContain('max-w-full')
+
+    const table = wrapper.get('table')
+    expect(table.classes()).toContain('w-auto')
+    expect(table.classes()).toContain('min-w-[20rem]')
+    expect(table.classes()).not.toContain('w-full')
+
+    const nameCell = wrapper.findAll('tbody tr')[0]!.findAll('td')[1]!
+    expect(nameCell.classes()).not.toContain('w-full')
+    expect(nameCell.get('span').classes()).toContain('truncate')
+    expect(nameCell.get('span').classes()).toContain('max-w-[14rem]')
+    wrapper.unmount()
+  })
+})
+
+describe('ScoreboardTable sorting', () => {
+  function header(wrapper: ReturnType<typeof mountTable>, key: 'participant' | 'score') {
+    return wrapper.get(`[data-slot="ranking-sort"][data-sort-key="${key}"]`)
+  }
+
+  it('exposes each sortable header as a native button for Enter and Space', () => {
+    const wrapper = mountTable()
+    const participant = header(wrapper, 'participant')
+    expect(participant.element.tagName).toBe('BUTTON')
+    expect(participant.attributes('type')).toBe('button')
+    // Native buttons activate on Enter/Space without a keydown handler.
+    expect(participant.attributes('tabindex')).toBeUndefined()
+    expect(participant.attributes('role')).toBeUndefined()
+
+    const heads = wrapper.findAll('thead th')
+    expect(heads[0]?.find('button').exists()).toBe(false)
+    expect(heads[0]?.text()).toBe('Rank')
+    wrapper.unmount()
+  })
+
+  it('cycles aria-sort on the header and shows the visible direction', async () => {
+    const wrapper = mountTable()
+    const head = () => wrapper.findAll('thead th')[1]!
+
+    expect(head().attributes('aria-sort')).toBe('none')
+    expect(header(wrapper, 'participant').text()).toContain('↕')
+
+    await header(wrapper, 'participant').trigger('click')
+    expect(head().attributes('aria-sort')).toBe('ascending')
+    expect(header(wrapper, 'participant').text()).toContain('▲')
+    expect(wrapper.findAll('tbody tr').map((row) => row.findAll('td')[1]?.text())).toEqual([
+      'Kernel Panic',
+      'Null Pointer',
+      'Your team',
+    ])
+
+    await header(wrapper, 'participant').trigger('click')
+    expect(head().attributes('aria-sort')).toBe('descending')
+    expect(header(wrapper, 'participant').text()).toContain('▼')
+    expect(wrapper.findAll('tbody tr').map((row) => row.findAll('td')[1]?.text())).toEqual([
+      'Your team',
+      'Null Pointer',
+      'Kernel Panic',
+    ])
+
+    await header(wrapper, 'participant').trigger('click')
+    expect(head().attributes('aria-sort')).toBe('none')
+    expect(wrapper.findAll('tbody tr').map((row) => row.findAll('td')[1]?.text())).toEqual([
+      'Kernel Panic',
+      'Null Pointer',
+      'Your team',
+    ])
+    wrapper.unmount()
+  })
+
+  it('keeps canonical places and server tie order while sorted by score', async () => {
+    const wrapper = mountTable()
+    await header(wrapper, 'score').trigger('click')
+
+    const rows = wrapper.findAll('tbody tr')
+    expect(wrapper.findAll('thead th')[2]?.attributes('aria-sort')).toBe('descending')
+    expect(rows.map((row) => row.findAll('td')[0]?.text())).toEqual(['1', '1', '3'])
+    expect(rows.map((row) => row.findAll('td')[1]?.text())).toEqual([
+      'Kernel Panic',
+      'Null Pointer',
+      'Your team',
+    ])
+    expect(rows.map((row) => row.findAll('td')[2]?.text())).toEqual(['1500', '1500', '1100'])
+    wrapper.unmount()
+  })
+
+  it('states that the sort is a local view of the loaded list', async () => {
+    const wrapper = mountTable()
+    expect(wrapper.find('[data-slot="ranking-sort-note"]').exists()).toBe(false)
+
+    await header(wrapper, 'participant').trigger('click')
+    const note = wrapper.get('[data-slot="ranking-sort-note"]').text()
+    expect(note).toContain('participant name, ascending')
+    expect(note).toContain('Places stay as assigned by the server')
+    wrapper.unmount()
+  })
+
+  it('does not lose the own marker when the order changes', async () => {
+    const wrapper = mountTable(items[2]!)
+    await header(wrapper, 'participant').trigger('click')
+
+    const own = wrapper.get('[data-own="true"]')
+    expect(own.text()).toContain('Your team')
+    expect(own.text()).toContain('You')
+    expect(own.findAll('td')[0]?.text()).toBe('3')
+    wrapper.unmount()
+  })
 })

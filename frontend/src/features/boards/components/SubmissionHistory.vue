@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import EmptyState from '@/components/layout/EmptyState.vue'
 import StatusPill from '@/components/layout/StatusPill.vue'
 import { formatDateTime } from '@/shared/lib/format'
 import type { FileRef, Submission } from '@/shared/types/api'
@@ -16,12 +15,15 @@ const emit = defineEmits<{
 </script>
 
 <template>
-  <div v-if="loading" class="text-sm text-muted-foreground">Loading history…</div>
-  <EmptyState
+  <p v-if="loading" class="text-sm text-muted-foreground">Loading history…</p>
+  <!-- One quiet sentence: an empty history is not a panel of its own. -->
+  <p
     v-else-if="submissions.length === 0"
-    title="No submissions yet"
-    description="Verdicts appear here after you submit a flag."
-  />
+    class="text-sm text-muted-foreground"
+    data-slot="submission-history-empty"
+  >
+    No submissions yet.
+  </p>
   <div v-else class="overflow-x-auto">
     <Table>
       <caption class="sr-only">Your submissions</caption>

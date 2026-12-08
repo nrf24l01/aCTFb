@@ -1,6 +1,17 @@
 import { apiV2BaseUrl } from '@/shared/config/env'
 import type { ApiErrorBody, TokenResponse } from '@/shared/types/api'
-import { ApiError, NetworkError } from './errors'
+import {
+  ApiError,
+  MalformedResponseError,
+  NetworkError,
+  TimeoutError,
+  isCancellationError,
+  isApiError,
+  isMalformedResponseError,
+  isTimeoutAbortError,
+  parseRetryAfter,
+} from './errors'
+import { isIdempotencyKey } from './idempotency'
 
 /**
  * Access JWT lives only in this module variable. It is never written to
@@ -10,6 +21,11 @@ import { ApiError, NetworkError } from './errors'
 let accessToken: string | null = null
 let refreshInFlight: Promise<TokenResponse | null> | null = null
 let authLostHandler: ((error?: unknown) => void) | null = null
+/**
+ * A failed refresh can be observed by every request that shared it. The
+ * handler must run once per session loss, not once per waiting request.
+ */
+let authLostNotified = false
 
 export function getAccessToken(): string | null {
   return accessToken
@@ -17,6 +33,7 @@ export function getAccessToken(): string | null {
 
 export function setAccessToken(token: string | null): void {
   accessToken = token
+  if (token) authLostNotified = false
 }
 
 export function clearAccessToken(): void {
@@ -29,33 +46,79 @@ export function onAuthLost(handler: (error?: unknown) => void): void {
 
 function notifyAuthLost(error?: unknown): void {
   clearAccessToken()
+  if (authLostNotified) return
+  authLostNotified = true
   authLostHandler?.(error)
 }
 
-async function readError(response: Response): Promise<ApiError> {
-  let body: ApiErrorBody
+/** Turn a transport exception into a typed, safe failure. */
+function transportFailure(error: unknown, signal?: AbortSignal): unknown {
+  if (isTimeoutAbortError(error)) return new TimeoutError()
+  if (signal?.aborted && isTimeoutAbortError(signal.reason)) return new TimeoutError()
+  // A caller-owned cancellation is rethrown untouched: it is not an error.
+  if (isCancellationError(error)) return error
+  return new NetworkError()
+}
+
+/**
+ * A safe JSON read. An unreadable body becomes a typed error instead of a raw
+ * `SyntaxError`, so no parser text (which can quote response bytes) reaches the
+ * UI, and a successful request with a broken body is not mistaken for data.
+ */
+function parseJsonBody(raw: string): unknown {
   try {
-    body = (await response.json()) as ApiErrorBody
+    return JSON.parse(raw) as unknown
   } catch {
-    const unavailable = response.status === 502 || response.status === 503 || response.status === 504
-    body = {
-      code: unavailable ? 'DEPENDENCY_UNAVAILABLE' : 'INTERNAL_ERROR',
-      message: unavailable
-        ? 'The server is unavailable. Try again shortly.'
-        : response.status >= 500
-          ? 'The server failed to respond. Try again shortly.'
-          : response.statusText || 'Request failed',
-      traceId: '',
-      timestamp: '',
-      path: response.url,
-    }
+    throw new MalformedResponseError()
   }
-  return new ApiError(response.status, body)
+}
+
+/**
+ * A 2xx body read. A connection drop after the status line was received is a
+ * transport failure, not an answer about the operation: it is typed the same
+ * way as the request itself, so callers see a `NetworkError` whose outcome is
+ * unknown and can retry a keyed write safely instead of treating the mutation
+ * as failed.
+ */
+async function readSuccessBody(response: Response, signal?: AbortSignal): Promise<string> {
+  try {
+    return await response.text()
+  } catch (error) {
+    throw transportFailure(error, signal)
+  }
+}
+
+function fallbackErrorBody(status: number, statusText: string): ApiErrorBody {
+  const unavailable = status === 502 || status === 503 || status === 504
+  return {
+    code: unavailable ? 'DEPENDENCY_UNAVAILABLE' : 'INTERNAL_ERROR',
+    message: unavailable
+      ? 'The server is unavailable. Try again shortly.'
+      : status >= 500
+        ? 'The server failed to respond. Try again shortly.'
+        : statusText,
+    traceId: '',
+    timestamp: '',
+    path: '',
+  }
+}
+
+async function readError(response: Response): Promise<ApiError> {
+  const retryAfterSeconds = parseRetryAfter(response.headers?.get('Retry-After') ?? null)
+  let body: unknown
+  try {
+    const raw = await response.text()
+    body = raw.trim() ? parseJsonBody(raw) : fallbackErrorBody(response.status, response.statusText)
+  } catch {
+    body = fallbackErrorBody(response.status, response.statusText)
+  }
+  return new ApiError(response.status, body as ApiErrorBody, { retryAfterSeconds })
 }
 
 /**
  * Single-flight refresh. Concurrent 401s share one refresh request, and the
- * refresh cookie is the only credential involved.
+ * refresh cookie is the only credential involved. The refresh request itself
+ * never goes through `apiRequest`, so it cannot recurse into another refresh.
  */
 export function refreshAccessToken(): Promise<TokenResponse | null> {
   if (refreshInFlight) return refreshInFlight
@@ -68,8 +131,8 @@ export function refreshAccessToken(): Promise<TokenResponse | null> {
         credentials: 'include',
         headers: { Accept: 'application/json' },
       })
-    } catch {
-      throw new NetworkError()
+    } catch (error) {
+      throw transportFailure(error)
     }
 
     if (response.status === 401 || response.status === 403) {
@@ -80,9 +143,15 @@ export function refreshAccessToken(): Promise<TokenResponse | null> {
     if (!response.ok) {
       throw await readError(response)
     }
-    const token = (await response.json()) as TokenResponse
+    const raw = await readSuccessBody(response)
+    if (!raw.trim()) throw new MalformedResponseError()
+    const token = parseJsonBody(raw) as Partial<TokenResponse> | null
+    if (!token || typeof token.accessToken !== 'string' || !token.accessToken) {
+      throw new MalformedResponseError()
+    }
     accessToken = token.accessToken
-    return token
+    authLostNotified = false
+    return token as TokenResponse
   })().finally(() => {
     refreshInFlight = null
   })
@@ -98,6 +167,46 @@ export interface RequestOptions {
   signal?: AbortSignal
   /** Internal: a 401 may be retried exactly once after a successful refresh. */
   retryOn401?: boolean
+}
+
+const SAFE_REPLAY_METHODS = new Set(['GET', 'HEAD'])
+
+/**
+ * After a successful refresh, only requests whose replay cannot duplicate a
+ * side effect are sent again: reads, and writes that carry the documented
+ * `Idempotency-Key` (the server returns the same logical result for an exact
+ * retry). Every other write is surfaced to the caller so the user decides.
+ */
+function isReplaySafe(method: string, headers: Record<string, string>): boolean {
+  if (SAFE_REPLAY_METHODS.has(method)) return true
+  const key = headers['Idempotency-Key'] ?? headers['idempotency-key']
+  return typeof key === 'string' && isIdempotencyKey(key)
+}
+
+/**
+ * Only a real authorization answer ends the session. A transient network or
+ * timeout failure during refresh leaves the session unknown, so the user is not
+ * silently signed out; the next request can refresh again.
+ */
+function isTerminalRefreshFailure(error: unknown): boolean {
+  if (isMalformedResponseError(error)) return true
+  return isApiError(error) && (error.status === 401 || error.status === 403)
+}
+
+function requiresUserAction(error: ApiError): ApiError {
+  return new ApiError(
+    error.status,
+    {
+      code: error.code,
+      message: error.message,
+      traceId: error.traceId,
+      timestamp: error.timestamp,
+      path: error.path,
+      fieldErrors: error.fieldErrors,
+      details: error.details,
+    },
+    { retryAfterSeconds: error.retryAfterSeconds, requiresUserAction: true },
+  )
 }
 
 export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
@@ -127,21 +236,29 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
       signal,
     })
   } catch (error) {
-    if (error instanceof DOMException && error.name === 'AbortError') throw error
-    throw new NetworkError()
+    throw transportFailure(error, signal)
   }
 
   if (response.status === 401 && auth) {
     if (retryOn401) {
+      let refreshFailure: unknown = null
       try {
-        const refreshed = await refreshAccessToken()
-        if (refreshed) {
-          return apiRequest<T>(path, { ...options, retryOn401: false })
-        }
+        await refreshAccessToken()
       } catch (error) {
-        notifyAuthLost(error)
-        throw error
+        refreshFailure = error
       }
+      if (refreshFailure) {
+        // A network/timeout failure during refresh is not proof the session
+        // ended; only an authorization answer is terminal.
+        if (isTerminalRefreshFailure(refreshFailure)) notifyAuthLost(refreshFailure)
+        throw refreshFailure
+      }
+      if (isReplaySafe(method, requestHeaders)) {
+        return apiRequest<T>(path, { ...options, retryOn401: false })
+      }
+      // The session is valid again, but replaying this request could duplicate
+      // a write. Let the user submit again instead of doing it silently.
+      throw requiresUserAction(await readError(response))
     }
     // Either refresh was impossible or the retried request still got 401.
     const error = await readError(response)
@@ -157,9 +274,9 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
   // A successful response is allowed to have no body (for example 201 Created
   // without a representation). Parsing that as JSON would surface a fake
   // "Unexpected end of JSON input" error for a request that actually succeeded.
-  const raw = await response.text()
+  const raw = await readSuccessBody(response, signal)
   if (raw.trim() === '') return undefined as T
-  return JSON.parse(raw) as T
+  return parseJsonBody(raw) as T
 }
 
 export function apiGet<T>(path: string, signal?: AbortSignal): Promise<T> {

@@ -9,6 +9,7 @@ import type {
   ApiErrorBody,
   Board,
   ScoreboardItem,
+  ScoreboardMatrixResponse,
   ScoreboardResponse,
 } from '@/shared/types/api'
 
@@ -26,6 +27,7 @@ vi.mock('@/features/boards/api/boards', () => ({
     getBoard: vi.fn(),
     getScoreboard: vi.fn(),
     getMyScoreboardEntry: vi.fn(),
+    getScoreboardMatrix: vi.fn(),
   },
 }))
 
@@ -46,6 +48,7 @@ const route = useRoute() as unknown as {
 const getBoard = vi.mocked(boardsApi.getBoard)
 const getScoreboard = vi.mocked(boardsApi.getScoreboard)
 const getMyScoreboardEntry = vi.mocked(boardsApi.getMyScoreboardEntry)
+const getScoreboardMatrix = vi.mocked(boardsApi.getScoreboardMatrix)
 
 function apiError(status: number, code: string, message = code): ApiError {
   const body: ApiErrorBody = {
@@ -66,6 +69,28 @@ function deferred<T>() {
     reject = rej
   })
   return { promise, resolve, reject }
+}
+
+/** happy-dom reports a 1024px viewport, so every page test sets its own. */
+function setViewportWidth(width: number) {
+  Object.defineProperty(window, 'matchMedia', {
+    configurable: true,
+    writable: true,
+    value: (query: string) => {
+      const min = /min-width:\s*(\d+)px/.exec(query)
+      const matches = min ? width >= Number(min[1]) : false
+      return {
+        matches,
+        media: query,
+        onchange: null,
+        addListener: () => {},
+        removeListener: () => {},
+        addEventListener: () => {},
+        removeEventListener: () => {},
+        dispatchEvent: () => false,
+      }
+    },
+  })
 }
 
 const board: Board = {
@@ -94,6 +119,47 @@ const items: ScoreboardItem[] = [
 const scoreboard: ScoreboardResponse = { items, updatedAt: '2026-12-07T10:00:00Z' }
 const own = items[2]!
 
+const matrix: ScoreboardMatrixResponse = {
+  boardUuid: 'board-1',
+  updatedAt: '2026-12-07T10:00:00Z',
+  limit: 50,
+  offset: 0,
+  total: 3,
+  columnLimit: 150,
+  columnOffset: 0,
+  columnsTotal: 2,
+  columns: [
+    { taskUuid: 't-1', moduleUuid: 'm-1', moduleName: 'Web', category: 'Warmup', title: 'Intro', points: 100 },
+    { taskUuid: 't-2', moduleUuid: 'm-1', moduleName: 'Web', category: 'Warmup', title: 'Cookies', points: 200 },
+  ],
+  items: [
+    {
+      place: 1,
+      subject: { type: 'USER', uuid: 'u-1', name: 'Kernel Panic' },
+      score: 1500,
+      solvedCount: 1,
+      cells: [{ taskUuid: 't-1', awardedPoints: 100 }],
+    },
+    {
+      place: 1,
+      subject: { type: 'USER', uuid: 'u-2', name: 'Null Pointer' },
+      score: 1500,
+      solvedCount: 1,
+      cells: [{ taskUuid: 't-2', awardedPoints: 200 }],
+    },
+    {
+      place: 3,
+      subject: { type: 'USER', uuid: 'u-3', name: 'Your team' },
+      score: 1100,
+      solvedCount: 0,
+      cells: [],
+    },
+  ],
+  scoreSemantics: 'BOARD_TOTAL',
+  solvedCountScope: 'VISIBLE_COLUMNS',
+  historyAvailable: false,
+}
+
 function mountPage() {
   return mount(ScoreboardPage, {
     global: { stubs: { RouterLink: { props: ['to'], template: '<a><slot /></a>' } } },
@@ -102,6 +168,7 @@ function mountPage() {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  setViewportWidth(390)
   route.params.boardUuid = 'board-1'
   route.fullPath = '/boards/board-1/scoreboard'
   session.value!.status = 'authenticated'
@@ -109,6 +176,7 @@ beforeEach(() => {
   getBoard.mockResolvedValue(board)
   getScoreboard.mockResolvedValue(scoreboard)
   getMyScoreboardEntry.mockResolvedValue(own)
+  getScoreboardMatrix.mockResolvedValue(matrix)
 })
 
 describe('ScoreboardPage canonical ranking', () => {
@@ -152,7 +220,7 @@ describe('ScoreboardPage canonical ranking', () => {
     const rows = wrapper.findAll('tbody tr')
     expect(rows[1]?.attributes('data-own')).toBe('true')
     expect(rows[0]?.attributes('data-own')).toBeUndefined()
-    expect(wrapper.text()).toContain('Teams ranking')
+    expect(wrapper.text()).toContain('Board ranking · Teams')
     expect(wrapper.text()).toContain('2 teams')
     wrapper.unmount()
   })
@@ -196,6 +264,7 @@ describe('ScoreboardPage hidden and error states', () => {
     expect(wrapper.text()).not.toContain('1500')
     expect(getScoreboard).not.toHaveBeenCalled()
     expect(getMyScoreboardEntry).not.toHaveBeenCalled()
+    expect(getScoreboardMatrix).not.toHaveBeenCalled()
     wrapper.unmount()
   })
 
@@ -437,6 +506,255 @@ describe('ScoreboardPage scope and stale-response guards', () => {
 
     expect(wrapper.get('[data-slot="page-container"]').classes()).toContain('max-w-none')
     expect(wrapper.find('[data-slot="scoreboard-scroll"]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+})
+
+describe('ScoreboardPage matrix view', () => {
+  it('opens on the matrix for a wide viewport and requests the bounded defaults', async () => {
+    setViewportWidth(1440)
+    const wrapper = mountPage()
+    await flushPromises()
+
+    expect(getScoreboardMatrix).toHaveBeenCalledWith('board-1', {
+      limit: 50,
+      offset: 0,
+      columnLimit: 150,
+      columnOffset: 0,
+    })
+    expect(wrapper.text()).toContain('Board matrix')
+    expect(wrapper.get('[data-slot="matrix-module-group"]').text()).toBe('Web')
+    expect(wrapper.get('[data-slot="matrix-column"]').text()).toContain('Intro')
+    expect(wrapper.findAll('[data-slot="matrix-cell"]')).toHaveLength(6)
+    // The ranking table is not rendered beside the matrix.
+    expect(wrapper.find('[data-slot="scoreboard-scroll"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('does not request the matrix on a narrow viewport until the reader opts in', async () => {
+    setViewportWidth(390)
+    const wrapper = mountPage()
+    await flushPromises()
+
+    expect(getScoreboardMatrix).not.toHaveBeenCalled()
+    expect(wrapper.findAll('tbody tr')).toHaveLength(3)
+
+    await wrapper
+      .findAll('button')
+      .find((button) => button.text() === 'Matrix')!
+      .trigger('click')
+    await flushPromises()
+
+    expect(getScoreboardMatrix).toHaveBeenCalledTimes(1)
+    const region = wrapper.get('[data-slot="matrix-scroll"]')
+    expect(region.attributes('role')).toBe('region')
+    expect(region.attributes('tabindex')).toBe('0')
+    expect(region.classes()).toContain('overflow-auto')
+    wrapper.unmount()
+  })
+
+  it('switches back to the canonical ranking on request', async () => {
+    setViewportWidth(1440)
+    const wrapper = mountPage()
+    await flushPromises()
+    expect(wrapper.find('[data-slot="matrix-scroll"]').exists()).toBe(true)
+
+    await wrapper
+      .findAll('button')
+      .find((button) => button.text() === 'Ranking')!
+      .trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('[data-slot="matrix-scroll"]').exists()).toBe(false)
+    expect(wrapper.findAll('tbody tr')).toHaveLength(3)
+    wrapper.unmount()
+  })
+
+  it('falls back to the real ranking when no task column is readable', async () => {
+    setViewportWidth(1440)
+    getScoreboardMatrix.mockResolvedValue({
+      ...matrix,
+      columns: [],
+      columnsTotal: 0,
+      items: matrix.items.map((row) => ({ ...row, cells: [], solvedCount: 0 })),
+    })
+    const wrapper = mountPage()
+    await flushPromises()
+
+    expect(wrapper.get('[data-slot="matrix-fallback"]').text()).toContain('no tasks are readable')
+    expect(wrapper.findAll('tbody tr')).toHaveLength(3)
+    // No module or task metadata is rendered without readable columns.
+    expect(wrapper.find('[data-slot="matrix-module-group"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('Intro')
+    wrapper.unmount()
+  })
+
+  it('falls back to the ranking when the matrix denies participant eligibility', async () => {
+    setViewportWidth(1440)
+    getScoreboardMatrix.mockRejectedValue(apiError(403, 'BOARD_ACCESS_DENIED', 'Board access denied'))
+    const wrapper = mountPage()
+    await flushPromises()
+
+    expect(wrapper.get('[data-slot="matrix-fallback"]').text()).toContain(
+      'matrix is not available for your account',
+    )
+    expect(wrapper.findAll('tbody tr')).toHaveLength(3)
+    expect(wrapper.find('[data-slot="matrix-scroll"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('keeps the ranking reachable when the matrix request fails', async () => {
+    setViewportWidth(1440)
+    getScoreboardMatrix.mockRejectedValue(new NetworkError())
+    const wrapper = mountPage()
+    await flushPromises()
+
+    expect(wrapper.get('[data-slot="matrix-error"]').text()).toContain('Could not load the matrix')
+    expect(wrapper.find('[data-slot="matrix-scroll"]').exists()).toBe(false)
+
+    await wrapper
+      .findAll('button')
+      .find((button) => button.text() === 'Ranking')!
+      .trigger('click')
+    await flushPromises()
+
+    expect(wrapper.findAll('tbody tr')).toHaveLength(3)
+    wrapper.unmount()
+  })
+
+  it('hides every score surface when the matrix reports a hidden rating', async () => {
+    setViewportWidth(1440)
+    getScoreboardMatrix.mockRejectedValue(apiError(403, 'RATING_HIDDEN', 'Rating hidden'))
+    const wrapper = mountPage()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('Rating is hidden')
+    expect(wrapper.text()).not.toContain('1500')
+    expect(wrapper.find('[data-slot="matrix-scroll"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('keeps the matrix and its canonical timestamp when an update fails', async () => {
+    setViewportWidth(1440)
+    const wrapper = mountPage()
+    await flushPromises()
+
+    getScoreboardMatrix.mockRejectedValueOnce(new NetworkError())
+    await wrapper.findAll('button').find((button) => button.text() === 'Update')!.trigger('click')
+    await flushPromises()
+
+    expect(wrapper.get('[data-slot="matrix-stale"]').text()).toContain('Could not refresh the matrix')
+    expect(wrapper.get('[data-slot="matrix-stale"]').text()).toContain('07 Dec 2026, 10:00 UTC')
+    expect(wrapper.findAll('[data-slot="matrix-cell"]')).toHaveLength(6)
+    wrapper.unmount()
+  })
+
+  it('searches matrix participants locally without renumbering places', async () => {
+    setViewportWidth(1440)
+    const wrapper = mountPage()
+    await flushPromises()
+
+    await wrapper.get('input[type="search"]').setValue('null')
+
+    const rows = wrapper.findAll('tbody tr')
+    expect(rows).toHaveLength(1)
+    expect(rows[0]?.findAll('td')[0]?.text()).toBe('1')
+    expect(rows[0]?.text()).toContain('Null Pointer')
+    expect(wrapper.get('[data-slot="matrix-search-status"]').text()).toBe('1 of 3 shown')
+    wrapper.unmount()
+  })
+
+  it('reloads the matrix for a different account and drops the previous rows', async () => {
+    setViewportWidth(1440)
+    const wrapper = mountPage()
+    await flushPromises()
+    expect(wrapper.text()).toContain('Kernel Panic')
+
+    getScoreboardMatrix.mockResolvedValue({
+      ...matrix,
+      items: [
+        {
+          place: 1,
+          subject: { type: 'USER', uuid: 'other', name: 'Other account' },
+          score: 10,
+          solvedCount: 0,
+          cells: [],
+        },
+      ],
+      total: 1,
+    })
+    session.value!.user = { uuid: 'user-2' }
+    await nextTick()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('Other account')
+    expect(wrapper.text()).not.toContain('Kernel Panic')
+    expect(getScoreboardMatrix).toHaveBeenCalledTimes(2)
+    wrapper.unmount()
+  })
+
+  it('shows the sign-in state when the matrix request loses the session', async () => {
+    setViewportWidth(1440)
+    getScoreboardMatrix.mockRejectedValue(apiError(401, 'UNAUTHORIZED', 'Authentication required'))
+    const wrapper = mountPage()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('Sign in to see the scoreboard')
+    expect(wrapper.find('[data-slot="matrix-scroll"]').exists()).toBe(false)
+    expect(wrapper.find('tbody').exists()).toBe(false)
+    expect(wrapper.findAll('button').some((button) => button.text() === 'Update')).toBe(false)
+    wrapper.unmount()
+  })
+})
+
+describe('ScoreboardPage sorting', () => {
+  it('sorts the ranking locally and keeps the canonical places visible', async () => {
+    const wrapper = mountPage()
+    await flushPromises()
+
+    const participant = wrapper.get('[data-slot="ranking-sort"][data-sort-key="participant"]')
+    await participant.trigger('click')
+
+    const rows = wrapper.findAll('tbody tr')
+    expect(rows.map((row) => row.findAll('td')[1]?.text())).toEqual([
+      'Kernel Panic',
+      'Null Pointer',
+      'Your team You',
+    ])
+    expect(rows.map((row) => row.findAll('td')[0]?.text())).toEqual(['1', '1', '3'])
+    expect(wrapper.get('[data-slot="ranking-sort-note"]').text()).toContain(
+      'Places stay as assigned by the server',
+    )
+    wrapper.unmount()
+  })
+
+  it('drops a task sort when the task column page changes', async () => {
+    setViewportWidth(1440)
+    getScoreboardMatrix.mockResolvedValue({ ...matrix, columnsTotal: 320 })
+    const wrapper = mountPage()
+    await flushPromises()
+
+    await wrapper.get('[data-slot="matrix-sort"][data-sort-key="task:t-1"]').trigger('click')
+    expect(wrapper.get('[data-slot="matrix-sort-note"]').text()).toContain('awarded points for “Intro”')
+
+    getScoreboardMatrix.mockResolvedValue({
+      ...matrix,
+      columnOffset: 150,
+      columnsTotal: 320,
+      columns: [
+        { taskUuid: 't-9', moduleUuid: 'm-3', moduleName: 'Pwn', category: 'Stack', title: 'Overflow', points: 500 },
+      ],
+      items: matrix.items.map((row) => ({ ...row, cells: [], solvedCount: 0 })),
+    })
+    await wrapper.findAll('button').find((button) => button.text() === 'Next tasks')!.trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('[data-slot="matrix-sort-note"]').exists()).toBe(false)
+    expect(wrapper.findAll('tbody tr').map((row) => row.findAll('td')[0]?.text())).toEqual([
+      '1',
+      '1',
+      '3',
+    ])
     wrapper.unmount()
   })
 })

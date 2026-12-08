@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import ManualSubmissionForm from '@/features/boards/components/ManualSubmissionForm.vue'
@@ -134,5 +136,29 @@ describe('ManualSubmissionForm', () => {
     expect(line!.classes()).toContain('text-status-success-ink')
     expect(line!.classes()).not.toContain('text-pine')
     expect(wrapper.html()).not.toContain('text-pine')
+  })
+})
+
+describe('ManualSubmissionForm draft safety', () => {
+  it('reports unsaved work only for real manual content', async () => {
+    const wrapper = mountForm()
+    const exposed = wrapper.vm as unknown as { isDirty: () => boolean }
+
+    expect(exposed.isDirty()).toBe(false)
+
+    await wrapper.get('#manual-submission-text').setValue('half-written report')
+    expect(exposed.isDirty()).toBe(true)
+
+    await wrapper.get('#manual-submission-text').setValue('')
+    expect(exposed.isDirty()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('gives a written answer 160px on a phone and 240px on desktop', () => {
+    const source = readFileSync(resolve(process.cwd(), 'src/features/boards/components/ManualSubmissionForm.vue'), 'utf8')
+
+    expect(source).toMatch(/\.manual-submission__text\s*\{[^}]*min-height: 10rem;/)
+    expect(source).toMatch(/@media \(min-width: 640px\)[\s\S]*min-height: 15rem;/)
+    expect(mountForm().get('#manual-submission-text').classes()).toContain('manual-submission__text')
   })
 })

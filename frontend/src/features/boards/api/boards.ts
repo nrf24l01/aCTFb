@@ -39,6 +39,7 @@ import type {
   Page,
   PageQuery,
   ScoreboardItem,
+  ScoreboardMatrixResponse,
   ScoreboardResponse,
   Submission,
   SubmissionListResponse,
@@ -69,6 +70,32 @@ export interface TaskListQuery extends PageQuery {
 
 function taskPageQuery(query: TaskListQuery = {}): Record<string, string | number | undefined> {
   return { ...pageQuery(query), completion: query.completion }
+}
+
+/**
+ * Bounds of the additive matrix endpoint. Rows and columns are paginated
+ * independently; the server rejects out-of-range values with
+ * `422 VALIDATION_FAILED`, so callers use the defaults from
+ * `features/boards/scoreboard/matrix.ts`.
+ */
+export interface ScoreboardMatrixQuery {
+  /** Ranking rows, 1..100, default 50. */
+  limit?: number
+  /** >= 0, default 0. */
+  offset?: number
+  /** Task columns, 1..150, default 150. */
+  columnLimit?: number
+  /** >= 0, default 0. */
+  columnOffset?: number
+}
+
+function matrixQuery(query: ScoreboardMatrixQuery): Record<string, string | number | undefined> {
+  return {
+    limit: query.limit,
+    offset: query.offset,
+    columnLimit: query.columnLimit,
+    columnOffset: query.columnOffset,
+  }
 }
 
 export interface SubmissionListQuery extends PageQuery {
@@ -139,6 +166,23 @@ export const boardsApi = {
 
   getMyScoreboardEntry(boardUuid: string): Promise<ScoreboardItem> {
     return apiRequest<ScoreboardItem>(`/boards/${boardUuid}/scoreboard/me`)
+  },
+
+  /**
+   * Additive bounded matrix projection of the canonical scoreboard. Row
+   * `score`/`place` are the canonical board totals; `cells` are sparse and only
+   * describe the returned `columns`. A caller without live participant
+   * eligibility still reads the canonical ranking but receives no columns.
+   */
+  getScoreboardMatrix(
+    boardUuid: string,
+    query: ScoreboardMatrixQuery = {},
+    signal?: AbortSignal,
+  ): Promise<ScoreboardMatrixResponse> {
+    return apiRequest<ScoreboardMatrixResponse>(
+      withQuery(`/boards/${boardUuid}/scoreboard/matrix`, matrixQuery(query)),
+      { signal },
+    )
   },
 
   listModules(boardUuid: string, query: PageQuery = {}): Promise<ModuleListResponse> {

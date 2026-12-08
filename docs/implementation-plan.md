@@ -12,6 +12,24 @@ Status legend: **implemented** = code exists and was exercised; **partial** = co
 not acceptance-ready; **missing** = no working implementation; **pending** = an owner is actively landing it and
 no acceptance evidence exists yet; **blocked** = requires another owner or external capability.
 
+**Corrective visual v3 pass (2026-12-08, in progress):** authoritative requirements are now
+`docs/quality-pass-v3/`; the single execution ledger is `docs/quality-pass-v3/EXECUTION.md`,
+with requirement/evidence statuses in `REDESIGN_V3_REPORT.md`.
+
+- **Implemented, review pending:** modal-first tasks plus real canonical standalone links, dirty manual
+  navigation protection, compact module grid, dense responsive Studio and shell switchers/account menu.
+  Real backend reference journey passes at 320–3840px, including 20 modal cycles and lost-response
+  idempotent retry; 1440 module category y=219.5px, six columns, 84px tiles; Studio 44px rows/12 visible.
+- **Implemented, backend review approved / frontend review pending:** additive authorized, bounded board
+  scoreboard matrix. Fresh real PostgreSQL service/HTTP tests and real-browser column pagination,
+  canonical cells/score and mobile opt-in pass. Keyboard sorting and contiguous category headers are
+  implemented and independently re-reviewed; fresh browser Enter/Space and sparse stress checks pass.
+- **Partial:** full error/session feedback integration, secondary screens and cross-cutting journeys,
+  stress/vertical-scroll/assistive-technology gates and fresh full-screen evidence pack.
+- **Blocked by absent authoritative data:** reconstructible full score history and meaningful
+  module-level ranking across external sources. No fabricated charts or scores.
+- Owner visual approval remains **pending**; tests and screenshots do not imply approval.
+
 **Completion pass (2026-11-14, Docker-only):** the remaining local seams above were closed and
 re-verified without redoing the accepted baseline:
 

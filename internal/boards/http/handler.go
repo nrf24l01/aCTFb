@@ -65,6 +65,7 @@ func (h *Handler) RegisterRoutes(e *echo.Echo) {
 	e.POST("/api/v2/boards/:boardUuid/leave", h.LeaveBoard, requireUser)
 	e.GET("/api/v2/boards/:boardUuid/me", h.GetBoardMe, requireUser)
 	e.GET("/api/v2/boards/:boardUuid/scoreboard", h.GetScoreboard, requireUser, boardRead(false))
+	e.GET("/api/v2/boards/:boardUuid/scoreboard/matrix", h.GetScoreboardMatrix, requireUser, boardRead(false))
 	e.GET("/api/v2/boards/:boardUuid/scoreboard/me", h.GetMyScoreboardEntry, requireUser, boardRead(false))
 	e.GET("/api/v2/boards/:boardUuid/modules", h.ListModules, requireUser, boardRead(false))
 	e.GET("/api/v2/boards/:boardUuid/modules/:moduleUuid", h.GetModule, requireUser, boardRead(false))

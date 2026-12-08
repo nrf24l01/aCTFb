@@ -23,8 +23,8 @@ func TestRegisterRoutesExactFirstSliceCount(t *testing.T) {
 	}
 	// 79 routes before code-only enrollment plus the three additive enrollment
 	// routes: the canonical POST /boards/join and the admin join-code
-	// status/generate pair.
-	if count != 82 {
-		t.Fatalf("registered board routes = %d, want 82", count)
+	// status/generate pair. The additive scoreboard matrix adds one read route.
+	if count != 83 {
+		t.Fatalf("registered board routes = %d, want 83", count)
 	}
 }

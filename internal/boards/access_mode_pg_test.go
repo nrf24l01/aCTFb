@@ -20,7 +20,7 @@ import (
 
 // newAccessModeService builds a service wired to the live access policy so the
 // projection, persistence and gate behaviour are exercised together.
-func newAccessModeService(t *testing.T, ctx context.Context, db *postgres.DB) *Service {
+func newAccessModeService(t testing.TB, ctx context.Context, db *postgres.DB) *Service {
 	t.Helper()
 	authz := authorization.NewAuthorizer(db)
 	accessSvc := access.NewService(db, authz)

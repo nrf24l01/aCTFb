@@ -2,6 +2,8 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import type { ComputedRef } from 'vue'
 import { groupTasksByCategory, searchTasks } from '@/features/boards/taskGroups'
 import { boardsApi } from '@/features/boards/api/boards'
+import { recordParticipantModuleVisit } from '@/features/boards/recentModules'
+import { useSession } from '@/features/auth/session'
 import { isApiError } from '@/shared/api/errors'
 import type { Board, Module, TaskCompletion, TaskListItem } from '@/shared/types/api'
 
@@ -24,6 +26,7 @@ export interface ModuleTasksSource {
  * and the atomic post-submit refresh are the existing contracts, unchanged.
  */
 export function useModuleTasks({ boardUuid, moduleUuid }: ModuleTasksSource) {
+  const { state: session } = useSession()
   const board = ref<Board | null>(null)
   const module = ref<Module | null>(null)
   const tasks = ref<TaskListItem[]>([])
@@ -165,6 +168,10 @@ export function useModuleTasks({ boardUuid, moduleUuid }: ModuleTasksSource) {
 
   async function load() {
     const id = ++loadId
+    // A resume hint is attributed to the account that started this read; an
+    // identity switch while the request is in flight must never write another
+    // account's hint store.
+    const requestedAccountUuid = session.user?.uuid
     taskRequestId += 1
     taskController?.abort()
     taskController = null
@@ -190,6 +197,18 @@ export function useModuleTasks({ boardUuid, moduleUuid }: ModuleTasksSource) {
       if (id !== loadId) return
       board.value = loadedBoard
       module.value = loadedModule
+      // Only a successful real participant read becomes the resume hint; staff
+      // previews, denied reads and closed modules never reach this point. The
+      // hint is dropped when the session now belongs to a different account,
+      // so a mid-flight identity switch cannot write or resurrect a store.
+      if (session.user?.uuid === requestedAccountUuid) {
+        recordParticipantModuleVisit({
+          status: session.status,
+          accountUuid: requestedAccountUuid,
+          board: loadedBoard,
+          module: loadedModule,
+        })
+      }
       if (!isTaskModule.value) return
       await loadTasks(true, true)
     } catch (caught) {

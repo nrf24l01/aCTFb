@@ -231,6 +231,12 @@ team.manage_own
 
 ## 5. Frontend: адаптация **реального** дизайна Proxier
 
+> **Latest owner correction (2026-12-08):** `docs/quality-pass-v3/` supersedes conflicting visual details
+> below and in the original redesign pack. Tasks open modal-first over an unchanged module grid, with real
+> canonical standalone/new-tab access. Dense Studio, semantic feedback/lifecycle, responsive/accessibility
+> gates and an authorized real scoreboard matrix are required. Additive backend contracts may be implemented
+> with tests and preserved scoped authorization; never fabricate data or discard nonvisual boundaries.
+
 > **Visual direction superseded (2026-12-07):** the owner-approved `docs/redesign/` pack now governs
 > participant composition, Industrial/replaceable semantic themes, proportional typography, CTFd task
 > density and rCTF scoreboard references. The Proxier palette, mono-only typography, sidebar/dashboard

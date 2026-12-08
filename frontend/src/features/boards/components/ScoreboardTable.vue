@@ -1,7 +1,14 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { isSameSubject } from '@/features/boards/scoreboard/ranking'
+import {
+  ariaSortFor,
+  cycleSort,
+  sortLabel,
+  sortScoreboardItems,
+} from '@/features/boards/scoreboard/sorting'
+import type { RankingSort, SortTarget } from '@/features/boards/scoreboard/sorting'
 import type { ScoreboardItem } from '@/shared/types/api'
 
 const props = defineProps<{
@@ -12,27 +19,80 @@ const props = defineProps<{
 }>()
 
 const ownSubject = computed(() => props.own?.subject ?? null)
+
+/**
+ * Sorting is a local view of the rows already loaded. It never recomputes
+ * `place`/`score`, never re-ties ranks and never changes the own entry; the
+ * server's board places stay visible exactly as returned.
+ */
+const sort = ref<RankingSort | null>(null)
+
+const rows = computed(() => sortScoreboardItems(props.items, sort.value))
+const activeLabel = computed(() => sortLabel(sort.value))
+
+function toggle(target: SortTarget) {
+  sort.value = cycleSort(sort.value, target) as RankingSort | null
+}
+
+function headerTitle(target: SortTarget, label: string): string {
+  const next = cycleSort(sort.value, target)
+  if (!next) return `Sort by ${label}; activates the server order`
+  return next.direction === 'asc'
+    ? `Sort by ${label}, ascending`
+    : `Sort by ${label}, descending`
+}
+
+function indicator(target: SortTarget): string {
+  const state = ariaSortFor(sort.value, target)
+  if (state === 'ascending') return '▲'
+  if (state === 'descending') return '▼'
+  return '↕'
+}
 </script>
 
 <template>
   <div
-    class="overflow-x-auto border border-border focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+    class="w-fit max-w-full overflow-x-auto border border-border focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
     data-slot="scoreboard-scroll"
     role="region"
     aria-label="Board ranking, horizontally scrollable"
     tabindex="0"
   >
-    <Table>
+    <Table class="w-auto min-w-[20rem]">
       <TableHeader>
         <TableRow class="border-border hover:bg-transparent">
-          <TableHead class="w-16 text-right">Rank</TableHead>
-          <TableHead class="w-full">Participant</TableHead>
-          <TableHead class="w-24 text-right">Score</TableHead>
+          <TableHead scope="col" class="w-12 text-right">Rank</TableHead>
+          <TableHead scope="col" class="w-64" :aria-sort="ariaSortFor(sort, { kind: 'participant' })">
+            <button
+              type="button"
+              data-slot="ranking-sort"
+              data-sort-key="participant"
+              class="inline-flex items-center gap-1 rounded-sm text-left font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              :title="headerTitle({ kind: 'participant' }, 'participant name')"
+              @click="toggle({ kind: 'participant' })"
+            >
+              Participant
+              <span aria-hidden="true" class="text-xs">{{ indicator({ kind: 'participant' }) }}</span>
+            </button>
+          </TableHead>
+          <TableHead scope="col" class="w-20 text-right" :aria-sort="ariaSortFor(sort, { kind: 'score' })">
+            <button
+              type="button"
+              data-slot="ranking-sort"
+              data-sort-key="score"
+              class="inline-flex items-center gap-1 rounded-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              :title="headerTitle({ kind: 'score' }, 'board score')"
+              @click="toggle({ kind: 'score' })"
+            >
+              Score
+              <span aria-hidden="true" class="text-xs">{{ indicator({ kind: 'score' }) }}</span>
+            </button>
+          </TableHead>
         </TableRow>
       </TableHeader>
       <TableBody>
         <TableRow
-          v-for="entry in items"
+          v-for="entry in rows"
           :key="`${entry.subject.type}:${entry.subject.uuid}`"
           :data-own="isSameSubject(entry.subject, ownSubject) ? 'true' : undefined"
           :aria-current="isSameSubject(entry.subject, ownSubject) ? 'true' : undefined"
@@ -44,8 +104,10 @@ const ownSubject = computed(() => props.own?.subject ?? null)
           "
         >
           <TableCell class="text-right font-medium tabular-nums">{{ entry.place }}</TableCell>
-          <TableCell class="w-full max-w-0">
-            <span class="block truncate" :title="entry.subject.name">{{ entry.subject.name }}</span>
+          <TableCell>
+            <span class="block max-w-[14rem] truncate" :title="entry.subject.name">
+              {{ entry.subject.name }}
+            </span>
             <span
               v-if="isSameSubject(entry.subject, ownSubject)"
               class="text-xs font-semibold text-scoreboard-self-text"
@@ -58,6 +120,10 @@ const ownSubject = computed(() => props.own?.subject ?? null)
       </TableBody>
     </Table>
   </div>
+
+  <p v-if="activeLabel" class="mt-2 text-xs text-muted-foreground" data-slot="ranking-sort-note">
+    Sorted by {{ activeLabel }} within this loaded ranking. Places stay as assigned by the server.
+  </p>
 </template>
 
 <style scoped>
@@ -68,5 +134,6 @@ const ownSubject = computed(() => props.own?.subject ?? null)
  */
 :deep([data-slot='table-container']) {
   overflow: visible;
+  width: auto;
 }
 </style>

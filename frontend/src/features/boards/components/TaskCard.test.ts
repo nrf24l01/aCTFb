@@ -101,3 +101,37 @@ describe('TaskCard compact tile', () => {
     expect(source).not.toMatch(/#[0-9a-fA-F]{3,6}/)
   })
 })
+
+describe('TaskCard overlay link', () => {
+  it('links to the module route with the task overlay query, not the standalone page', () => {
+    const wrapper = mount(TaskCard, {
+      props: { task: baseTask, boardUuid: 'board-1', moduleUuid: 'module-1' },
+      global: {
+        stubs: {
+          RouterLink: {
+            props: ['to'],
+            template: '<a :data-to="JSON.stringify(to)"><slot /></a>',
+          },
+        },
+      },
+    })
+
+    expect(JSON.parse(wrapper.get('a').attributes('data-to')!)).toEqual({
+      name: 'module',
+      params: { boardUuid: 'board-1', moduleUuid: 'module-1' },
+      query: { task: 'task-1' },
+    })
+    wrapper.unmount()
+  })
+
+  it('renders a 16px semibold points value with a secondary unit', () => {
+    const source = readFileSync(resolve(process.cwd(), 'src/features/boards/components/TaskCard.vue'), 'utf8')
+
+    expect(source).toContain('.task-tile__points')
+    expect(source).toMatch(/\.task-tile__points\s*\{[^}]*font-size: 1rem;[^}]*font-weight: 600;/)
+    expect(source).toMatch(/\.task-tile__unit\s*\{[^}]*font-size: 0\.75rem;[^}]*font-weight: 400;/)
+    // 76–92px tiles with 12–14px padding.
+    expect(source).toContain('min-height: 5.25rem')
+    expect(source).toContain('padding: 0.75rem 0.875rem')
+  })
+})

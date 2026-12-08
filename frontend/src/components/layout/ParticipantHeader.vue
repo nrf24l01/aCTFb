@@ -3,18 +3,39 @@ import { onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { boardsApi } from '@/features/boards/api/boards'
-import type { Board, ModuleListItem } from '@/shared/types/api'
+import type { Board, BoardListItem, ModuleListItem } from '@/shared/types/api'
 
-const props = defineProps<{ authenticated: boolean }>()
+const props = defineProps<{ authenticated: boolean; principalUuid?: string }>()
 const emit = defineEmits<{ context: [board: Board | null] }>()
 const route = useRoute()
 const router = useRouter()
 const board = ref<Board | null>(null)
 const modules = ref<ModuleListItem[]>([])
+const joinedBoards = ref<BoardListItem[]>([])
 let request = 0
-onBeforeUnmount(() => { request += 1 })
+let boardRequest = 0
+onBeforeUnmount(() => { request += 1; boardRequest += 1 })
 
-watch([() => route.params.boardUuid, () => props.authenticated], async ([uuid, authenticated]) => {
+watch([() => props.authenticated, () => props.principalUuid], async ([authenticated]) => {
+  const id = ++boardRequest
+  joinedBoards.value = []
+  if (!authenticated) return
+  try {
+    let offset = 0
+    do {
+      const page = await boardsApi.listBoards({ limit: 100, offset })
+      if (id !== boardRequest) return
+      joinedBoards.value.push(...page.items.filter((item) => item.joined))
+      offset += page.items.length
+      if (!page.items.length || offset >= page.total) break
+    } while (id === boardRequest)
+  } catch {
+    // Unknown discovery data grants no switcher destination; All boards remains available.
+    if (id === boardRequest) joinedBoards.value = []
+  }
+}, { immediate: true })
+
+watch([() => route.params.boardUuid, () => props.authenticated, () => props.principalUuid], async ([uuid, authenticated]) => {
   const id = ++request
   board.value = null
   emit('context', null)
@@ -29,10 +50,26 @@ watch([() => route.params.boardUuid, () => props.authenticated], async ([uuid, a
     board.value = context
     emit('context', context)
     modules.value = page.items
+    let offset = page.items.length
+    while (offset < page.total) {
+      const next = await boardsApi.listModules(uuid, { limit: 100, offset })
+      if (id !== request) return
+      modules.value.push(...next.items)
+      if (!next.items.length) break
+      offset += next.items.length
+    }
   } catch {
     // The page owns the error/denied UI. No previous private context survives.
   }
-}, { immediate: true })
+}, { immediate: true, flush: 'sync' })
+
+function selectBoard(value: unknown) {
+  if (value === '__all__') {
+    void router.push('/boards')
+    return
+  }
+  if (joinedBoards.value.some((item) => item.uuid === value)) void router.push(`/boards/${value}`)
+}
 
 function selectModule(value: unknown) {
   const module = modules.value.find((item) => item.uuid === value)
@@ -44,12 +81,18 @@ function selectModule(value: unknown) {
 
 <template>
   <nav class="flex min-w-0 flex-1 items-center gap-3" aria-label="Participant context">
-    <RouterLink v-if="board" :to="`/boards/${board.uuid}`" class="hidden min-w-0 max-w-64 truncate text-sm hover:underline sm:block">
-      {{ board.name }}
-    </RouterLink>
-    <RouterLink v-else to="/boards" class="text-sm">Boards</RouterLink>
+    <Select :model-value="board?.uuid ?? '__all__'" @update:model-value="selectBoard">
+      <SelectTrigger aria-label="Switch board" :title="board?.name ?? 'All boards'" class="h-9 min-w-0 max-w-44 flex-1 border-transparent bg-transparent px-2 sm:max-w-64 sm:flex-none">
+        <SelectValue placeholder="All boards" />
+      </SelectTrigger>
+      <SelectContent>
+        <SelectItem value="__all__">All boards</SelectItem>
+        <SelectItem v-if="board && !joinedBoards.some((item) => item.uuid === board?.uuid)" :value="board.uuid">{{ board.name }}</SelectItem>
+        <SelectItem v-for="item in joinedBoards" :key="item.uuid" :value="item.uuid">{{ item.name }}</SelectItem>
+      </SelectContent>
+    </Select>
     <Select v-if="modules.length" :model-value="String(route.params.moduleUuid ?? '')" @update:model-value="selectModule">
-      <SelectTrigger aria-label="Switch module" class="h-11 min-w-0 max-w-64 flex-1 sm:flex-none">
+      <SelectTrigger aria-label="Switch module" class="h-9 min-w-0 max-w-44 flex-1 sm:max-w-64 sm:flex-none">
         <SelectValue placeholder="Choose module" />
       </SelectTrigger>
       <SelectContent>

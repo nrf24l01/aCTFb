@@ -1,7 +1,6 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { ChevronLeftIcon } from '@lucide/vue'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -9,7 +8,6 @@ import EmptyState from '@/components/layout/EmptyState.vue'
 import ErrorAlert from '@/components/layout/ErrorAlert.vue'
 import LoadingState from '@/components/layout/LoadingState.vue'
 import PageContainer from '@/components/layout/PageContainer.vue'
-import PageHeader from '@/components/layout/PageHeader.vue'
 import StatusPill from '@/components/layout/StatusPill.vue'
 import { moduleFormatLabel } from '@/features/boards/format'
 import TaskCard from '@/features/boards/components/TaskCard.vue'
@@ -21,15 +19,14 @@ import { renderMarkdown } from '@/shared/lib/markdown'
 const route = useRoute()
 const boardUuid = computed(() => String(route.params.boardUuid))
 const moduleUuid = computed(() => String(route.params.moduleUuid))
-// Optional: the workspace route may carry the selected task. Older callers and
-// test route mocks do not, so the grid must work without it.
+// The workspace route carries the open task as `?task=<uuid>`. The grid itself
+// never depends on it, so a missing query is a normal module view.
 const selectedTaskUuid = computed(() => {
-  const value = route.params.taskUuid
-  return value ? String(value) : null
+  const value = route.query.task
+  return typeof value === 'string' && value.length > 0 ? value : null
 })
 
 const {
-  board,
   module,
   tasks,
   tasksTotal,
@@ -99,26 +96,90 @@ const scheduleLabel = computed(() => {
   return ''
 })
 
-// Current-scope list metadata can reserve a loading pane, never grant access.
-function taskTypeFor(uuid: string) {
-  if (module.value?.uuid !== moduleUuid.value) return null
-  return tasks.value.find((task) => task.uuid === uuid)?.type ?? null
+/**
+ * A long authored module description stays readable but must not push the first
+ * category below the compact header. It is only clamped when it is genuinely
+ * long, and the full text stays in the DOM for assistive technology.
+ */
+const DESCRIPTION_CLAMP_LENGTH = 240
+const descriptionLong = computed(() => (module.value?.description ?? '').length > DESCRIPTION_CLAMP_LENGTH)
+const descriptionClamped = ref(true)
+
+/** Stable, identity-based anchor id: a rename or reorder keeps the section addressable. */
+function categoryAnchorId(category: string): string {
+  const base = (category.trim() === '' ? 'uncategorized' : category)
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 40) || 'category'
+  let hash = 0x811c9dc5
+  for (let index = 0; index < category.length; index += 1) {
+    hash ^= category.charCodeAt(index)
+    hash = Math.imul(hash, 0x01000193) >>> 0
+  }
+  return `task-category-${base}-${hash.toString(16).padStart(8, '0')}`
 }
-defineExpose({ refreshProgress, taskTypeFor })
+
+const categoryAnchors = computed(() =>
+  taskGroups.value.map((group) => ({ ...group, id: categoryAnchorId(group.category) })),
+)
+const activeCategory = ref('')
+let observer: IntersectionObserver | null = null
+let disposed = false
+
+function stopObserving() {
+  observer?.disconnect()
+  observer = null
+}
+
+async function observeCategories() {
+  stopObserving()
+  activeCategory.value = categoryAnchors.value[0]?.id ?? ''
+  if (disposed || typeof IntersectionObserver === 'undefined') return
+  await nextTick()
+  if (disposed) return
+  observer = new IntersectionObserver(
+    (entries) => {
+      const visible = new Set(entries.filter((entry) => entry.isIntersecting).map((entry) => entry.target.id))
+      const first = categoryAnchors.value.find((anchor) => visible.has(anchor.id))
+      if (first) activeCategory.value = first.id
+    },
+    // Account for the participant shell plus the sticky category row.
+    { rootMargin: '-104px 0px -70% 0px', threshold: 0 },
+  )
+  for (const anchor of categoryAnchors.value) {
+    const element = document.getElementById(anchor.id)
+    if (element) observer.observe(element)
+  }
+}
+
+watch(
+  () => categoryAnchors.value.map((anchor) => anchor.id).join('|'),
+  () => void observeCategories(),
+  { flush: 'post', immediate: true },
+)
+onBeforeUnmount(() => {
+  disposed = true
+  stopObserving()
+})
+
+/** A category anchor jumps; it never filters or hides the other categories. */
+function jumpToCategory(id: string) {
+  const target = document.getElementById(id)
+  if (!target) return
+  const reduced = typeof window.matchMedia === 'function'
+    && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  target.scrollIntoView({ block: 'start', behavior: reduced ? 'auto' : 'smooth' })
+  target.focus({ preventScroll: true })
+}
+
+// The persistent workspace refreshes only the affected module/progress; it does
+// not need to know task types any more because there is no split pane.
+defineExpose({ refreshProgress })
 </script>
 
 <template>
   <PageContainer fluid>
-    <div class="mb-4 text-sm">
-      <RouterLink
-        :to="`/boards/${boardUuid}`"
-        class="inline-flex items-center gap-1 text-muted-foreground underline decoration-border underline-offset-4"
-      >
-        <ChevronLeftIcon aria-hidden="true" class="size-3.5 shrink-0" />
-        {{ board?.name ?? 'Board' }}
-      </RouterLink>
-    </div>
-
     <LoadingState v-if="loading" :rows="5" />
 
     <ErrorAlert v-else-if="error" :error="error" title="Could not load module">
@@ -126,26 +187,57 @@ defineExpose({ refreshProgress, taskTypeFor })
     </ErrorAlert>
 
     <template v-else-if="module">
-      <PageHeader :title="module.name">
-        <template v-if="module.description" #description>
+      <!-- Board and module context belong to the participant shell; a second
+           backlink here would duplicate it and push the grid below the fold. -->
+      <header class="module-header">
+        <div class="flex flex-wrap items-end justify-between gap-x-6 gap-y-2">
+          <div class="min-w-0">
+            <h1
+              data-module-heading
+              tabindex="-1"
+              class="module-header__title text-[28px] font-semibold leading-[34px] tracking-tight break-words"
+            >
+              {{ module.name }}
+            </h1>
+            <div
+              v-if="module.status !== 'ACTIVE' || showFormatLabel || scheduleLabel"
+              class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground"
+            >
+              <StatusPill v-if="module.status !== 'ACTIVE'" :status="module.status" />
+              <span v-if="showFormatLabel">{{ moduleFormatLabel(module.type, module.allowedTaskTypes) }}</span>
+              <span v-if="scheduleLabel">{{ scheduleLabel }}</span>
+            </div>
+          </div>
+          <div v-if="moduleProgress" class="w-full shrink-0 sm:w-56">
+            <TaskProgress
+              :solved-tasks="moduleProgress.solvedTasks"
+              :total-tasks="moduleProgress.totalTasks"
+              label="Task progress"
+              compact
+            />
+          </div>
+        </div>
+
+        <div v-if="module.description" class="mt-1 max-w-3xl text-[13px] leading-5 text-muted-foreground">
           <!-- Sanitised by renderMarkdown; description-only, same subtitle slot. -->
           <div
-            class="markdown-body markdown-body-inline"
+            class="markdown-body markdown-body-inline module-header__description"
+            :class="{ 'module-header__description--clamped': descriptionLong && descriptionClamped }"
             v-html="renderMarkdown(module.description)"
           />
-        </template>
-      </PageHeader>
+          <button
+            v-if="descriptionLong"
+            type="button"
+            class="mt-1 text-xs underline underline-offset-4"
+            :aria-expanded="!descriptionClamped"
+            @click="descriptionClamped = !descriptionClamped"
+          >
+            {{ descriptionClamped ? 'Show full description' : 'Show less' }}
+          </button>
+        </div>
+      </header>
 
-      <div
-        v-if="module.status !== 'ACTIVE' || showFormatLabel || scheduleLabel"
-        class="mb-5 flex flex-wrap items-center gap-x-3 gap-y-2 text-xs text-muted-foreground"
-      >
-        <StatusPill v-if="module.status !== 'ACTIVE'" :status="module.status" />
-        <span v-if="showFormatLabel">{{ moduleFormatLabel(module.type, module.allowedTaskTypes) }}</span>
-        <span v-if="scheduleLabel">{{ scheduleLabel }}</span>
-      </div>
-
-      <Alert v-if="isPreview" class="mb-6 rounded-none border-gold/60 bg-black">
+      <Alert v-if="isPreview" class="mb-4 mt-3 rounded-none border-gold/60 bg-black">
         <AlertTitle>Organizer preview</AlertTitle>
         <AlertDescription>
           You are viewing this module as staff without joining the board. Submissions and instance actions need
@@ -153,7 +245,7 @@ defineExpose({ refreshProgress, taskTypeFor })
         </AlertDescription>
       </Alert>
 
-      <section v-if="isPentest" class="mb-6 space-y-3" aria-labelledby="pentest-heading">
+      <section v-if="isPentest" class="mb-6 mt-4 space-y-3" aria-labelledby="pentest-heading">
         <h2 id="pentest-heading" class="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
           Pentest lab
         </h2>
@@ -165,7 +257,7 @@ defineExpose({ refreshProgress, taskTypeFor })
         </Button>
       </section>
 
-      <section v-if="!isPentest" aria-labelledby="tasks-heading">
+      <section v-if="!isPentest" class="mt-1" aria-labelledby="tasks-heading">
         <h2 id="tasks-heading" class="sr-only">
           Tasks
         </h2>
@@ -179,26 +271,18 @@ defineExpose({ refreshProgress, taskTypeFor })
           "
         />
         <template v-else>
-          <div v-if="moduleProgress" class="mb-3 max-w-96">
-            <TaskProgress
-              :solved-tasks="moduleProgress.solvedTasks"
-              :total-tasks="moduleProgress.totalTasks"
-              label="Task progress"
-              compact
-            />
-          </div>
-          <div class="mb-3 flex flex-wrap items-center gap-2">
+          <div class="module-toolbar">
             <Input
               v-if="tasks.length > 0"
               v-model="searchQuery"
               type="search"
-              class="min-h-11 w-full max-w-xs bg-card"
+              class="h-9 w-full max-w-xs max-sm:h-11"
               aria-label="Search loaded task titles and categories"
               placeholder="Search tasks"
             />
             <div
               v-if="showTaskControls"
-              class="flex flex-wrap gap-2"
+              class="flex flex-wrap gap-1"
               role="group"
               aria-label="Task completion filter"
             >
@@ -206,7 +290,7 @@ defineExpose({ refreshProgress, taskTypeFor })
                 v-for="option in filterOptions"
                 :key="option.value"
                 type="button"
-                class="min-h-11 min-w-11 border border-transparent px-3 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                class="h-9 min-w-11 border border-transparent px-3 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring max-sm:h-11"
                 :class="
                   completion === option.value
                     ? 'bg-secondary text-foreground shadow-[inset_0_-2px_0_0_var(--subtle)]'
@@ -218,14 +302,35 @@ defineExpose({ refreshProgress, taskTypeFor })
                 {{ option.label }}
               </button>
             </div>
+            <p
+              v-if="taskCountLabel"
+              class="text-xs text-muted-foreground"
+              data-slot="task-count"
+            >
+              {{ taskCountLabel }}
+            </p>
           </div>
-          <p
-            v-if="taskCountLabel"
-            class="mb-3 text-xs text-muted-foreground"
-            data-slot="task-count"
+
+          <nav
+            v-if="categoryAnchors.length > 1"
+            class="module-categories"
+            aria-label="Task categories"
+            data-slot="category-anchors"
           >
-            {{ taskCountLabel }}
-          </p>
+            <a
+              v-for="anchor in categoryAnchors"
+              :key="anchor.id"
+              :href="`#${anchor.id}`"
+              class="module-categories__link"
+              :class="{ 'module-categories__link--active': activeCategory === anchor.id }"
+              :aria-current="activeCategory === anchor.id ? 'true' : undefined"
+              @click.prevent="jumpToCategory(anchor.id)"
+            >
+              <span class="module-categories__label">{{ anchor.label }}</span>
+              <span class="module-categories__count">{{ anchor.tasks.length }}</span>
+            </a>
+          </nav>
+
           <LoadingState v-if="tasksLoading && tasks.length === 0" :rows="3" />
           <ErrorAlert v-if="tasksError" :error="tasksError" title="Could not load tasks">
             <Button variant="ghost" class="mt-2" @click="retryTasks">Retry</Button>
@@ -252,14 +357,15 @@ defineExpose({ refreshProgress, taskTypeFor })
             data-slot="module-tasks"
           >
             <section
-              v-for="(group, index) in taskGroups"
-              :key="group.category === '' ? 'uncategorized' : group.category"
+              v-for="group in categoryAnchors"
+              :key="group.id"
               class="module-task-group"
-              :aria-labelledby="`task-category-${index}`"
+              :aria-labelledby="group.id"
             >
-              <h3 :id="`task-category-${index}`" class="module-task-group__heading">
+              <h3 :id="group.id" tabindex="-1" class="module-task-group__heading">
                 <span class="module-task-group__label">{{ group.label }}</span>
                 <span class="module-task-group__count">{{ group.tasks.length }}</span>
+                <span class="sr-only">tasks</span>
               </h3>
               <ul class="module-task-grid">
                 <li v-for="task in group.tasks" :key="task.uuid" class="module-task-grid__item">
@@ -290,10 +396,95 @@ defineExpose({ refreshProgress, taskTypeFor })
 
 <style scoped>
 /*
- * Dense category groups: category order is the first-seen server order, tasks
- * keep server order, and the grid only reflows columns for available width.
- * Split-pane visibility/columns belong to the workspace route parent.
+ * Compact module header: the first category heading must stay near the top at
+ * 1440x900, so the title owns 28/34 and the progress group shares its row
+ * instead of stacking above the grid.
+ *
+ * The header itself adds no padding and no rule: the participant shell already
+ * separates board and module context, and a second divider pushed the first
+ * category below the compact-header gate. Vertical rhythm comes from the
+ * toolbar and the category row; no type size or content is reduced.
  */
+
+.module-header__title:focus,
+.module-header__title:focus-visible {
+  outline: none;
+}
+
+.module-header__description--clamped {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
+.module-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  margin-bottom: 0.25rem;
+}
+
+/*
+ * Category anchors jump; they never filter. The row is sticky under the
+ * participant shell (3.5rem) so long modules keep the navigator reachable.
+ */
+.module-categories {
+  position: sticky;
+  top: 3.5rem;
+  z-index: 10;
+  display: flex;
+  gap: 0.25rem;
+  margin: 0 -0.25rem 0.375rem;
+  padding: 0 0.25rem;
+  overflow-x: auto;
+  background-color: var(--background);
+  scrollbar-width: thin;
+}
+
+.module-categories__link {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 0.375rem;
+  /* Phone keeps a comfortable touch target; desktop density trims the row. */
+  min-height: 2.25rem;
+  padding: 0 0.625rem;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  color: var(--muted-foreground);
+  font-size: 0.8125rem;
+  white-space: nowrap;
+}
+
+.module-categories__link:hover {
+  background-color: var(--muted);
+  color: var(--foreground);
+}
+
+.module-categories__link:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.module-categories__link--active {
+  border-color: var(--border);
+  background-color: var(--secondary);
+  color: var(--foreground);
+}
+
+.module-categories__count {
+  color: var(--muted-foreground);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (min-width: 640px) {
+  .module-categories__link {
+    min-height: 2rem;
+  }
+}
+
 .module-task-group + .module-task-group {
   margin-top: 1.25rem;
 }
@@ -307,6 +498,12 @@ defineExpose({ refreshProgress, taskTypeFor })
   font-weight: 600;
   line-height: 1.625rem;
   color: var(--foreground);
+  scroll-margin-top: 6.5rem;
+}
+
+.module-task-group__heading:focus,
+.module-task-group__heading:focus-visible {
+  outline: none;
 }
 
 .module-task-group__count {
@@ -317,10 +514,16 @@ defineExpose({ refreshProgress, taskTypeFor })
   font-variant-numeric: tabular-nums;
 }
 
+/*
+ * Dense tiles: one compact list column at 320px, two from 390px, and six at
+ * 1440. The column count comes from the 148px/224px minimum, not from the
+ * widest allowed track, so the row fills the usable width instead of leaving a
+ * gutter. `1fr` caps growth around 224–250px on ultrawide widths and keeps the
+ * last row from stretching.
+ */
 .module-task-grid {
   display: grid;
-  /* Collapse unused tracks: five tasks must not reserve eight empty slots. */
-  grid-template-columns: repeat(auto-fit, minmax(10.5rem, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(148px, 1fr));
   gap: 0.5rem;
   margin: 0;
   padding: 0;
@@ -335,7 +538,7 @@ defineExpose({ refreshProgress, taskTypeFor })
 /* Count usable content width, so a task pane never gets desktop-wide columns. */
 @container module-tasks (min-width: 720px) {
   .module-task-grid {
-    grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(224px, 1fr));
   }
 }
 </style>

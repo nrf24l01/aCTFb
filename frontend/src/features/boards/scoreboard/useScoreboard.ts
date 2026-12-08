@@ -1,6 +1,7 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import type { ComputedRef } from 'vue'
 import { boardsApi } from '@/features/boards/api/boards'
+import { createStaleRevalidator } from '@/features/boards/scoreboard/freshness'
 import { useSession } from '@/features/auth/session'
 import { isApiError } from '@/shared/api/errors'
 import type { Board, ScoreboardItem, ScoreboardResponse } from '@/shared/types/api'
@@ -25,10 +26,10 @@ const isUnauthorized = (error: unknown): boolean => isApiError(error) && error.s
 /**
  * Authorized scoreboard loading for the participant scoreboard page.
  *
- * Only the canonical ranking contract is used: `ScoreboardResponse.items`
+ * Only the canonical ranking contract is used here: `ScoreboardResponse.items`
  * (server order and `place`) plus `getMyScoreboardEntry` for the caller's own
- * subject. Matrix, history, trends and module ranking are not requested because
- * the backend does not expose them.
+ * subject. The additive matrix is loaded separately by `useScoreboardMatrix`;
+ * history and trends stay absent because the backend cannot reconstruct them.
  *
  * Route/account/unmount generations discard stale responses, and a denial,
  * hidden rating, sign-out or account switch clears previously loaded private
@@ -130,6 +131,7 @@ export function useScoreboard({ boardUuid }: ScoreboardSource) {
       if (isStale(gen, boardAtRequest)) return
       items.value = loadedScoreboard.items
       updatedAt.value = loadedScoreboard.updatedAt
+      revalidator.markLoaded()
 
       try {
         const loadedOwn = await boardsApi.getMyScoreboardEntry(boardAtRequest)
@@ -183,6 +185,21 @@ export function useScoreboard({ boardUuid }: ScoreboardSource) {
     return load('refresh')
   }
 
+  /**
+   * A scoreboard is only re-read when it is already loaded and older than the
+   * threshold, on visibility/focus/online. Repeated signals coalesce while a
+   * request runs, and a hidden rating, denial or signed-out state never
+   * re-reads. There is no interval and no "live" claim.
+   */
+  const revalidator = createStaleRevalidator({
+    canRevalidate: () =>
+      updatedAt.value !== null && !hidden.value && !signedOut.value && !boardUnavailable.value,
+    isBusy: () => loading.value || refreshing.value,
+    onRevalidate: () => {
+      void load('refresh')
+    },
+  })
+
   // Session identity, not just the status: switching accounts must never keep
   // the previous account's own place or ranking.
   const accountKey = computed(() =>
@@ -222,6 +239,7 @@ export function useScoreboard({ boardUuid }: ScoreboardSource) {
   onBeforeUnmount(() => {
     disposed = true
     generation += 1
+    revalidator.dispose()
   })
 
   return {

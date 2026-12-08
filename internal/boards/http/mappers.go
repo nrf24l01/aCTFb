@@ -531,24 +531,27 @@ func boardMeModel(me *boards.BoardMe) *oapimodels.BoardMe {
 	return result
 }
 
+func scoreSubjectModel(subject boards.ScoreSubject, fallbackUserID uuid.UUID, name string) *oapimodels.ScoreSubject {
+	subjectType := oapimodels.SubjectType(subject.Type)
+	if subject.Type == "" {
+		subjectType = oapimodels.SubjectTypeUSER
+	}
+	subjectUUID := oapimodels.UUID(subject.ID.String())
+	if subject.ID == uuid.Nil {
+		subjectUUID = oapimodels.UUID(fallbackUserID.String())
+	}
+	if name == "" {
+		name = fallbackUserID.String()
+	}
+	return &oapimodels.ScoreSubject{Type: &subjectType, UUID: &subjectUUID, Name: &name}
+}
+
 func scoreboardItemModel(item boards.ScoreboardItem) *oapimodels.ScoreboardItem {
 	place := int64(item.Place)
 	score := int64(item.Score)
-	subjectType := oapimodels.SubjectType(item.Subject.Type)
-	if item.Subject.Type == "" {
-		subjectType = oapimodels.SubjectTypeUSER
-	}
-	subjectUUID := oapimodels.UUID(item.Subject.ID.String())
-	if item.Subject.ID == uuid.Nil {
-		subjectUUID = oapimodels.UUID(item.UserID.String())
-	}
-	name := item.Name
-	if name == "" {
-		name = item.UserID.String()
-	}
 	return &oapimodels.ScoreboardItem{
 		Place: &place, Score: &score,
-		Subject: &oapimodels.ScoreSubject{Type: &subjectType, UUID: &subjectUUID, Name: &name},
+		Subject: scoreSubjectModel(item.Subject, item.UserID, item.Name),
 	}
 }
 
@@ -559,6 +562,63 @@ func scoreboardModel(scoreboard *boards.Scoreboard) *oapimodels.ScoreboardRespon
 	}
 	updatedAt := strfmt.DateTime(scoreboard.UpdatedAt.UTC())
 	return &oapimodels.ScoreboardResponse{Items: items, UpdatedAt: &updatedAt}
+}
+
+func scoreboardMatrixModel(matrix *boards.ScoreboardMatrix) *oapimodels.ScoreboardMatrixResponse {
+	columns := make([]*oapimodels.ScoreboardMatrixColumn, 0, len(matrix.Columns))
+	for _, column := range matrix.Columns {
+		taskID := oapimodels.UUID(column.TaskID.String())
+		moduleID := oapimodels.UUID(column.ModuleID.String())
+		moduleName := column.ModuleName
+		category := column.Category
+		title := column.Title
+		points := int64(column.Points)
+		columns = append(columns, &oapimodels.ScoreboardMatrixColumn{
+			TaskUUID: &taskID, ModuleUUID: &moduleID, ModuleName: &moduleName,
+			Category: &category, Title: &title, Points: &points,
+		})
+	}
+	items := make([]*oapimodels.ScoreboardMatrixRow, 0, len(matrix.Items))
+	for _, item := range matrix.Items {
+		// Cells follow the returned column order, so the sparse array is
+		// deterministic and never carries a column outside the page.
+		cells := make([]*oapimodels.ScoreboardMatrixCell, 0, len(item.Cells))
+		for _, column := range matrix.Columns {
+			awarded, solved := item.Cells[column.TaskID]
+			if !solved {
+				continue
+			}
+			taskID := oapimodels.UUID(column.TaskID.String())
+			points := int64(awarded)
+			cells = append(cells, &oapimodels.ScoreboardMatrixCell{TaskUUID: &taskID, AwardedPoints: &points})
+		}
+		place := int64(item.Place)
+		score := int64(item.Score)
+		solvedCount := int64(item.SolvedCount)
+		items = append(items, &oapimodels.ScoreboardMatrixRow{
+			Place: &place, Score: &score, SolvedCount: &solvedCount, Cells: cells,
+			Subject: scoreSubjectModel(item.Subject, uuid.Nil, item.Name),
+		})
+	}
+	boardID := oapimodels.UUID(matrix.BoardID.String())
+	updatedAt := strfmt.DateTime(matrix.UpdatedAt.UTC())
+	limit := int64(matrix.Limit)
+	offset := int64(matrix.Offset)
+	total := int64(matrix.Total)
+	columnLimit := int64(matrix.ColumnLimit)
+	columnOffset := int64(matrix.ColumnOffset)
+	columnsTotal := int64(matrix.ColumnsTotal)
+	scoreSemantics := boards.ScoreSemanticsBoardTotal
+	solvedCountScope := boards.SolvedCountScopeVisibleColumns
+	historyAvailable := false
+	return &oapimodels.ScoreboardMatrixResponse{
+		BoardUUID: &boardID, UpdatedAt: &updatedAt,
+		Limit: &limit, Offset: &offset, Total: &total,
+		ColumnLimit: &columnLimit, ColumnOffset: &columnOffset, ColumnsTotal: &columnsTotal,
+		Columns: columns, Items: items,
+		ScoreSemantics: &scoreSemantics, SolvedCountScope: &solvedCountScope,
+		HistoryAvailable: &historyAvailable,
+	}
 }
 
 func dateTimeModel(value *time.Time) *strfmt.DateTime {

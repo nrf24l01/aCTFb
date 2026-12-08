@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { LogOutIcon, MenuIcon } from '@lucide/vue'
+import { MenuIcon } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -9,7 +9,9 @@ import { useSession } from '@/features/auth/session'
 import { pluginsApi } from '@/features/plugins/api'
 import { isSafeVisiblePluginPath } from '@/features/plugins/bridge'
 import ParticipantHeader from './ParticipantHeader.vue'
+import AccountMenu from './AccountMenu.vue'
 import { boardsApi } from '@/features/boards/api/boards'
+import { useRecentModuleLifecycle } from '@/features/boards/recentModules'
 import { buildShellNavigation, isShellEntryActive, type ShellEntry } from './shellNavigation'
 import { routedViewKey } from '@/app/router/viewKey'
 import type { Board, BoardPermissionsResponse } from '@/shared/types/api'
@@ -17,6 +19,9 @@ import type { Board, BoardPermissionsResponse } from '@/shared/types/api'
 const route = useRoute()
 const router = useRouter()
 const { state, signOut } = useSession()
+// Resume hints belong to the signed-in principal: an explicit sign-out or an
+// account switch drops the previous account's hint (never on bootstrap states).
+useRecentModuleLifecycle()
 const mobileOpen = ref(false)
 const warning = ref<string | null>(null)
 
@@ -31,10 +36,10 @@ let permissionRequest = 0
 let pluginRequest = 0
 onBeforeUnmount(() => { permissionRequest += 1; pluginRequest += 1 })
 
-watch([() => route.params.boardUuid, studio, () => state.status, () => state.user?.uuid], async ([board, scoped, status]) => {
+watch([() => route.params.boardUuid, studio, () => state.status, () => state.user?.uuid], async ([board, , status]) => {
   const id = ++permissionRequest
   shellPermissions.value = null
-  if (!scoped || typeof board !== 'string' || status !== 'authenticated') return
+  if (typeof board !== 'string' || status !== 'authenticated') return
   try {
     const permissions = await boardsApi.getMyPermissions(board)
     if (id === permissionRequest) shellPermissions.value = permissions
@@ -42,6 +47,17 @@ watch([() => route.params.boardUuid, studio, () => state.status, () => state.use
     // The destination owns the error/denied UI; unknown permissions grant no navigation.
   }
 }, { immediate: true })
+
+const studioPath = computed(() => {
+  const permissions = shellPermissions.value
+  if (!permissions || permissions.boardUuid !== route.params.boardUuid) return undefined
+  const manageable = ['module.create', 'module.update', 'module.tasks.manage', 'module.submissions.read', 'board.update']
+  if (isAdmin.value || permissions.permissions.some((code) => manageable.includes(code)) ||
+      permissions.modules.some((module) => module.permissions.some((code) => manageable.includes(code)))) {
+    return `/admin/boards/${permissions.boardUuid}`
+  }
+  return undefined
+})
 
 watch(
   () => state.sessionLost,
@@ -114,7 +130,7 @@ async function handleSignOut() {
     <header class="sticky top-0 z-30 flex items-stretch border-b border-border bg-background" :class="participant ? 'h-14' : 'h-12 max-md:h-14'">
       <Sheet v-model:open="mobileOpen">
         <SheetTrigger as-child>
-          <Button variant="ghost" class="h-full w-12 shrink-0 rounded-none border-r border-border" :class="{ 'md:hidden': !participant }" aria-label="Open navigation">
+          <Button variant="ghost" class="h-full w-12 shrink-0 rounded-none border-r border-border md:hidden" aria-label="Open navigation">
             <MenuIcon class="size-5" />
           </Button>
         </SheetTrigger>
@@ -160,15 +176,16 @@ async function handleSignOut() {
       <RouterLink :to="participant ? '/boards' : '/'" class="flex shrink-0 items-center px-4 font-bold tracking-wider" :class="participant ? 'w-auto' : 'w-[212px] border-r border-border max-md:w-auto max-md:border-r-0'">
         aCTFb
       </RouterLink>
-      <ParticipantHeader v-if="participant" :authenticated="state.status === 'authenticated'" @context="participantBoard = $event" />
+      <ParticipantHeader v-if="participant" :authenticated="state.status === 'authenticated'" :principal-uuid="state.user?.uuid" @context="participantBoard = $event" />
 
-      <div class="flex min-w-0 items-center justify-end gap-2 px-3" :class="participant ? 'hidden sm:flex' : 'flex-1'">
-        <span class="hidden truncate text-xs text-muted-foreground sm:block">{{ state.user?.username }}</span>
-        <Button v-if="state.status === 'authenticated'" variant="ghost" class="h-10 rounded-none max-md:h-11" @click="handleSignOut">
-          <LogOutIcon class="size-4" />
-          <span class="hidden sm:inline">Sign out</span>
-          <span class="sr-only sm:hidden">Sign out</span>
-        </Button>
+      <div class="flex min-w-0 items-center justify-end gap-2 px-2" :class="participant ? 'shrink-0' : 'flex-1'">
+        <AccountMenu
+          v-if="state.status === 'authenticated' && state.user"
+          :username="state.user.username"
+          :studio-path="studioPath"
+          :platform-admin="isAdmin"
+          @sign-out="handleSignOut"
+        />
         <Button v-else as-child variant="outline" class="h-10 rounded-none max-md:h-11">
           <RouterLink to="/sign-in">Sign in</RouterLink>
         </Button>
@@ -176,7 +193,7 @@ async function handleSignOut() {
     </header>
 
     <div class="flex">
-      <aside v-if="!participant" class="sticky top-12 hidden h-[calc(100dvh-3rem)] w-[212px] shrink-0 border-r border-border md:block">
+      <aside v-if="!participant" class="sticky top-12 hidden h-[calc(100dvh-3rem)] w-[232px] shrink-0 border-r border-border bg-sidebar md:block">
         <nav class="flex flex-col p-2" aria-label="Main navigation">
           <RouterLink
             v-for="entry in nav"

@@ -190,8 +190,23 @@ func (s *Service) Get(ctx context.Context, actor authorization.Principal, instan
 }
 
 // AdminList lists every instance (admin lane).
+//
+// The filtered form (boardUuid, optionally moduleUuid) keeps the scoped staff
+// lane: module.instances.admin is evaluated at that exact board/module scope.
+// The unfiltered form is the platform-wide inventory and has no board or module
+// to scope module.instances.admin to, so it is gated by the existing global
+// administrative permission instead (see authorizeGlobalInventory). A module
+// filter without its board is rejected before authorization because it cannot
+// identify a consistent scope.
 func (s *Service) AdminList(ctx context.Context, actor authorization.Principal, boardID, moduleID *uuid.UUID, limit, offset int) ([]Instance, int64, error) {
-	if err := s.authorizeGlobal(ctx, actor, authorization.PermissionModuleInstancesAdmin, boardID, moduleID); err != nil {
+	if moduleID != nil && boardID == nil {
+		return nil, 0, validation("moduleUuid", "boardUuid is required when moduleUuid is set")
+	}
+	if boardID == nil && moduleID == nil {
+		if err := s.authorizeGlobalInventory(ctx, actor); err != nil {
+			return nil, 0, err
+		}
+	} else if err := s.authorizeGlobal(ctx, actor, authorization.PermissionModuleInstancesAdmin, boardID, moduleID); err != nil {
 		return nil, 0, err
 	}
 	if limit <= 0 || limit > 100 {
@@ -209,6 +224,29 @@ func (s *Service) AdminList(ctx context.Context, actor authorization.Principal, 
 		return nil, 0, err
 	}
 	return items, total, nil
+}
+
+// authorizeGlobalInventory gates the unfiltered platform-wide instance
+// inventory. module.instances.admin is board/module scoped, so an empty scope
+// would be rejected as an invalid scope; the inventory is instead gated by the
+// existing global administrative permission, checked live against PostgreSQL
+// exactly like the deployment allowlist admin lane. A denial is a 403; a failed
+// check fails closed as internal.
+func (s *Service) authorizeGlobalInventory(ctx context.Context, actor authorization.Principal) error {
+	if actor.UserID == uuid.Nil {
+		return unauthorized()
+	}
+	if s.auth == nil {
+		return instanceError(CodeInternal, "authorization is not configured", 500)
+	}
+	decision, err := s.auth.Authorize(ctx, actor, authorization.PermissionPlatformDeploymentTemplatesPublish, authorization.Scope{})
+	if err != nil {
+		return instanceError(CodeInternal, "authorization failed", 500)
+	}
+	if !decision.Allowed {
+		return forbidden()
+	}
+	return nil
 }
 
 // operationLane is the trusted authorization lane that queued an instance

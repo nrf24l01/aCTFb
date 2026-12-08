@@ -11,13 +11,23 @@ import PageHeader from '@/components/layout/PageHeader.vue'
 import BoardCard from '@/features/boards/components/BoardCard.vue'
 import JoinBoardDialog from '@/features/boards/components/JoinBoardDialog.vue'
 import { useBoardCatalog } from '@/features/boards/useBoardCatalog'
+import { useContinueModule } from '@/features/boards/useContinueModule'
 import type { BoardJoinResponse } from '@/shared/types/api'
 
 const router = useRouter()
 const route = useRoute()
 const { authenticated, items, loading, loadingMore, error, hasMore, load, loadMore } = useBoardCatalog()
+const { target: continueTarget } = useContinueModule()
 
 const joinOpen = ref(false)
+const boardSections = computed(() => {
+  const joined = authenticated.value ? items.value.filter((board) => board.joined) : []
+  const available = authenticated.value ? items.value.filter((board) => !board.joined) : items.value
+  return [
+    { key: 'joined', title: 'My boards', boards: joined },
+    { key: 'available', title: 'Available boards', boards: available },
+  ].filter((section) => section.boards.length > 0)
+})
 const registeredNotice = computed(() => route.query.notice === 'registered')
 const description = computed(() =>
   authenticated.value
@@ -45,7 +55,7 @@ async function onJoined(result: BoardJoinResponse) {
 </script>
 
 <template>
-  <PageContainer>
+  <PageContainer class="max-w-[1200px]">
     <PageHeader title="Boards" :description="description">
       <template #actions>
         <Button v-if="authenticated" :disabled="loading" @click="openJoin">Join a board</Button>
@@ -69,15 +79,34 @@ async function onJoined(result: BoardJoinResponse) {
     <EmptyState v-else-if="items.length === 0" title="No boards yet" :description="emptyDescription" />
 
     <template v-else>
-      <ul
-        class="divide-y divide-border border border-border bg-card"
-        data-slot="board-catalog"
-        aria-label="Boards"
+      <!-- One compact resume row; only after the stored hint passed server revalidation. -->
+      <RouterLink
+        v-if="continueTarget"
+        :to="continueTarget.path"
+        class="mb-6 flex min-w-0 items-center justify-between gap-3 border border-border bg-card px-4 py-2.5 text-sm hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+        data-slot="continue-module"
       >
-        <li v-for="board in items" :key="board.uuid">
-          <BoardCard :board="board" />
-        </li>
-      </ul>
+        <span class="min-w-0 truncate">
+          <span class="font-semibold">Continue working</span>
+          <span class="text-muted-foreground"> · {{ continueTarget.moduleName }}</span>
+        </span>
+        <span class="shrink-0 text-xs text-muted-foreground">{{ continueTarget.boardName }}</span>
+      </RouterLink>
+
+      <section
+        v-for="section in boardSections"
+        :key="section.key"
+        class="mb-6"
+        data-slot="board-section"
+        :aria-labelledby="`boards-${section.key}-heading`"
+      >
+        <h2 :id="`boards-${section.key}-heading`" class="mb-3 text-base font-semibold">{{ section.title }}</h2>
+        <ul class="divide-y divide-border border border-border bg-card" data-slot="board-catalog" :aria-label="section.title">
+          <li v-for="board in section.boards" :key="board.uuid">
+            <BoardCard :board="board" />
+          </li>
+        </ul>
+      </section>
       <ErrorAlert v-if="error" :error="error" title="Could not load more boards" class="mt-4">
         <Button variant="ghost" class="mt-2" @click="loadMore">Retry</Button>
       </ErrorAlert>

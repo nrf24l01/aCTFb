@@ -33,6 +33,17 @@ const uploaderKey = ref(0)
 
 let inFlight: { key: string; body: { text?: string; draftUuid?: string } } | null = null
 
+/**
+ * Unsaved manual work. The overlay only confirms a dismissal for real content;
+ * nothing here is persisted in the browser. `dirty` stays reactive so the
+ * overlay can also arm the native unload warning while text is unsaved.
+ */
+const dirty = computed(() => text.value.trim() !== '' || draftUuid.value !== null)
+function isDirty(): boolean {
+  return dirty.value
+}
+defineExpose({ dirty, isDirty })
+
 const mode = computed(() => props.task.submission.mode)
 const textPolicy = computed(() => props.task.submission.text)
 const filesPolicy = computed(() => props.task.submission.files)
@@ -169,6 +180,7 @@ async function retry() {
             v-model="text"
             rows="6"
             autocomplete="off"
+            class="manual-submission__text"
             :maxlength="textPolicy?.maxLength"
             :disabled="pending"
           />
@@ -194,3 +206,19 @@ async function retry() {
     </div>
   </section>
 </template>
+
+<style scoped>
+/*
+ * A written answer needs real room: at least 160px on a phone and 240px on a
+ * desktop/overlay, without a fixed height that could clip long text.
+ */
+.manual-submission__text {
+  min-height: 10rem;
+}
+
+@media (min-width: 640px) {
+  .manual-submission__text {
+    min-height: 15rem;
+  }
+}
+</style>

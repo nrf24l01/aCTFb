@@ -33,13 +33,16 @@ import type { AdminBoard, AdminModule, BoardPermissionsResponse } from '@/shared
 /**
  * Board Studio.
  *
- * Board-scoped organizer shell: Content (module master-detail), Reviews,
- * Access (registration and join codes) and Settings. The active section is
- * presentation state in `?section=`, the selected module in `?module=`, so a
- * reload, a Back/Forward step or a shared link restores the same workspace.
+ * Board-scoped organizer workspace: Content (module master-detail), Reviews,
+ * Access (registration and join codes) and Settings (lifecycle). The active
+ * section is presentation state in `?section=`, the selected module in
+ * `?module=`, so a reload, a Back/Forward step or a shared link restores the
+ * same workspace.
  *
- * Every control is gated by the live scoped permission response; there is no
- * client-side admin bypass. The backend re-checks each write.
+ * The Studio destination list itself belongs to the application shell: this
+ * page renders no second navigation, so exactly one destination is active at a
+ * time. Every control is gated by the live scoped permission response; there is
+ * no client-side admin bypass and the backend re-checks each write.
  */
 const route = useRoute()
 const router = useRouter()
@@ -51,6 +54,7 @@ const permissionsError = ref<unknown>(null)
 const modules = ref<AdminModule[]>([])
 const loading = ref(true)
 const error = ref<unknown>(null)
+const refreshError = ref<unknown>(null)
 const actionError = ref<unknown>(null)
 const actionPending = ref(false)
 
@@ -71,10 +75,6 @@ const deleteBoardOpen = ref(false)
 /** Board settings and module authoring live on their own full pages. */
 const boardSettingsPath = computed(() => `/admin/boards/${boardUuid.value}/settings`)
 const newModulePath = computed(() => `/admin/boards/${boardUuid.value}/modules/new`)
-
-function openModuleEditor(module: AdminModule) {
-  void router.push(`/admin/boards/${boardUuid.value}/modules/${module.uuid}/edit`)
-}
 
 const canEditBoard = computed(() => hasBoardPermission(permissions.value, 'board.update'))
 const canPublish = computed(() => hasBoardPermission(permissions.value, 'board.publish'))
@@ -117,15 +117,18 @@ const canReviewAnySubmissions = computed(
     Boolean(permissions.value?.modules.some((entry) => entry.permissions.includes('module.submissions.review'))),
 )
 
-/** Only real, currently authorized sections are offered. */
+/**
+ * Sections this scope may actually open. The shell owns the visible destination
+ * list; this page only needs to know which `?section=` values resolve and which
+ * one to fall back to.
+ */
 const sections = computed(() =>
   [
-    { value: 'content', label: 'Content', available: canManageContent.value },
-    { value: 'reviews', label: 'Reviews', available: canReadAnySubmissions.value },
-    { value: 'access', label: 'Access', available: canEditBoard.value },
+    { value: 'content', available: canManageContent.value },
+    { value: 'reviews', available: canReadAnySubmissions.value },
+    { value: 'access', available: canEditBoard.value },
     {
       value: 'settings',
-      label: 'Lifecycle',
       available: canEditBoard.value || canPublish.value || canDeleteBoard.value,
     },
   ].filter((section) => section.available),
@@ -151,12 +154,6 @@ const selectedModule = computed(() => {
   return requested ?? modules.value[0] ?? null
 })
 
-function sectionLink(value: string) {
-  const query: Record<string, string> = { section: value }
-  if (value === 'content' && selectedModule.value) query.module = selectedModule.value.uuid
-  return { path: `/admin/boards/${boardUuid.value}`, query }
-}
-
 function selectModule(moduleUuid: string) {
   if (selectedModule.value?.uuid === moduleUuid) return
   void router.replace({ path: `/admin/boards/${boardUuid.value}`, query: { section: 'content', module: moduleUuid } })
@@ -164,10 +161,20 @@ function selectModule(moduleUuid: string) {
 
 let loadToken = 0
 
-async function load() {
+/**
+ * `initial` owns the page skeleton; `refresh` re-reads board and modules after a
+ * task mutation without unmounting the content pane, so filters, page and focus
+ * survive. A failed refresh is reported above the content instead of replacing
+ * data that is still authorized and usable.
+ */
+async function load(mode: 'initial' | 'refresh' = 'initial') {
   const token = ++loadToken
-  loading.value = true
-  error.value = null
+  if (mode === 'initial') {
+    loading.value = true
+    error.value = null
+  } else {
+    refreshError.value = null
+  }
   try {
     const uuid = boardUuid.value
     const [loadedBoard, modulePage] = await Promise.all([
@@ -189,10 +196,15 @@ async function load() {
     }
   } catch (caught) {
     if (token !== loadToken) return
-    error.value = caught
+    if (mode === 'initial') error.value = caught
+    else refreshError.value = caught
   } finally {
-    if (token === loadToken) loading.value = false
+    if (token === loadToken && mode === 'initial') loading.value = false
   }
+}
+
+function refresh() {
+  void load('refresh')
 }
 
 async function runAction(action: 'PUBLISH' | 'UNPUBLISH' | 'ARCHIVE') {
@@ -201,7 +213,7 @@ async function runAction(action: 'PUBLISH' | 'UNPUBLISH' | 'ARCHIVE') {
   try {
     await boardsApi.boardAction(boardUuid.value, action)
     archiveOpen.value = false
-    await load()
+    await load('refresh')
   } catch (caught) {
     actionError.value = caught
   } finally {
@@ -216,7 +228,7 @@ async function removeModule() {
   try {
     await boardsApi.deleteModule(boardUuid.value, deleteModule.value.uuid)
     deleteModule.value = null
-    await load()
+    await load('refresh')
   } catch (caught) {
     deleteModuleError.value = caught
   } finally {
@@ -230,7 +242,7 @@ async function removeBoard() {
   try {
     await boardsApi.deleteBoard(boardUuid.value)
     deleteBoardOpen.value = false
-    await load()
+    await load('refresh')
   } catch (caught) {
     actionError.value = caught
   } finally {
@@ -247,7 +259,8 @@ watch(boardUuid, () => {
   board.value = null
   modules.value = []
   permissions.value = null
-  void load()
+  refreshError.value = null
+  void load('initial')
 })
 
 void load()
@@ -270,10 +283,10 @@ void load()
 
     <LoadingState v-if="loading" :rows="6" />
     <ErrorAlert v-else-if="error" :error="error" title="Could not load board">
-      <Button variant="ghost" class="mt-2" @click="load">Retry</Button>
+      <Button variant="ghost" class="mt-2" @click="load('initial')">Retry</Button>
     </ErrorAlert>
     <ErrorAlert v-else-if="!hasAnyControl && permissionsError" :error="permissionsError" title="Could not load scoped permissions">
-      <Button variant="ghost" class="mt-2" @click="load">Retry</Button>
+      <Button variant="ghost" class="mt-2" @click="load('initial')">Retry</Button>
     </ErrorAlert>
     <EmptyState
       v-else-if="!hasAnyControl"
@@ -285,29 +298,17 @@ void load()
       <PageHeader :title="board.name" :description="`${board.slug} · ${accessModeLabel(board.accessMode)} · ${participationLabel(board.participationMode)}`">
         <template #actions>
           <StatusPill :status="board.status" />
-          <Button v-if="canOpenStaff" as-child variant="outline">
-            <RouterLink :to="`/boards/${boardUuid}/staff`">Staff &amp; access</RouterLink>
-          </Button>
-          <Button v-if="canEditBoard" as-child variant="outline">
-            <RouterLink :to="boardSettingsPath">Edit board</RouterLink>
-          </Button>
         </template>
       </PageHeader>
 
-      <nav v-if="sections.length > 0" aria-label="Board Studio sections" class="mb-6 flex flex-wrap gap-1 border-b border-border pb-2">
-        <RouterLink
-          v-for="section in sections"
-          :key="section.value"
-          :to="sectionLink(section.value)"
-          class="border border-transparent px-3 py-1.5 text-sm"
-          :class="activeSection === section.value
-            ? 'border-border bg-muted font-medium text-foreground'
-            : 'text-muted-foreground hover:text-foreground'"
-          :aria-current="activeSection === section.value ? 'page' : undefined"
-        >
-          {{ section.label }}
-        </RouterLink>
-      </nav>
+      <ErrorAlert
+        v-if="refreshError"
+        :error="refreshError"
+        title="Could not refresh this board"
+        class="mb-4"
+      >
+        <Button variant="ghost" class="mt-2" @click="refresh">Retry</Button>
+      </ErrorAlert>
 
       <ErrorAlert v-if="actionError" :error="actionError" title="Board action failed" class="mb-4" />
 
@@ -321,7 +322,7 @@ void load()
         </Button>
       </EmptyState>
 
-      <!-- Content: module master-detail, one module at a time. -->
+      <!-- Content: module picker plus one module at a time. -->
       <div v-if="activeSection === 'content' && canManageContent" class="studio-content" data-slot="studio-content">
         <div class="studio-modules">
           <div class="flex items-center justify-between gap-2">
@@ -355,6 +356,29 @@ void load()
           </nav>
         </div>
 
+        <div class="studio-module-select">
+          <label for="studio-module-picker" class="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+            Module
+          </label>
+          <select
+            id="studio-module-picker"
+            :value="selectedModule?.uuid ?? ''"
+            class="h-11 w-full border border-border bg-background px-2 text-sm"
+            :disabled="modules.length === 0"
+            @change="selectModule(($event.target as HTMLSelectElement).value)"
+          >
+            <option v-if="modules.length === 0" value="">No modules</option>
+            <option v-for="module in modules" :key="module.uuid" :value="module.uuid">
+              {{ module.name }} — {{ moduleFormatLabel(module.type, module.allowedTaskTypes) }}
+            </option>
+          </select>
+          <div v-if="canCreate" class="mt-1">
+            <Button as-child variant="outline" size="sm" class="w-full">
+              <RouterLink :to="newModulePath">Create module</RouterLink>
+            </Button>
+          </div>
+        </div>
+
         <div class="min-w-0">
           <AdminModuleSection
             v-if="selectedModule"
@@ -364,9 +388,8 @@ void load()
             :can-edit-module="moduleCanEdit(selectedModule)"
             :can-delete-module="moduleCanDelete(selectedModule)"
             :can-manage-tasks="moduleCanManageTasks(selectedModule)"
-            @edit-module="openModuleEditor(selectedModule)"
             @delete-module="onModuleDeleted"
-            @changed="load"
+            @changed="refresh"
           />
           <EmptyState
             v-else
@@ -554,9 +577,10 @@ void load()
 
 <style scoped>
 /*
- * Master-detail inside the page workspace container. Narrow widths stack the
- * module selector above the selected module's tasks; the selector wraps rather
- * than scrolling horizontally, so 320px never produces document overflow.
+ * Master-detail inside the page workspace container. The module picker is a
+ * compact select below 1024px and a 220px rail above it, so the task table keeps
+ * the remaining width and never forces document overflow. The rail wraps long
+ * module names instead of clipping them.
  */
 .studio-content {
   display: grid;
@@ -569,8 +593,15 @@ void load()
   min-width: 0;
 }
 
-.studio-modules {
+.studio-module-select {
   display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.studio-modules {
+  display: none;
   flex-direction: column;
   gap: 8px;
   min-width: 0;
@@ -578,8 +609,8 @@ void load()
 
 .studio-module-list {
   display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
+  flex-direction: column;
+  gap: 2px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -591,14 +622,21 @@ void load()
 
 .studio-module-option {
   display: block;
+  width: 100%;
   max-width: 100%;
-  border: 1px solid var(--border);
-  padding: 6px 10px;
+  min-height: 40px;
+  border: 1px solid transparent;
+  padding: 6px 8px;
   color: var(--muted-foreground);
 }
 
 .studio-module-option:hover {
   color: var(--foreground);
+}
+
+.studio-module-option:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
 }
 
 .studio-module-option--current {
@@ -607,18 +645,17 @@ void load()
   color: var(--foreground);
 }
 
-@container workspace (min-width: 1000px) {
+@media (min-width: 1024px) {
   .studio-content {
-    grid-template-columns: 260px minmax(0, 1fr);
+    grid-template-columns: 220px minmax(0, 1fr);
   }
 
-  .studio-module-list {
-    flex-direction: column;
-    flex-wrap: nowrap;
+  .studio-module-select {
+    display: none;
   }
 
-  .studio-module-option {
-    width: 100%;
+  .studio-modules {
+    display: flex;
   }
 }
 </style>

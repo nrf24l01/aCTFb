@@ -5,6 +5,7 @@ export interface ShellEntry {
   to: string
   matches: string[]
   section?: string
+  exact?: boolean
 }
 
 interface NavigationContext {
@@ -55,11 +56,12 @@ export function buildShellNavigation(context: NavigationContext): ShellEntry[] {
         ? [section('Content', 'content')] : []),
       ...(canModule('module.submissions.read') ? [section('Reviews', 'reviews')] : []),
       ...(canBoard('board.update') ? [section('Registration', 'access'), settings] : []),
+      ...(canBoard('board.publish') || canBoard('board.delete') ? [section('Lifecycle', 'settings')] : []),
       ...(canBoard('board.staff.manage') || canBoard('board.participants.manage') || canBoard('board.audit.read')
         ? [link('Staff & access', `/boards/${board}/staff`)] : []),
       ...(canBoard('board.read') ? [link('Open board', `/boards/${board}`)] : []),
       link('Boards', '/boards'),
-      ...(context.isAdmin ? [link('Platform administration', '/admin/boards')] : []),
+      ...(context.isAdmin ? [{ ...link('Platform administration', '/admin/boards'), exact: true }] : []),
     ]
   }
   return [
@@ -70,8 +72,9 @@ export function buildShellNavigation(context: NavigationContext): ShellEntry[] {
 }
 
 export function isShellEntryActive(entry: ShellEntry, path: string, section: unknown): boolean {
+  if (entry.exact) return entry.matches.includes(path)
   if (entry.section) {
-    if (path.endsWith('/settings')) return entry.section === 'settings'
+    if (path.endsWith('/settings')) return entry.to === path
     if (path.includes('/modules/')) return entry.section === 'content'
     return entry.matches.includes(path) && entry.section === (typeof section === 'string' ? section : 'content')
   }

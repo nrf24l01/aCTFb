@@ -35,6 +35,7 @@
 
   /* Semantic roles consumed by feature code. */
   --color-background: var(--background);
+  --color-field: var(--field);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
   --color-card-foreground: var(--card-foreground);
@@ -89,6 +90,9 @@
   --color-chart-1: var(--chart-1);
 
   /* Status tones as utilities (ink, tinted surface, border). */
+  --color-status-info-ink: var(--status-info-ink);
+  --color-status-info-surface: var(--status-info-surface);
+  --color-status-info-border: var(--status-info-border);
   --color-status-success-ink: var(--status-success-ink);
   --color-status-success-surface: var(--status-success-surface);
   --color-status-success-border: var(--status-success-border);
@@ -145,20 +149,21 @@
   color-scheme: dark;
 
   --background: #141614;
-  --foreground: #e4e6df;
-  --card: #20241f;
-  --card-foreground: #e4e6df;
-  --popover: #292e27;
-  --popover-foreground: #e4e6df;
+  --foreground: #e9ede5;
+  --field: #171a17;
+  --card: #20231f;
+  --card-foreground: #e9ede5;
+  --popover: #282c26;
+  --popover-foreground: #e9ede5;
   --primary: #c1d69b;
   --primary-foreground: #141614;
-  --secondary: #292e27;
-  --secondary-foreground: #e4e6df;
-  --muted: #292e27;
-  --muted-foreground: #969e90;
-  --secondary-text: #b5bcaf;
-  --accent: #343d2d;
-  --accent-foreground: #e4e6df;
+  --secondary: #20231f;
+  --secondary-foreground: #e9ede5;
+  --muted: #282c26;
+  --muted-foreground: #a0aa9b;
+  --secondary-text: #b9c1b5;
+  --accent: #303a2b;
+  --accent-foreground: #e9ede5;
   --destructive: #db9390;
   --destructive-foreground: #141614;
   --success: #8ebe8d;
@@ -169,15 +174,15 @@
   --info-foreground: #141614;
   --special: #c9a8d7;
   --special-foreground: #141614;
-  --border: #373c35;
-  --input: #727d69;
+  --border: #343b32;
+  --input: #737d6c;
   --ring: #c1d69b;
   --link: #a8c8dd;
   --selection-bg: #343d2d;
   --selection-foreground: #e4e6df;
 
-  --sidebar: #1c1f1b;
-  --sidebar-foreground: #e4e6df;
+  --sidebar: #191c18;
+  --sidebar-foreground: #e9ede5;
   --sidebar-primary: #c1d69b;
   --sidebar-primary-foreground: #141614;
   --sidebar-accent: #343d2d;
@@ -191,6 +196,9 @@
   --chart-4: #db9390;
   --chart-5: #c1d69b;
 
+  --status-info-ink: #a6c6d6;
+  --status-info-surface: #1e2930;
+  --status-info-border: #3f5967;
   --status-success-ink: #a9d3a5;
   --status-success-surface: #1f2a1f;
   --status-success-border: #40563c;
@@ -222,16 +230,17 @@
 }
 
 /*
- * Graphite — complete alternate fixture.
+ * Graphite — complete alternate theme.
  *
  * A neutral blue-grey palette with the same role names. It exists to prove no
- * screen depends on Industrial hex values; it can stay test-only until the
- * owner approves a production theme picker.
+ * screen depends on Industrial hex values. Preserve the existing registered
+ * browser-local preference and identical composition.
  */
 [data-theme="graphite"] {
   color-scheme: dark;
 
   --background: #161719;
+  --field: #191b1e;
   --foreground: #e6e7e9;
   --card: #1e2023;
   --card-foreground: #e6e7e9;
@@ -278,6 +287,9 @@
   --chart-4: #e09b98;
   --chart-5: #a9c1d9;
 
+  --status-info-ink: #a9c1d9;
+  --status-info-surface: #1e2831;
+  --status-info-border: #3f5566;
   --status-success-ink: #a9d3a5;
   --status-success-surface: #1f2a1f;
   --status-success-border: #40563c;
@@ -346,7 +358,7 @@ body {
 
 body {
   font-family: var(--font-sans);
-  font-size: 13px;
+  font-size: 14px;
   line-height: 20px;
   font-variant-numeric: tabular-nums;
   -webkit-font-smoothing: antialiased;
@@ -747,6 +759,13 @@ body {
   [data-slot="dialog-close"],
   [data-slot="sheet-close"],
   [data-slot="select-item"] {
+    min-height: 44px;
+  }
+
+  [data-slot="dropdown-menu-item"],
+  [data-slot="dropdown-menu-checkbox-item"],
+  [data-slot="dropdown-menu-radio-item"],
+  [data-slot="dropdown-menu-sub-trigger"] {
     min-height: 44px;
   }
 

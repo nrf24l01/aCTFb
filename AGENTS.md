@@ -26,12 +26,16 @@ a compatible migration; don't silently override working APIs.
 ## Source of truth
 
 The CURRENT repository and `docs/swagger.yaml` have priority over the old archived audit.
-The owner-approved visual direction is now `docs/redesign/README.md` and the complete redesign pack:
+The latest owner-supplied corrective specification is `docs/quality-pass-v3/README.md` and all twelve
+numbered specifications there. It supersedes conflicting presentation instructions in `docs/redesign/`,
+especially the previous default split task workspace: **task opening is modal-first**, with a stable module
+grid and a real canonical standalone/new-tab task link. Follow `docs/quality-pass-v3/EXECUTION.md` and
+record actual requirement/evidence statuses in `REDESIGN_V3_REPORT.md`; tests do not imply visual approval.
+The underlying visual direction remains the complete original redesign pack:
 module-first participant workspace, category-grouped tasks, shared training/competition UX, replaceable
 Industrial semantic themes, CTFd challenge density and rCTF scoreboard reference. Earlier Proxier
-palette/mono-only/sidebar guidance is **superseded**, not a requirement for new screens. The task split-pane
-and seed tokens remain working defaults pending reference-screen review; passing tests do not imply visual
-approval. `proxier/docs/` remains a reference for template/deployment UX only. Never copy Proxier domain
+palette/mono-only/sidebar guidance is **superseded**, not a requirement for new screens.
+`proxier/docs/` remains a reference for template/deployment UX only. Never copy Proxier domain
 models, proxy features or infrastructure into aCTFb. All non-visual contract/security/work instructions remain.
 
 ## Work practices
@@ -49,4 +53,5 @@ models, proxy features or infrastructure into aCTFb. All non-visual contract/sec
 2. Repair broken boot/auth flow and health/readiness.
 3. Implement stable core contracts and an end-to-end board/task path.
 4. Add plugin and runtime extension points without hardcoding providers.
-5. Grow the UI in the gated slices in `docs/redesign/`, and implement deployment/workers and the remaining features in dependency order. Do not broadly restyle before the P1 reference screens are reviewed.
+5. Apply the latest corrective UI slices in `docs/quality-pass-v3/` in dependency order; measure the
+   reference screens and preserve honest failed/blocked/unverified states. Never infer owner visual approval.

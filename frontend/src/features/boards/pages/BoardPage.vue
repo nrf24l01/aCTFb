@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { EllipsisIcon } from '@lucide/vue'
 import { useRoute } from 'vue-router'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import ConfirmDialog from '@/components/layout/ConfirmDialog.vue'
 import EmptyState from '@/components/layout/EmptyState.vue'
 import ErrorAlert from '@/components/layout/ErrorAlert.vue'
@@ -17,6 +19,7 @@ import TaskProgress from '@/features/boards/components/TaskProgress.vue'
 import TeamPanel from '@/features/teams/components/TeamPanel.vue'
 import { participationLabel } from '@/features/boards/accessMode'
 import { useBoardOverview } from '@/features/boards/useBoardOverview'
+import { useContinueModule } from '@/features/boards/useContinueModule'
 import { plural } from '@/shared/lib/format'
 import { renderMarkdown } from '@/shared/lib/markdown'
 
@@ -47,6 +50,8 @@ const {
   leave,
   onJoined,
 } = useBoardOverview(boardUuid)
+// Contextual resume for this board only; the hint is revalidated server-side.
+const { target: continueTarget } = useContinueModule({ boardUuid })
 
 const joinOpen = ref(false)
 const leaveOpen = ref(false)
@@ -94,6 +99,14 @@ async function onJoinedHere() {
           <div class="markdown-body markdown-body-inline" v-html="renderMarkdown(board.description)" />
         </template>
         <template #actions>
+          <DropdownMenu v-if="me?.joined">
+            <DropdownMenuTrigger as-child>
+              <Button variant="ghost" size="icon" aria-label="Board actions"><EllipsisIcon aria-hidden="true" class="size-4" /></Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem :disabled="leaving" @select="leaveOpen = true">Leave board</DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
           <Button v-if="canManageBoard" as-child variant="outline">
             <RouterLink :to="`/admin/boards/${board.uuid}`">Manage board</RouterLink>
           </Button>
@@ -121,6 +134,7 @@ async function onJoinedHere() {
           <Button v-if="canJoinFromPage" @click="openJoin">Join this board</Button>
         </template>
       </div>
+      <ErrorAlert v-if="leaveError" :error="leaveError" title="Could not leave board" class="mb-4" />
 
       <Alert v-if="board.rating.visibility === 'HIDDEN'" class="mb-6 rounded-none border-border bg-card">
         <AlertTitle>Rating is hidden</AlertTitle>
@@ -139,7 +153,17 @@ async function onJoinedHere() {
         data-slot="board-modules"
         aria-labelledby="modules-heading"
       >
-        <h2 id="modules-heading" class="mb-3 text-base font-semibold">Modules</h2>
+        <div class="mb-3 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+          <h2 id="modules-heading" class="text-base font-semibold">Modules</h2>
+          <RouterLink
+            v-if="continueTarget"
+            :to="continueTarget.path"
+            class="text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            data-slot="continue-module"
+          >
+            Continue {{ continueTarget.moduleName }}
+          </RouterLink>
+        </div>
 
         <div v-if="boardTaskProgress" class="mb-3 max-w-96" data-slot="board-task-progress">
           <p class="mb-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground" aria-hidden="true">
@@ -193,20 +217,10 @@ async function onJoinedHere() {
         <TeamPanel :board-uuid="board.uuid" />
       </div>
 
-      <section v-if="me?.joined" class="mt-8 border-t border-border pt-4" aria-labelledby="board-actions-heading">
-        <h2 id="board-actions-heading" class="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
-          Board actions
-        </h2>
-        <div class="mt-2 flex flex-wrap items-center gap-2">
-          <Button variant="outline" :disabled="leaving" @click="leaveOpen = true">Leave board</Button>
-        </div>
-        <ErrorAlert v-if="leaveError" :error="leaveError" title="Could not leave board" class="mt-3" />
-      </section>
-
       <ConfirmDialog
         v-model:open="leaveOpen"
         title="Leave board"
-        description="Leaving removes your participant row. The server refuses if you already submitted anything, so score history is never silently destroyed."
+        description="You will lose participant access to this board. You cannot leave after submitting an answer."
         confirm-label="Leave board"
         destructive
         :pending="leaving"

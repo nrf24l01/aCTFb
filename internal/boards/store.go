@@ -68,6 +68,15 @@ type Store interface {
 	ListOwnTaskSubmissions(ctx context.Context, userID uuid.UUID, path TaskPath, limit, offset int) ([]Submission, int, error)
 	ReviewSubmission(ctx context.Context, p ReviewParams, audit AuditEventParams) (*Submission, error)
 	Scoreboard(ctx context.Context, boardID uuid.UUID) ([]ScoreboardItem, error)
+	// ScoreboardMatrixColumns pages the visible task columns inside
+	// service-qualified module IDs. Module/task availability, participation and
+	// audience policy stay in the service so a staff preview can never widen the
+	// column set; empty moduleIDs returns an empty page without querying.
+	ScoreboardMatrixColumns(ctx context.Context, boardID uuid.UUID, moduleIDs []uuid.UUID, limit, offset int) ([]ScoreboardColumn, int, error)
+	// ScoreboardMatrixCells returns the accepted cells for one row page and one
+	// returned column page in a single batched query. Absence means unsolved for
+	// that returned column; awarded points are the frozen accepted score.
+	ScoreboardMatrixCells(ctx context.Context, boardID uuid.UUID, subjects []ScoreSubject, taskIDs []uuid.UUID) ([]ScoreboardCell, error)
 	BoardMe(ctx context.Context, boardID, userID uuid.UUID) (*BoardMe, error)
 	Audit(ctx context.Context, p AuditEventParams) error
 

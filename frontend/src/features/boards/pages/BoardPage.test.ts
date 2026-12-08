@@ -3,8 +3,9 @@ import { reactive } from 'vue'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import BoardPage from '@/features/boards/pages/BoardPage.vue'
 import { boardsApi } from '@/features/boards/api/boards'
+import { readRecentModules, recordRecentModule } from '@/features/boards/recentModules'
 import { ApiError } from '@/shared/api/errors'
-import type { Board, BoardMe, BoardPermissionsResponse, ModuleListItem } from '@/shared/types/api'
+import type { Board, BoardMe, BoardPermissionsResponse, Module, ModuleListItem } from '@/shared/types/api'
 
 interface SessionState {
   status: string
@@ -24,6 +25,7 @@ vi.mock('@/features/boards/api/boards', () => ({
   boardsApi: {
     getBoard: vi.fn(),
     getBoardMe: vi.fn(),
+    getModule: vi.fn(),
     listModules: vi.fn(),
     getMyPermissions: vi.fn(),
     leaveBoard: vi.fn(),
@@ -36,9 +38,15 @@ vi.mock('@/features/auth/session', () => ({
 
 const getBoard = vi.mocked(boardsApi.getBoard)
 const getBoardMe = vi.mocked(boardsApi.getBoardMe)
+const getModule = vi.mocked(boardsApi.getModule)
 const listModules = vi.mocked(boardsApi.listModules)
 const getMyPermissions = vi.mocked(boardsApi.getMyPermissions)
 const leaveBoard = vi.mocked(boardsApi.leaveBoard)
+
+const ACCOUNT = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+const RECENT_BOARD = '11111111-1111-4111-8111-111111111111'
+const OTHER_BOARD = '22222222-2222-4222-8222-222222222222'
+const RECENT_MODULE = '33333333-3333-4333-8333-333333333333'
 
 function denied(): ApiError {
   return new ApiError(403, {
@@ -105,6 +113,37 @@ const secondModule: ModuleListItem = {
   order: 2,
 }
 
+const recentBoard: Board = {
+  uuid: RECENT_BOARD,
+  slug: 'recent-board',
+  name: 'Recent board',
+  moduleTypes: ['TASKS'],
+  modulesCount: 1,
+  participationMode: 'INDIVIDUAL',
+  registrationMode: 'OPEN',
+  status: 'ACTIVE',
+  rating: { visibility: 'PUBLIC' },
+  joined: true,
+  description: '',
+  visibility: 'PUBLIC',
+  preview: false,
+  canParticipate: true,
+}
+
+const recentModule: Module = {
+  uuid: RECENT_MODULE,
+  boardUuid: RECENT_BOARD,
+  name: 'Web exploitation',
+  type: 'TASKS',
+  allowedTaskTypes: ['FLAG'],
+  status: 'ACTIVE',
+  audienceUuids: [],
+  order: 1,
+  description: '',
+  preview: false,
+  canParticipate: true,
+}
+
 async function mountPage() {
   const wrapper = mount(BoardPage, {
     attachTo: document.body,
@@ -123,15 +162,17 @@ async function mountPage() {
 }
 
 beforeEach(() => {
+  window.localStorage.clear()
   getBoard.mockReset()
   getBoardMe.mockReset()
+  getModule.mockReset()
   listModules.mockReset()
   getMyPermissions.mockReset()
   leaveBoard.mockReset()
   route.current = reactive({ params: { boardUuid: 'board-1' }, fullPath: '/boards/board-1' })
   session.current = reactive({
     status: 'authenticated',
-    user: { uuid: 'user-a', roles: ['user'] },
+    user: { uuid: ACCOUNT, roles: ['user'] },
   })
   getBoard.mockResolvedValue(board)
   getBoardMe.mockResolvedValue(me)
@@ -351,9 +392,16 @@ describe('BoardPage membership lifecycle', () => {
     leaveBoard.mockResolvedValue(undefined)
     const wrapper = await mountPage()
 
-    const trigger = wrapper.findAll('button').find((button) => button.text() === 'Leave board')
-    expect(trigger).toBeDefined()
-    await trigger!.trigger('click')
+    expect(wrapper.find('#board-actions-heading').exists()).toBe(false)
+    expect(wrapper.findAll('button').some((button) => button.text() === 'Leave board')).toBe(false)
+    const trigger = wrapper.find('button[aria-label="Board actions"]')
+    expect(trigger.exists()).toBe(true)
+    await trigger.trigger('keydown', { key: 'Enter' })
+    await flushPromises()
+    const leaveAction = Array.from(document.body.querySelectorAll<HTMLElement>('[role="menuitem"]'))
+      .find((item) => item.textContent?.trim() === 'Leave board')
+    expect(leaveAction).toBeDefined()
+    leaveAction!.click()
     await flushPromises()
 
     // The dialog content is teleported, so the confirm control is read from the
@@ -443,6 +491,55 @@ describe('BoardPage stale scopes', () => {
 
     expect(wrapper.text()).not.toContain('Alpha module')
     expect(wrapper.text()).not.toContain('Joined 26 Nov 2026')
+    wrapper.unmount()
+  })
+})
+
+describe('BoardPage contextual continue', () => {
+  it('offers a one-click resume for the validated module of this board only', async () => {
+    route.current.params.boardUuid = RECENT_BOARD
+    recordRecentModule({ accountUuid: ACCOUNT, boardUuid: RECENT_BOARD, moduleUuid: RECENT_MODULE })
+    getBoard.mockResolvedValue(recentBoard)
+    getModule.mockResolvedValue(recentModule)
+
+    const wrapper = await mountPage()
+
+    const links = wrapper.findAll('[data-slot="continue-module"]')
+    expect(links).toHaveLength(1)
+    expect(links[0]!.text()).toContain('Continue Web exploitation')
+    expect(links[0]!.attributes('data-to')).toBe(`/boards/${RECENT_BOARD}/modules/${RECENT_MODULE}`)
+    expect(links[0]!.attributes('data-to')).not.toContain('?')
+    wrapper.unmount()
+  })
+
+  it('ignores a stored hint that belongs to another board', async () => {
+    route.current.params.boardUuid = RECENT_BOARD
+    recordRecentModule({ accountUuid: ACCOUNT, boardUuid: OTHER_BOARD, moduleUuid: RECENT_MODULE })
+    getBoard.mockResolvedValue(recentBoard)
+
+    const wrapper = await mountPage()
+
+    expect(wrapper.find('[data-slot="continue-module"]').exists()).toBe(false)
+    expect(getModule).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('clears the hint when the stored module was revoked', async () => {
+    route.current.params.boardUuid = RECENT_BOARD
+    recordRecentModule({ accountUuid: ACCOUNT, boardUuid: RECENT_BOARD, moduleUuid: RECENT_MODULE })
+    getBoard.mockResolvedValue(recentBoard)
+    getModule.mockRejectedValue(new ApiError(403, {
+      code: 'MODULE_ACCESS_DENIED',
+      message: 'No access',
+      path: '/api/v2/boards',
+      timestamp: '2026-12-08T09:00:00Z',
+      traceId: 'trace-denied',
+    }))
+
+    const wrapper = await mountPage()
+
+    expect(wrapper.find('[data-slot="continue-module"]').exists()).toBe(false)
+    expect(readRecentModules(ACCOUNT)).toEqual([])
     wrapper.unmount()
   })
 })

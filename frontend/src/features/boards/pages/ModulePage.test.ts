@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { flushPromises, mount } from '@vue/test-utils'
 import { nextTick } from 'vue'
 import { useRoute } from 'vue-router'
@@ -11,6 +13,7 @@ vi.mock('vue-router', async () => {
   const { reactive } = await import('vue')
   const route = reactive({
     params: { boardUuid: 'board-1', moduleUuid: 'module-1' },
+    query: {} as Record<string, string>,
   })
   return { useRoute: () => route }
 })
@@ -24,7 +27,8 @@ vi.mock('@/features/boards/api/boards', () => ({
 }))
 
 const route = useRoute() as unknown as {
-  params: { boardUuid: string; moduleUuid: string; taskUuid?: string }
+  params: { boardUuid: string; moduleUuid: string }
+  query: Record<string, string>
 }
 const getBoard = vi.mocked(boardsApi.getBoard)
 const getModule = vi.mocked(boardsApi.getModule)
@@ -135,7 +139,7 @@ function filterButtons(wrapper: Awaited<ReturnType<typeof mountPage>>) {
 beforeEach(() => {
   route.params.boardUuid = 'board-1'
   route.params.moduleUuid = 'module-1'
-  delete route.params.taskUuid
+  route.query = {}
   getBoard.mockReset()
   getModule.mockReset()
   listTasks.mockReset()
@@ -144,15 +148,20 @@ beforeEach(() => {
 })
 
 describe('ModulePage staff preview', () => {
-  it('renders the back link with an SVG chevron instead of a text glyph', async () => {
+  it('leaves board and module context to the participant shell instead of duplicating it', async () => {
     listTasks.mockResolvedValue(page([task]))
     const wrapper = await mountPage()
 
-    const backLink = wrapper.findAll('a').find((link) => link.text().includes('Staff board'))
-    expect(backLink).toBeDefined()
-    expect(backLink!.find('svg').exists()).toBe(true)
-    expect(backLink!.text()).toContain('Staff board')
+    // U04: a second backlink under the shell's real board/module switchers only
+    // pushed the grid down. The module heading stays the first in-page landmark.
+    const boardLinks = wrapper.findAll('a').filter((link) => link.text().includes('Staff board'))
+    expect(boardLinks).toHaveLength(0)
+    expect(wrapper.find('svg.lucide-chevron-left').exists()).toBe(false)
     expect(wrapper.text()).not.toContain('‹')
+    const heading = wrapper.get('[data-module-heading]')
+    expect(heading.text()).toBe('Flag module')
+    // Nothing is rendered above the module heading except the progress group.
+    expect(wrapper.find('.module-header').element.firstElementChild!.tagName).not.toBe('A')
     wrapper.unmount()
   })
 
@@ -536,6 +545,7 @@ describe('ModulePage route changes', () => {
     const second = deferred<Module>()
     getModule.mockReset()
     getModule.mockImplementationOnce(() => first.promise).mockImplementationOnce(() => second.promise)
+    getModule.mockImplementation(() => Promise.resolve(participantModule))
     listTasks.mockResolvedValue(page([]))
 
     const wrapper = mount(ModulePage, {
@@ -752,7 +762,7 @@ describe('ModulePage loaded-task search', () => {
 })
 
 describe('ModulePage selected task and workspace contract', () => {
-  it('highlights the task from the route param without requiring it', async () => {
+  it('highlights the open task from the overlay query without requiring it', async () => {
     getBoard.mockResolvedValue(participantBoard)
     getModule.mockResolvedValue(participantModule)
     listTasks.mockResolvedValue(
@@ -761,7 +771,7 @@ describe('ModulePage selected task and workspace contract', () => {
         { ...task, uuid: 'task-b', title: 'Second task' },
       ]),
     )
-    route.params.taskUuid = 'task-b'
+    route.query = { task: 'task-b' }
 
     const wrapper = await mountPage()
 
@@ -771,7 +781,7 @@ describe('ModulePage selected task and workspace contract', () => {
     wrapper.unmount()
   })
 
-  it('renders without a selected task when the route has no taskUuid', async () => {
+  it('renders without a selected task when the route has no overlay query', async () => {
     getBoard.mockResolvedValue(participantBoard)
     getModule.mockResolvedValue(participantModule)
     listTasks.mockResolvedValue(page([task]))
@@ -929,7 +939,7 @@ describe('ModulePage scope loss', () => {
       .mockResolvedValueOnce(page(secondItems, 150, 100))
       .mockResolvedValueOnce(page(firstItems, 150, 0))
       .mockResolvedValueOnce(page(secondItems, 150, 100))
-    route.params.taskUuid = 'task-149'
+    route.query = { task: 'task-149' }
 
     const wrapper = await mountPage()
     await filterButton(wrapper, 'Load more')!.trigger('click')
@@ -1077,5 +1087,163 @@ describe('ModulePage header cleanup', () => {
 
     expect(wrapper.text()).toContain('Manual review')
     wrapper.unmount()
+  })
+})
+
+describe('ModulePage compact header', () => {
+  it('renders a compact module heading with the progress group in the same header', async () => {
+    getBoard.mockResolvedValue(participantBoard)
+    getModule.mockResolvedValue(participantModule)
+    listTasks.mockResolvedValue(page([task]))
+
+    const wrapper = await mountPage()
+
+    const heading = wrapper.get('[data-module-heading]')
+    expect(heading.element.tagName).toBe('H1')
+    expect(heading.text()).toBe('Flag module')
+    expect(heading.attributes('tabindex')).toBe('-1')
+    expect(heading.classes()).toEqual(expect.arrayContaining(['text-[28px]', 'leading-[34px]']))
+    // The progress group shares the header row instead of pushing the grid down.
+    expect(wrapper.get('.module-header').find('[data-slot="task-progress"]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('collapses only a genuinely long authored description behind an explicit control', async () => {
+    getBoard.mockResolvedValue(participantBoard)
+    getModule.mockResolvedValue({
+      ...participantModule,
+      description: 'A long authored module description. '.repeat(20),
+    })
+    listTasks.mockResolvedValue(page([task]))
+
+    const wrapper = await mountPage()
+
+    const toggle = wrapper.findAll('button').find((button) => button.text() === 'Show full description')
+    expect(toggle, 'missing description expand control').toBeTruthy()
+    expect(toggle!.attributes('aria-expanded')).toBe('false')
+    // The full text stays available to assistive technology while clamped.
+    expect(wrapper.get('.module-header__description').text()).toContain('A long authored module description.')
+
+    await toggle!.trigger('click')
+    expect(
+      wrapper.findAll('button').find((button) => button.text() === 'Show less')!.attributes('aria-expanded'),
+    ).toBe('true')
+    wrapper.unmount()
+  })
+
+  it('does not add an expand control for a short description', async () => {
+    getBoard.mockResolvedValue(participantBoard)
+    getModule.mockResolvedValue(participantModule)
+    listTasks.mockResolvedValue(page([task]))
+
+    const wrapper = await mountPage()
+
+    expect(wrapper.findAll('button').find((button) => button.text() === 'Show full description')).toBeUndefined()
+    wrapper.unmount()
+  })
+})
+
+describe('ModulePage category anchors', () => {
+  const grouped: TaskListItem[] = [
+    { ...task, uuid: 'web-1', title: 'Web one', category: 'Web' },
+    { ...task, uuid: 'pwn-1', title: 'Pwn one', category: 'Pwn' },
+    { ...task, uuid: 'web-2', title: 'Web two', category: 'Web' },
+  ]
+
+  it('jumps to a category without filtering or hiding other categories', async () => {
+    getBoard.mockResolvedValue(participantBoard)
+    getModule.mockResolvedValue(participantModule)
+    listTasks.mockResolvedValue(page(grouped, 3))
+
+    const wrapper = await mountPage()
+    const nav = wrapper.get('[data-slot="category-anchors"]')
+    const links = nav.findAll('a')
+    expect(links.map((link) => link.text())).toEqual(['Web2', 'Pwn1'])
+
+    const headings = wrapper.findAll('.module-task-group__heading')
+    expect(headings.map((heading) => heading.attributes('id'))).toEqual([
+      links[0]!.attributes('href')!.slice(1),
+      links[1]!.attributes('href')!.slice(1),
+    ])
+    expect(links[0]!.attributes('aria-current')).toBe('true')
+
+    await links[1]!.trigger('click')
+    await flushPromises()
+
+    // A jump is not a filter: every tile and the All filter stay untouched.
+    expect(wrapper.findAll('[data-task-uuid]')).toHaveLength(3)
+    expect(filterButton(wrapper, 'All')!.attributes('aria-pressed')).toBe('true')
+    expect(listTasks).toHaveBeenCalledTimes(1)
+    wrapper.unmount()
+  })
+
+  it('omits the anchor row when the module has a single category', async () => {
+    getBoard.mockResolvedValue(participantBoard)
+    getModule.mockResolvedValue(participantModule)
+    listTasks.mockResolvedValue(page([task]))
+
+    const wrapper = await mountPage()
+
+    expect(wrapper.find('[data-slot="category-anchors"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('keeps anchors for the real categories of the authorized page only', async () => {
+    getBoard.mockResolvedValue(participantBoard)
+    getModule.mockResolvedValue(participantModule)
+    listTasks.mockResolvedValue(page(grouped, 3))
+
+    const wrapper = await mountPage()
+    await wrapper.get('input[type="search"]').setValue('one')
+    await nextTick()
+
+    const links = wrapper.get('[data-slot="category-anchors"]').findAll('a')
+    expect(links.map((link) => link.text())).toEqual(['Web1', 'Pwn1'])
+    wrapper.unmount()
+  })
+})
+
+describe('ModulePage dense grid geometry', () => {
+  /** CSS `repeat(auto-fill, minmax(min, 1fr))` column count for a content box. */
+  function columnCount(width: number, min: number, gap = 8): number {
+    return Math.max(1, Math.floor((width + gap) / (min + gap)))
+  }
+
+  it('derives columns from a real minimum so the row fills the usable width', () => {
+    const source = readFileSync(resolve(process.cwd(), 'src/features/boards/pages/ModulePage.vue'), 'utf8')
+
+    // A widest-track value (e.g. 17.5rem) makes auto-fill compute the count from
+    // 280px and leaves a gutter; the minimum must be the real tile floor.
+    expect(source).toContain('repeat(auto-fill, minmax(148px, 1fr))')
+    expect(source).toContain('repeat(auto-fill, minmax(224px, 1fr))')
+    expect(source).not.toContain('minmax(9rem, 17.5rem)')
+    expect(source).not.toContain('minmax(11.5rem, 17.5rem)')
+    expect(source).toContain('scroll-margin-top: 6.5rem')
+    expect(source).toContain('position: sticky')
+    expect(source).not.toMatch(/#[0-9a-fA-F]{3,6}/)
+  })
+
+  it('locks the compact header spacing budget instead of a second divider', () => {
+    const source = readFileSync(resolve(process.cwd(), 'src/features/boards/pages/ModulePage.vue'), 'utf8')
+    const header = source.slice(source.indexOf('.module-header'), source.indexOf('.module-header__title:focus'))
+    const toolbar = source.slice(source.indexOf('.module-toolbar'), source.indexOf('.module-categories {'))
+    const categories = source.slice(source.indexOf('.module-categories {'), source.indexOf('.module-categories__link {'))
+
+    // The header adds no padding or rule of its own; the shell owns separation.
+    expect(header).not.toContain('padding-bottom')
+    expect(header).not.toContain('border-bottom')
+    expect(toolbar).toContain('margin-bottom: 0.25rem')
+    expect(categories).toContain('margin: 0 -0.25rem 0.375rem')
+    expect(categories).toContain('padding: 0 0.25rem')
+  })
+
+  it('fits six tiles at 1440, two at 390 and one column at 320', () => {
+    // 1440 viewport minus the 24px page gutters each side.
+    expect(columnCount(1392, 224)).toBe(6)
+    // 390 and 320 minus 16px gutters each side use the phone floor.
+    expect(columnCount(358, 148)).toBe(2)
+    expect(columnCount(288, 148)).toBe(1)
+    // Tiles stay inside the ~224-250px band on a wide desktop instead of growing.
+    expect(Math.floor(1392 / 6)).toBeLessThanOrEqual(250)
   })
 })

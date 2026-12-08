@@ -1,19 +1,32 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { CircleCheckIcon, LockIcon } from '@lucide/vue'
 import type { TaskListItem } from '@/shared/types/api'
 
-defineProps<{
+const props = defineProps<{
   task: TaskListItem
   boardUuid: string
   moduleUuid: string
-  /** `taskUuid` from the current module route, when one is selected. */
+  /** True when this task is the one open in the overlay. */
   selected?: boolean
 }>()
+
+/**
+ * A tile is a real link to the module route plus `?task=<uuid>`. Navigating to
+ * it opens the overlay without remounting the grid, so the grid DOM, column
+ * count, filter, search and scroll position all survive open/close, Back and
+ * Forward. The canonical standalone URL stays available from the overlay.
+ */
+const target = computed(() => ({
+  name: 'module',
+  params: { boardUuid: props.boardUuid, moduleUuid: props.moduleUuid },
+  query: { task: props.task.uuid },
+}))
 </script>
 
 <template>
   <RouterLink
-    :to="`/boards/${boardUuid}/modules/${moduleUuid}/tasks/${task.uuid}`"
+    :to="target"
     :data-task-uuid="task.uuid"
     :aria-current="selected ? 'page' : undefined"
     class="task-tile"
@@ -21,7 +34,7 @@ defineProps<{
   >
     <span class="task-tile__title">{{ task.title }}</span>
     <span class="task-tile__line">
-      <span class="task-tile__points">{{ task.points }} pts</span>
+      <span class="task-tile__points">{{ task.points }}<span class="task-tile__unit"> pts</span></span>
       <span v-if="task.solved" class="task-tile__state task-tile__state--solved">
         <CircleCheckIcon aria-hidden="true" class="size-3.5 shrink-0" />
         Solved
@@ -36,9 +49,10 @@ defineProps<{
 
 <style scoped>
 /*
- * Tiles are square, quiet surfaces. Solved cards get the semantic success mix,
- * selected cards get only the neutral selected surface plus an inset ring, and
- * the label/icon remains the non-colour status cue.
+ * Tiles are quiet surfaces: 76–92px tall, 12–14px padding, a wrapping title and
+ * one 16px semibold points value with a secondary unit. Solved cards get the
+ * semantic success mix, selected cards get only the neutral selected surface
+ * plus an inset ring, and the label/icon remains the non-colour status cue.
  */
 .task-tile {
   display: flex;
@@ -89,7 +103,7 @@ defineProps<{
 .task-tile__line {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
+  align-items: baseline;
   justify-content: space-between;
   gap: 0.375rem;
   font-size: 0.75rem;
@@ -97,7 +111,17 @@ defineProps<{
 }
 
 .task-tile__points {
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.25rem;
+  color: var(--foreground);
   font-variant-numeric: tabular-nums;
+}
+
+.task-tile__unit {
+  font-size: 0.75rem;
+  font-weight: 400;
+  color: var(--muted-foreground);
 }
 
 .task-tile__state {

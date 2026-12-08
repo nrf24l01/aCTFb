@@ -1,14 +1,34 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { useRoute } from 'vue-router'
+import { defineComponent } from 'vue'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import TaskPage from '@/features/boards/pages/TaskPage.vue'
+import { Dialog } from '@/components/ui/dialog'
 import { boardsApi } from '@/features/boards/api/boards'
 import type { Board, BoardPermissionsResponse, Module, Task } from '@/shared/types/api'
 
 vi.mock('vue-router', async () => {
   const { reactive } = await import('vue')
-  const route = reactive({ params: { boardUuid: 'board-1', moduleUuid: 'module-1', taskUuid: 'task-1' }, fullPath: '/x' })
-  return { useRoute: () => route }
+  const route = reactive({ params: { boardUuid: 'board-1', moduleUuid: 'module-1', taskUuid: 'task-1' }, query: {}, fullPath: '/x' })
+  // The standalone reader registers its own dirty-draft navigation guards; the
+  // unit suite records them instead of running a real router. The guard also
+  // subscribes to history/afterEach for traversal deltas, so the fake router
+  // exposes those seams. Real Back/Forward replay is covered separately in
+  // TaskPage.navigation.test.ts against a real memory router.
+  const guards: Array<(to: { fullPath: string }) => unknown> = []
+  const fakeRouter = {
+    push: vi.fn(() => Promise.resolve()),
+    replace: vi.fn(() => Promise.resolve()),
+    afterEach: vi.fn(() => () => {}),
+    options: { history: { listen: vi.fn(() => () => {}), go: vi.fn(), state: {} } },
+  }
+  return {
+    useRoute: () => route,
+    useRouter: () => fakeRouter,
+    onBeforeRouteUpdate: (fn: (to: { fullPath: string }) => unknown) => guards.push(fn),
+    onBeforeRouteLeave: (fn: (to: { fullPath: string }) => unknown) => guards.push(fn),
+    __guards: guards,
+  }
 })
 
 vi.mock('@/features/boards/api/boards', () => ({
@@ -125,13 +145,6 @@ describe('TaskPage staff preview', () => {
     const wrapper = await mountPage()
     expect(wrapper.get('[data-slot="workspace-main"]').find('[data-test="manual-form"]').exists()).toBe(true)
     expect(wrapper.find('[data-slot="workspace-aside"]').exists()).toBe(false)
-    wrapper.unmount()
-  })
-
-  it('reports the authorized task type only after the task read succeeds', async () => {
-    const wrapper = await mountPage()
-    expect(wrapper.emitted('loaded')).toHaveLength(1)
-    expect(wrapper.emitted('loaded')?.at(-1)).toEqual([task])
     wrapper.unmount()
   })
 
@@ -316,6 +329,148 @@ describe('TaskPage student outcome presentation', () => {
     expect(wrapper.get('#history-heading').text()).toBe('Your submissions')
     expect(wrapper.get('table caption').text()).toBe('Your submissions')
     expect(wrapper.text()).not.toContain('Your submission history')
+    wrapper.unmount()
+  })
+})
+
+describe('TaskPage standalone and overlay variants', () => {
+  function mountOverlay(taskUuid = 'task-1', stubs: Record<string, unknown> = {}) {
+    const Host = defineComponent({
+      components: { Dialog, TaskPage },
+      setup: () => ({ taskUuid }),
+      template: '<Dialog :open="true"><TaskPage variant="dialog" :task-uuid="taskUuid" /></Dialog>',
+    })
+    return mount(Host, {
+      global: {
+        stubs: {
+          RouterLink: { props: ['to'], template: '<a><slot /></a>' },
+          FlagSubmitForm: { name: 'FlagSubmitForm', template: '<form data-test="flag-form" />' },
+          InstancePanel: { template: '<div data-test="instance-panel" />' },
+          ...stubs,
+        },
+      },
+    })
+  }
+
+  it('renders the same reader from an explicit taskUuid prop instead of a route param', async () => {
+    getBoard.mockResolvedValue({ ...board, joined: true, preview: false, canParticipate: true })
+    getModule.mockResolvedValue({ ...moduleItem, preview: false, canParticipate: true })
+    getTask.mockResolvedValue({ ...task, preview: false, canParticipate: true })
+    delete (useRoute().params as Record<string, unknown>).taskUuid
+
+    const wrapper = mountOverlay('task-1')
+    await flushPromises()
+
+    expect(getTask).toHaveBeenCalledWith('board-1', 'module-1', 'task-1')
+    const reader = wrapper.get('[data-slot="task-reader"]')
+    expect(reader.attributes('data-variant')).toBe('dialog')
+    expect(wrapper.find('[data-slot="dialog-title"]').exists()).toBe(true)
+    expect(wrapper.text()).toContain('Preview flag')
+    expect(wrapper.text()).toContain('Preview description')
+    // One composer implementation: the overlay reuses the real flag form.
+    expect(wrapper.find('[data-test="flag-form"]').exists()).toBe(true)
+    // The overlay is not a page: no breadcrumb and no H1 competing with the dialog title.
+    expect(wrapper.find('nav[aria-label="Task navigation"]').exists()).toBe(false)
+    expect(wrapper.find('h1').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('offers a real canonical Open in new tab anchor that leaves the overlay untouched', async () => {
+    getBoard.mockResolvedValue({ ...board, joined: true, preview: false, canParticipate: true })
+    getModule.mockResolvedValue({ ...moduleItem, preview: false, canParticipate: true })
+    getTask.mockResolvedValue({ ...task, preview: false, canParticipate: true })
+    delete (useRoute().params as Record<string, unknown>).taskUuid
+
+    const wrapper = mountOverlay('task-1')
+    await flushPromises()
+
+    const link = wrapper.get('a[target="_blank"]')
+    expect(link.attributes('href')).toBe('/boards/board-1/modules/module-1/tasks/task-1')
+    expect(link.attributes('rel')).toBe('noopener')
+    expect(link.attributes('aria-label')).toContain('in new tab')
+    expect(wrapper.find('[data-slot="dialog-title"]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('keeps the standalone canonical page as a full page with breadcrumb and H1', async () => {
+    getBoard.mockResolvedValue({ ...board, joined: true, preview: false, canParticipate: true })
+    getModule.mockResolvedValue({ ...moduleItem, preview: false, canParticipate: true })
+    getTask.mockResolvedValue({ ...task, preview: false, canParticipate: true })
+
+    const wrapper = await mountPage()
+
+    expect(wrapper.get('[data-slot="task-reader"]').attributes('data-variant')).toBe('standalone')
+    expect(wrapper.find('nav[aria-label="Task navigation"]').exists()).toBe(true)
+    expect(wrapper.get('h1').text()).toBe('Preview flag')
+    expect(wrapper.find('a[target="_blank"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('Expand task')
+    expect(wrapper.text()).not.toContain('Close task')
+    wrapper.unmount()
+  })
+
+  it('keeps an accessible dialog title while the overlay read is still pending', async () => {
+    getTask.mockImplementationOnce(() => new Promise(() => {}))
+    delete (useRoute().params as Record<string, unknown>).taskUuid
+
+    const wrapper = mountOverlay('task-1')
+    await flushPromises()
+
+    expect(wrapper.get('[data-slot="dialog-title"]').text()).toBe('Task')
+    wrapper.unmount()
+  })
+
+  it('keeps the dialog title and a retry path when the overlay read is denied', async () => {
+    getTask.mockRejectedValueOnce(new Error('revoked'))
+    delete (useRoute().params as Record<string, unknown>).taskUuid
+
+    const wrapper = mountOverlay('task-1')
+    await flushPromises()
+
+    expect(wrapper.get('[data-slot="dialog-title"]').text()).toBe('Task')
+    expect(wrapper.text()).toContain('Could not load task')
+    expect(wrapper.findAll('button').some((button) => button.text() === 'Retry')).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('reports unsaved manual work so only the overlay can guard a dismissal', async () => {
+    getBoard.mockResolvedValue({ ...board, joined: true, preview: false, canParticipate: true })
+    getModule.mockResolvedValue({ ...moduleItem, preview: false, canParticipate: true })
+    getTask.mockResolvedValue({
+      ...task,
+      type: 'MANUAL',
+      preview: false,
+      canParticipate: true,
+      submission: { mode: 'TEXT', checker: 'MANUAL', text: { required: true, minLength: 1, maxLength: 4000 }, files: null },
+    })
+    delete (useRoute().params as Record<string, unknown>).taskUuid
+
+    const wrapper = mountOverlay('task-1')
+    await flushPromises()
+
+    const reader = wrapper.findComponent(TaskPage)
+    expect((reader.vm as unknown as { isDirty: () => boolean }).isDirty()).toBe(false)
+
+    await wrapper.get('#manual-submission-text').setValue('draft report text')
+    expect((reader.vm as unknown as { isDirty: () => boolean }).isDirty()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('never reports a typed flag as unsaved work', async () => {
+    getBoard.mockResolvedValue({ ...board, joined: true, preview: false, canParticipate: true })
+    getModule.mockResolvedValue({ ...moduleItem, preview: false, canParticipate: true })
+    getTask.mockResolvedValue({ ...task, preview: false, canParticipate: true })
+    delete (useRoute().params as Record<string, unknown>).taskUuid
+
+    const wrapper = mountOverlay('task-1', {
+      FlagSubmitForm: {
+        name: 'FlagSubmitForm',
+        template: '<form data-test="flag-form"><input aria-label="flag" /></form>',
+      },
+    })
+    await flushPromises()
+
+    const reader = wrapper.findComponent(TaskPage)
+    expect((reader.vm as unknown as { isDirty: () => boolean }).isDirty()).toBe(false)
     wrapper.unmount()
   })
 })
