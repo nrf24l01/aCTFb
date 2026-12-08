@@ -1,26 +1,24 @@
 <script setup lang="ts">
 import StatusPill from '@/components/layout/StatusPill.vue'
-import { moduleFormatLabel } from '@/features/boards/format'
-import { Badge } from '@/components/ui/badge'
 import TaskProgress from '@/features/boards/components/TaskProgress.vue'
+import { moduleFormatLabel } from '@/features/boards/format'
+import { moduleWorkspacePath } from '@/features/boards/boardPresentation'
 import type { ModuleListItem } from '@/shared/types/api'
 
-defineProps<{ module: ModuleListItem }>()
+const props = defineProps<{ module: ModuleListItem }>()
 </script>
 
 <template>
   <RouterLink
-    :to="`/boards/${module.boardUuid}/modules/${module.uuid}`"
-    class="block bg-black px-4 py-3 hover:bg-muted focus-visible:outline-offset-4"
+    :to="moduleWorkspacePath(props.module)"
+    class="flex min-h-14 flex-col gap-1 rounded-[var(--radius)] border border-border bg-card px-3 py-2.5 hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
   >
-    <div class="flex flex-wrap items-center justify-between gap-2">
-      <h3 class="font-semibold">{{ module.name }}</h3>
-      <StatusPill :status="module.status" />
+    <div class="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+      <h3 class="min-w-0 break-words text-sm font-semibold">{{ module.name }}</h3>
+      <StatusPill v-if="module.status !== 'ACTIVE'" :status="module.status" />
     </div>
-    <div class="mt-2 flex flex-wrap gap-2">
-      <Badge variant="outline" class="rounded-none">{{ moduleFormatLabel(module.type, module.allowedTaskTypes) }}</Badge>
-    </div>
-    <div v-if="module.taskProgress && module.preview !== true" class="mt-3">
+    <p class="text-xs text-muted-foreground">{{ moduleFormatLabel(module.type, module.allowedTaskTypes) }}</p>
+    <div v-if="module.taskProgress && module.preview !== true" class="mt-1">
       <TaskProgress
         :solved-tasks="module.taskProgress.solvedTasks"
         :total-tasks="module.taskProgress.totalTasks"

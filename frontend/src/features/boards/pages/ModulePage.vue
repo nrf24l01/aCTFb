@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed } from 'vue'
 import { useRoute } from 'vue-router'
 import { ChevronLeftIcon } from '@lucide/vue'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
-import { Badge } from '@/components/ui/badge'
+import { Input } from '@/components/ui/input'
 import EmptyState from '@/components/layout/EmptyState.vue'
 import ErrorAlert from '@/components/layout/ErrorAlert.vue'
 import LoadingState from '@/components/layout/LoadingState.vue'
@@ -14,56 +14,57 @@ import StatusPill from '@/components/layout/StatusPill.vue'
 import { moduleFormatLabel } from '@/features/boards/format'
 import TaskCard from '@/features/boards/components/TaskCard.vue'
 import TaskProgress from '@/features/boards/components/TaskProgress.vue'
-import { boardsApi } from '@/features/boards/api/boards'
-import { isApiError } from '@/shared/api/errors'
+import { useModuleTasks } from '@/features/boards/useModuleTasks'
 import { formatDateTime } from '@/shared/lib/format'
 import { renderMarkdown } from '@/shared/lib/markdown'
-import type { Board, Module, TaskCompletion, TaskListItem } from '@/shared/types/api'
-
-type CompletionSelection = 'ALL' | TaskCompletion
 
 const route = useRoute()
 const boardUuid = computed(() => String(route.params.boardUuid))
 const moduleUuid = computed(() => String(route.params.moduleUuid))
+// Optional: the workspace route may carry the selected task. Older callers and
+// test route mocks do not, so the grid must work without it.
+const selectedTaskUuid = computed(() => {
+  const value = route.params.taskUuid
+  return value ? String(value) : null
+})
 
-const board = ref<Board | null>(null)
-const module = ref<Module | null>(null)
-const tasks = ref<TaskListItem[]>([])
-const tasksTotal = ref(0)
-const tasksOffset = ref(0)
-const tasksLoading = ref(false)
-const tasksError = ref<unknown>(null)
-const completion = ref<CompletionSelection>('ALL')
-const loading = ref(true)
-const error = ref<unknown>(null)
-const tasksUnavailable = ref(false)
-
-let loadId = 0
-let taskRequestId = 0
-let taskController: AbortController | null = null
+const {
+  board,
+  module,
+  tasks,
+  tasksTotal,
+  tasksLoading,
+  tasksError,
+  completion,
+  searchQuery,
+  loading,
+  error,
+  tasksUnavailable,
+  isPreview,
+  isTaskModule,
+  moduleProgress,
+  showTaskControls,
+  hasMoreTasks,
+  searchActive,
+  visibleTasks,
+  taskGroups,
+  filterOptions,
+  load,
+  refreshProgress,
+  selectCompletion,
+  clearFilters,
+  retryTasks,
+  loadMoreTasks,
+} = useModuleTasks({ boardUuid, moduleUuid })
 
 const isPentest = computed(() => module.value?.type === 'PENTEST')
-// The backend marks a staff management preview explicitly; it is not inferred
-// from board.joined, because a participant row can outlive a revoked group.
-const isPreview = computed(() => module.value?.preview === true)
-const isTaskModule = computed(
-  () => module.value?.type === 'TASKS' || module.value?.type === 'EXTENSION',
-)
-// Progress is an unfiltered server aggregate; it never follows the filtered
-// task page total and is hidden in preview/older-server responses.
-const moduleProgress = computed(() =>
-  module.value?.taskProgress && !isPreview.value ? module.value.taskProgress : null,
-)
-const showTaskControls = computed(
-  () =>
-    isTaskModule.value &&
-    !isPreview.value &&
-    board.value?.joined === true &&
-    module.value?.canParticipate !== false &&
-    Boolean(module.value?.taskProgress) &&
-    !tasksUnavailable.value,
-)
-const hasMoreTasks = computed(() => tasksOffset.value < tasksTotal.value)
+// A normal single-type FLAG module needs no permanent format caption; other
+// task adapters keep the label because it predicts the interaction.
+const showFormatLabel = computed(() => {
+  if (!isTaskModule.value) return false
+  const allowed = module.value?.allowedTaskTypes ?? []
+  return !(module.value?.type === 'TASKS' && allowed.length === 1 && allowed[0] === 'FLAG')
+})
 const emptyTitle = computed(() => {
   if (completion.value === 'SOLVED') return 'No solved tasks'
   if (completion.value === 'UNSOLVED') return 'No unsolved tasks'
@@ -74,125 +75,40 @@ const emptyDescription = computed(() =>
     ? 'Tasks appear when the organizer publishes them and the module is active.'
     : undefined,
 )
-
-const filterOptions: Array<{ value: CompletionSelection; label: string }> = [
-  { value: 'ALL', label: 'All' },
-  { value: 'UNSOLVED', label: 'Unsolved' },
-  { value: 'SOLVED', label: 'Solved' },
-]
-
-function mergeTasks(existing: TaskListItem[], incoming: TaskListItem[]): TaskListItem[] {
-  const seen = new Set(existing.map((task) => task.uuid))
-  return [...existing, ...incoming.filter((task) => !seen.has(task.uuid))]
-}
-
-async function loadTasks(reset: boolean, propagate: boolean) {
-  if (!isTaskModule.value) return
-  const requestId = ++taskRequestId
-  taskController?.abort()
-  const controller = new AbortController()
-  taskController = controller
-
-  if (reset) {
-    tasks.value = []
-    tasksTotal.value = 0
-    tasksOffset.value = 0
+const searchEmptyDescription = computed(() =>
+  hasMoreTasks.value
+    ? 'Only loaded task titles and categories are searched. Load more tasks to widen the search.'
+    : 'No loaded task title or category matches this search.',
+)
+const taskCountLabel = computed(() => {
+  if (searchActive.value) {
+    const loaded = `Showing ${visibleTasks.value.length} of ${tasks.value.length} loaded tasks`
+    return hasMoreTasks.value ? `${loaded} · more tasks not loaded` : loaded
   }
-  tasksError.value = null
-  tasksLoading.value = true
-  const offset = reset ? 0 : tasksOffset.value
-  const query = completion.value === 'ALL'
-    ? { limit: 100, offset }
-    : { limit: 100, offset, completion: completion.value }
-
-  try {
-    const page = await boardsApi.listTasks(
-      boardUuid.value,
-      moduleUuid.value,
-      query,
-      controller.signal,
-    )
-    if (requestId !== taskRequestId) return
-    tasks.value = reset ? page.items : mergeTasks(tasks.value, page.items)
-    tasksTotal.value = page.total
-    tasksOffset.value = page.offset + page.items.length
-    tasksError.value = null
-  } catch (caught) {
-    if (requestId !== taskRequestId) return
-    // A denied task list is a participation state, not a page failure: either
-    // the reader is staff and the module is a preview, or the reader has not
-    // joined. Anything else stays a real error.
-    if (isApiError(caught) && (module.value?.preview === true || board.value?.joined === false)) {
-      tasks.value = []
-      tasksTotal.value = 0
-      tasksOffset.value = 0
-      tasksError.value = null
-      tasksUnavailable.value = true
-      return
-    }
-    if (propagate) throw caught
-    tasksError.value = caught
-  } finally {
-    if (requestId === taskRequestId) tasksLoading.value = false
+  if (hasMoreTasks.value) {
+    return `Showing ${tasks.value.length} of ${tasksTotal.value} tasks`
   }
+  return ''
+})
+const scheduleLabel = computed(() => {
+  const start = module.value?.startsAt ? formatDateTime(module.value.startsAt) : ''
+  const end = module.value?.endsAt ? formatDateTime(module.value.endsAt) : ''
+  if (start && end) return `${start} → ${end}`
+  if (start) return `Starts ${start}`
+  if (end) return `Ends ${end}`
+  return ''
+})
+
+// Current-scope list metadata can reserve a loading pane, never grant access.
+function taskTypeFor(uuid: string) {
+  if (module.value?.uuid !== moduleUuid.value) return null
+  return tasks.value.find((task) => task.uuid === uuid)?.type ?? null
 }
-
-async function load() {
-  const id = ++loadId
-  taskRequestId += 1
-  taskController?.abort()
-  taskController = null
-
-  loading.value = true
-  error.value = null
-  tasksUnavailable.value = false
-  tasksError.value = null
-  tasksLoading.value = false
-  completion.value = 'ALL'
-  tasks.value = []
-  tasksTotal.value = 0
-  tasksOffset.value = 0
-  board.value = null
-  module.value = null
-
-  try {
-    const [loadedBoard, loadedModule] = await Promise.all([
-      boardsApi.getBoard(boardUuid.value),
-      boardsApi.getModule(boardUuid.value, moduleUuid.value),
-    ])
-    if (id !== loadId) return
-    board.value = loadedBoard
-    module.value = loadedModule
-    if (!isTaskModule.value) return
-    await loadTasks(true, true)
-  } catch (caught) {
-    if (id !== loadId) return
-    error.value = caught
-  } finally {
-    if (id === loadId) loading.value = false
-  }
-}
-
-function selectCompletion(next: CompletionSelection) {
-  if (completion.value === next) return
-  completion.value = next
-  void loadTasks(true, false)
-}
-
-function retryTasks() {
-  void loadTasks(tasks.value.length === 0, false)
-}
-
-function loadMoreTasks() {
-  if (tasksLoading.value || !hasMoreTasks.value) return
-  void loadTasks(false, false)
-}
-
-watch([boardUuid, moduleUuid], () => void load(), { immediate: true })
+defineExpose({ refreshProgress, taskTypeFor })
 </script>
 
 <template>
-  <PageContainer>
+  <PageContainer fluid>
     <div class="mb-4 text-sm">
       <RouterLink
         :to="`/boards/${boardUuid}`"
@@ -211,26 +127,22 @@ watch([boardUuid, moduleUuid], () => void load(), { immediate: true })
 
     <template v-else-if="module">
       <PageHeader :title="module.name">
-        <template #description>
+        <template v-if="module.description" #description>
           <!-- Sanitised by renderMarkdown; description-only, same subtitle slot. -->
           <div
-            v-if="module.description"
             class="markdown-body markdown-body-inline"
             v-html="renderMarkdown(module.description)"
           />
-          <span v-else>Tasks module</span>
-        </template>
-        <template #actions>
-          <Button variant="outline" :disabled="loading" @click="load">Refresh</Button>
         </template>
       </PageHeader>
 
-      <div class="mb-6 flex flex-wrap items-center gap-2">
-        <StatusPill :status="module.status" />
-        <Badge variant="outline" class="rounded-none">{{ moduleFormatLabel(module.type, module.allowedTaskTypes) }}</Badge>
-        <span class="text-xs text-muted-foreground">
-          {{ formatDateTime(module.startsAt) }} → {{ formatDateTime(module.endsAt) }}
-        </span>
+      <div
+        v-if="module.status !== 'ACTIVE' || showFormatLabel || scheduleLabel"
+        class="mb-5 flex flex-wrap items-center gap-x-3 gap-y-2 text-xs text-muted-foreground"
+      >
+        <StatusPill v-if="module.status !== 'ACTIVE'" :status="module.status" />
+        <span v-if="showFormatLabel">{{ moduleFormatLabel(module.type, module.allowedTaskTypes) }}</span>
+        <span v-if="scheduleLabel">{{ scheduleLabel }}</span>
       </div>
 
       <Alert v-if="isPreview" class="mb-6 rounded-none border-gold/60 bg-black">
@@ -254,7 +166,7 @@ watch([boardUuid, moduleUuid], () => void load(), { immediate: true })
       </section>
 
       <section v-if="!isPentest" aria-labelledby="tasks-heading">
-        <h2 id="tasks-heading" class="mb-3 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+        <h2 id="tasks-heading" class="sr-only">
           Tasks
         </h2>
         <EmptyState
@@ -275,47 +187,91 @@ watch([boardUuid, moduleUuid], () => void load(), { immediate: true })
               compact
             />
           </div>
-          <div
-            v-if="showTaskControls"
-            class="mb-3 flex flex-wrap gap-2"
-            role="group"
-            aria-label="Task completion filter"
-          >
-            <button
-              v-for="option in filterOptions"
-              :key="option.value"
-              type="button"
-              class="min-h-11 min-w-11 border border-transparent px-3 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-              :class="
-                completion === option.value
-                  ? 'bg-secondary text-foreground shadow-[inset_0_-2px_0_0_var(--subtle)]'
-                  : 'text-muted-foreground hover:bg-muted hover:text-foreground'
-              "
-              :aria-pressed="completion === option.value"
-              @click="selectCompletion(option.value)"
+          <div class="mb-3 flex flex-wrap items-center gap-2">
+            <Input
+              v-if="tasks.length > 0"
+              v-model="searchQuery"
+              type="search"
+              class="min-h-11 w-full max-w-xs bg-card"
+              aria-label="Search loaded task titles and categories"
+              placeholder="Search tasks"
+            />
+            <div
+              v-if="showTaskControls"
+              class="flex flex-wrap gap-2"
+              role="group"
+              aria-label="Task completion filter"
             >
-              {{ option.label }}
-            </button>
+              <button
+                v-for="option in filterOptions"
+                :key="option.value"
+                type="button"
+                class="min-h-11 min-w-11 border border-transparent px-3 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                :class="
+                  completion === option.value
+                    ? 'bg-secondary text-foreground shadow-[inset_0_-2px_0_0_var(--subtle)]'
+                    : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+                "
+                :aria-pressed="completion === option.value"
+                @click="selectCompletion(option.value)"
+              >
+                {{ option.label }}
+              </button>
+            </div>
           </div>
+          <p
+            v-if="taskCountLabel"
+            class="mb-3 text-xs text-muted-foreground"
+            data-slot="task-count"
+          >
+            {{ taskCountLabel }}
+          </p>
           <LoadingState v-if="tasksLoading && tasks.length === 0" :rows="3" />
           <ErrorAlert v-if="tasksError" :error="tasksError" title="Could not load tasks">
             <Button variant="ghost" class="mt-2" @click="retryTasks">Retry</Button>
           </ErrorAlert>
           <EmptyState
-            v-if="!tasksLoading && !tasksError && tasks.length === 0"
+            v-if="!tasksLoading && !tasksError && tasks.length === 0 && !searchActive"
             :title="emptyTitle"
             :description="emptyDescription"
-          />
-          <div v-if="tasks.length > 0" class="workspace-cards workspace-cards--tasks" data-slot="module-tasks">
-            <div class="workspace-card-grid gap-2">
-              <TaskCard
-                v-for="task in tasks"
-                :key="task.uuid"
-                :task="task"
-                :board-uuid="boardUuid"
-                :module-uuid="moduleUuid"
-              />
-            </div>
+          >
+            <Button v-if="completion !== 'ALL'" variant="outline" @click="clearFilters">
+              Show all tasks
+            </Button>
+          </EmptyState>
+          <EmptyState
+            v-else-if="!tasksLoading && !tasksError && visibleTasks.length === 0"
+            title="No matching tasks"
+            :description="searchEmptyDescription"
+          >
+            <Button variant="outline" @click="clearFilters">Clear search</Button>
+          </EmptyState>
+          <div
+            v-if="visibleTasks.length > 0"
+            class="workspace-cards workspace-cards--tasks"
+            data-slot="module-tasks"
+          >
+            <section
+              v-for="(group, index) in taskGroups"
+              :key="group.category === '' ? 'uncategorized' : group.category"
+              class="module-task-group"
+              :aria-labelledby="`task-category-${index}`"
+            >
+              <h3 :id="`task-category-${index}`" class="module-task-group__heading">
+                <span class="module-task-group__label">{{ group.label }}</span>
+                <span class="module-task-group__count">{{ group.tasks.length }}</span>
+              </h3>
+              <ul class="module-task-grid">
+                <li v-for="task in group.tasks" :key="task.uuid" class="module-task-grid__item">
+                  <TaskCard
+                    :task="task"
+                    :board-uuid="boardUuid"
+                    :module-uuid="moduleUuid"
+                    :selected="task.uuid === selectedTaskUuid"
+                  />
+                </li>
+              </ul>
+            </section>
           </div>
           <Button
             v-if="hasMoreTasks"
@@ -331,3 +287,55 @@ watch([boardUuid, moduleUuid], () => void load(), { immediate: true })
     </template>
   </PageContainer>
 </template>
+
+<style scoped>
+/*
+ * Dense category groups: category order is the first-seen server order, tasks
+ * keep server order, and the grid only reflows columns for available width.
+ * Split-pane visibility/columns belong to the workspace route parent.
+ */
+.module-task-group + .module-task-group {
+  margin-top: 1.25rem;
+}
+
+.module-task-group__heading {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
+  font-size: 1.125rem;
+  font-weight: 600;
+  line-height: 1.625rem;
+  color: var(--foreground);
+}
+
+.module-task-group__count {
+  font-size: 0.8125rem;
+  font-weight: 400;
+  line-height: 1.25rem;
+  color: var(--muted-foreground);
+  font-variant-numeric: tabular-nums;
+}
+
+.module-task-grid {
+  display: grid;
+  /* Collapse unused tracks: five tasks must not reserve eight empty slots. */
+  grid-template-columns: repeat(auto-fit, minmax(10.5rem, 1fr));
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.module-task-grid__item {
+  display: grid;
+  min-width: 0;
+}
+
+/* Count usable content width, so a task pane never gets desktop-wide columns. */
+@container module-tasks (min-width: 720px) {
+  .module-task-grid {
+    grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  }
+}
+</style>

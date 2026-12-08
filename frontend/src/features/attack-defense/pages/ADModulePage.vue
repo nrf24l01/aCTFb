@@ -14,6 +14,7 @@ import EmptyState from '@/components/layout/EmptyState.vue'
 import FormField from '@/components/layout/FormField.vue'
 import { boardsApi } from '@/features/boards/api/boards'
 import { adApi } from '@/features/attack-defense/api'
+import { taskTypeLabel } from '@/features/boards/format'
 import { formatDateTime } from '@/shared/lib/format'
 import type { ADProgress, ADRepositoriesResponse, ADRun, ADRunSummary, Board, Module } from '@/shared/types/api'
 
@@ -146,7 +147,7 @@ void load()
         {{ board?.name ?? 'Board' }}
       </RouterLink>
     </div>
-    <PageHeader :title="module?.name ?? 'Attack & Defense'" description="Exploit and patch are separate verdicts. Logs are bounded and sanitized." />
+    <PageHeader :title="module?.name ?? 'Attack & Defense'" />
     <LoadingState v-if="loading" :rows="6" />
     <ErrorAlert v-else-if="error" :error="error" title="Could not load A&D module" />
     <div v-else class="space-y-6">
@@ -177,24 +178,24 @@ void load()
           <div v-for="vulnerability in progress.vulnerabilities" :key="vulnerability.uuid" class="flex flex-wrap items-center gap-2 border-b border-border py-1 text-sm last:border-0">
             <StatusBadge :status="vulnerability.status" />
             <span>{{ vulnerability.title }}</span>
-            <span v-if="vulnerability.currentPatchValid !== null && vulnerability.currentPatchValid !== undefined" class="text-xs text-muted-foreground">patch valid: {{ vulnerability.currentPatchValid }}</span>
+            <span v-if="vulnerability.currentPatchValid !== null && vulnerability.currentPatchValid !== undefined" class="text-sm text-muted-foreground">{{ vulnerability.currentPatchValid ? 'Patch verification passed' : 'Patch needs attention' }}</span>
           </div>
         </div>
       </section>
 
       <section class="border border-border">
         <div class="border-b border-border px-4 py-3">
-          <h2 class="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Runs</h2>
+          <h2 class="text-lg font-semibold">Checks</h2>
         </div>
         <div class="space-y-3 px-4 py-4">
           <form class="flex flex-wrap items-end gap-2" @submit.prevent="createRun">
             <div class="min-w-40">
-              <FormField label="Kind" for-id="ad-run-kind">
+              <FormField label="Check" for-id="ad-run-kind">
                 <Select v-model="runKind">
                   <SelectTrigger id="ad-run-kind"><SelectValue /></SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="EXPLOIT">EXPLOIT</SelectItem>
-                    <SelectItem value="PATCH">PATCH</SelectItem>
+                    <SelectItem value="EXPLOIT">Exploit</SelectItem>
+                    <SelectItem value="PATCH">Patch</SelectItem>
                   </SelectContent>
                 </Select>
               </FormField>
@@ -204,7 +205,7 @@ void load()
                 <Input id="ad-commit" v-model="commitSha" autocomplete="off" spellcheck="false" />
               </FormField>
             </div>
-            <Button type="submit" :disabled="submitting">{{ submitting ? 'Queuing…' : 'Run' }}</Button>
+            <Button type="submit" :disabled="submitting">{{ submitting ? 'Queuing…' : 'Run check' }}</Button>
           </form>
 
           <EmptyState v-if="runs.length === 0" title="No runs" description="Push to a configured repository or start a run." />
@@ -217,7 +218,7 @@ void load()
             >
               <span>
                 <StatusBadge :status="run.status" />
-                <span class="ml-2">{{ run.kind }}</span>
+                <span class="ml-2">{{ taskTypeLabel(run.kind) }}</span>
               </span>
               <span class="text-xs text-muted-foreground">{{ run.commitSha.slice(0, 12) }} · {{ formatDateTime(run.createdAt) }}</span>
             </button>
@@ -225,13 +226,13 @@ void load()
 
           <div v-if="selectedRun" class="space-y-2 border border-border p-3">
             <div class="flex flex-wrap items-center justify-between gap-2">
-              <p class="text-sm font-semibold">{{ selectedRun.kind }} · {{ selectedRun.status }}</p>
+              <p class="flex flex-wrap items-center gap-2 text-sm font-semibold">{{ taskTypeLabel(selectedRun.kind) }} <StatusBadge :status="selectedRun.status" /></p>
               <Button variant="outline" size="sm" :disabled="logsLoading" @click="loadLogs">{{ logsLoading ? 'Loading…' : 'Load logs' }}</Button>
             </div>
-            <p v-if="selectedRun.summary" class="text-xs text-muted-foreground">{{ JSON.stringify(selectedRun.summary) }}</p>
-            <p class="text-xs text-muted-foreground">
-              Hidden test criteria are not rendered. Only the backend-sanitized summary, status and logs are shown.
-            </p>
+            <details v-if="selectedRun.summary">
+              <summary class="cursor-pointer text-sm text-muted-foreground">Checker summary</summary>
+              <pre class="mt-2 max-h-72 overflow-auto bg-muted p-3 text-xs">{{ JSON.stringify(selectedRun.summary, null, 2) }}</pre>
+            </details>
             <pre v-if="logs.length > 0" class="max-h-72 overflow-auto border border-border bg-base p-3 text-xs">{{ logs.join('\n') }}</pre>
             <p v-if="logsTruncated" class="text-xs text-gold">Logs are truncated by the backend.</p>
           </div>

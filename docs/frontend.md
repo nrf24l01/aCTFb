@@ -1,5 +1,17 @@
 # aCTFb frontend (first-slice Vue UI)
 
+## Current visual direction (2026-12-07)
+
+The owner-approved `docs/redesign/` pack supersedes the historical Proxier/Rosé Pine,
+mono-only and participant-sidebar visual guidance below. New participant work is module-first,
+uses category-grouped tasks and a shared training/competition UX, Industrial semantic tokens
+with a replaceable alternate theme, proportional reading text and monospace technical content.
+CTFd informs task density; rCTF informs the future scoreboard. The split-pane and seed tokens
+are reference defaults **pending visual review**, not accepted final layouts.
+Non-visual requirements below (API, auth, idempotency, scoped permissions, safe Markdown,
+write-only answers, runtime/plugin boundaries) remain in force. Historical test results below
+are not current redesign verification; see `docs/redesign/P0_EXECUTION.md`.
+
 Status: **implemented and accepted as part of the P1 first slice at `frontend/**`**. The backend contracts it consumes
 are in place: migration `006`, generated models, scoped RBAC/board routes, and Compose wiring are accepted for the
 defined local scope. `docs/p1-security-review.md` is GREEN; P1-01 is fixed. Final evidence: Docker-profile
@@ -18,8 +30,8 @@ Sources of truth used:
 - `docs/swagger.yaml` (current generated-contract source; another worker owns it);
 - `aCTFb_CODEX_TASK_v4.md`, `docs/deployment-templates.md`, `docs/runtime-instances.md`,
   `docs/plugin-system.md`, and `docs/plugin-developer-guide.md`;
-- `proxier/docs/ui/design/README.md` and `tokens.css` for visual language only (Rosé Pine dark, flat blocks,
-  IBM Plex Mono, state = colour + shape + word). No Proxier domain model or UI code is imported.
+- Historical reference: `proxier/docs/ui/design/README.md` and `tokens.css` (superseded visually by
+  `docs/redesign/`; state still needs colour + shape + word). No Proxier domain model or UI code is imported.
 
 ## What exists
 
@@ -275,6 +287,8 @@ implemented; FLAG automatic checks have no accept/reject control.
 
 ## Visual and responsive rules
 
+Historical implementation description, not the current redesign target. See the override above.
+
 - Dark Rosé Pine palette on black, flat 1 px blocks, no gradients/glass/glow, IBM Plex Mono from the
   `@fontsource/ibm-plex-mono` package (local asset, no Google Fonts request).
 - shadcn-vue primitives are the only UI kit: `button`, `input`, `label`, `textarea`, `select`, `dialog`, `table`,
@@ -299,7 +313,7 @@ cannot squeeze a column and a narrower one cannot keep one.
 | `.workspace-layout--task` | 1100px | one column below, `minmax(0,1fr) 360px` at or above |
 | `.workspace-cards--board` (`board-modules`) | 760px | two module card columns |
 | `.workspace-cards--tasks` (`module-tasks`) | 720px / 1200px | two / three task card columns |
-| `.workspace-cards--admin` (`admin-cards`) | 720px / 1200px | two / three cards (admin hub, template catalog) |
+| `.workspace-cards--admin` (`admin-cards`) | 720px / 1200px | two / three cards (admin hub only; template catalog is now a compact row list) |
 | `.authoring-body` (`authoring`) | 1040px | dialog main/settings columns |
 | `.authoring-home` (`home-authoring`) | 1100px | site form main/settings columns |
 

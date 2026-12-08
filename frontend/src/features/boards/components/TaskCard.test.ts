@@ -17,45 +17,87 @@ const baseTask: TaskListItem = {
   instanceRequired: false,
 }
 
-function mountCard(task: TaskListItem) {
+function mountCard(task: TaskListItem, selected = false) {
   return mount(TaskCard, {
-    props: { task, boardUuid: 'board-1', moduleUuid: 'module-1' },
+    props: { task, boardUuid: 'board-1', moduleUuid: 'module-1', selected },
     global: {
       stubs: { RouterLink: { props: ['to'], template: '<a><slot /></a>' } },
     },
   })
 }
 
-describe('TaskCard solved presentation', () => {
-  it('tints only solved cards with the existing success ink and keeps one Solved badge', () => {
-    const wrapper = mountCard({ ...baseTask, status: 'SOLVED', solved: true })
+describe('TaskCard compact tile', () => {
+  it('renders one semantic link with the exact task URL and uuid selector', () => {
+    const wrapper = mountCard(baseTask)
     const link = wrapper.get('a')
 
-    expect(link.classes()).toContain('task-card--solved')
-    expect(link.classes()).not.toContain('bg-black')
-    expect(wrapper.findAll('svg')).toHaveLength(1)
-    const solvedBadges = wrapper
-      .findAll('[data-slot="badge"]')
-      .filter((badge) => badge.text() === 'Solved')
-    expect(solvedBadges).toHaveLength(1)
+    expect(wrapper.findAll('a')).toHaveLength(1)
+    expect(link.attributes('data-task-uuid')).toBe('task-1')
+    expect(link.classes()).toContain('task-tile')
     wrapper.unmount()
   })
 
-  it('leaves available and locked cards on the existing neutral surface', () => {
-    for (const status of ['AVAILABLE', 'LOCKED'] as const) {
-      const wrapper = mountCard({ ...baseTask, status })
-      expect(wrapper.get('a').classes()).toContain('bg-black')
-      expect(wrapper.get('a').classes()).not.toContain('task-card--solved')
-      expect(wrapper.text()).not.toContain('Solved')
-      wrapper.unmount()
-    }
+  it('wraps long titles instead of truncating them', () => {
+    const title =
+      'A deliberately extremely long challenge title that must remain readable in a dense module grid'
+    const wrapper = mountCard({ ...baseTask, title })
+
+    const heading = wrapper.get('.task-tile__title')
+    expect(heading.text()).toBe(title)
+    expect(heading.classes()).not.toContain('truncate')
+    wrapper.unmount()
   })
 
-  it('defines the approved 8% default and 12% hover success tint in its scoped CSS', () => {
+  it('shows points on the second line and no badge wall or raw enums', () => {
+    const wrapper = mountCard(baseTask)
+
+    expect(wrapper.text()).toContain('100 pts')
+    expect(wrapper.find('[data-slot="badge"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('web')
+    expect(wrapper.text()).not.toContain('FLAG')
+    expect(wrapper.text()).not.toContain('Flag')
+    expect(wrapper.text()).not.toContain('Available')
+    expect(wrapper.text()).not.toContain('AVAILABLE')
+    wrapper.unmount()
+  })
+
+  it('marks solved cards with a semantic check plus label', () => {
+    const wrapper = mountCard({ ...baseTask, status: 'SOLVED', solved: true })
+    const link = wrapper.get('a')
+
+    expect(link.classes()).toContain('task-tile--solved')
+    expect(wrapper.findAll('svg')).toHaveLength(1)
+    expect(wrapper.text()).toContain('Solved')
+    expect(wrapper.find('[data-slot="badge"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('shows Locked as a label for locked cards without raw enum text', () => {
+    const wrapper = mountCard({ ...baseTask, status: 'LOCKED' })
+
+    expect(wrapper.get('a').classes()).not.toContain('task-tile--solved')
+    expect(wrapper.text()).toContain('Locked')
+    expect(wrapper.text()).not.toContain('LOCKED')
+    expect(wrapper.findAll('svg')).toHaveLength(1)
+    wrapper.unmount()
+  })
+
+  it('marks the selected card for the current route without colour alone', () => {
+    const wrapper = mountCard(baseTask, true)
+    const link = wrapper.get('a')
+
+    expect(link.classes()).toContain('task-tile--selected')
+    expect(link.attributes('aria-current')).toBe('page')
+    wrapper.unmount()
+  })
+
+  it('defines semantic solved and selected surfaces in its scoped CSS', () => {
     const source = readFileSync(resolve(process.cwd(), 'src/features/boards/components/TaskCard.vue'), 'utf8')
 
-    expect(source).toContain('color-mix(in srgb, var(--status-success-ink) 8%, black)')
-    expect(source).toContain('color-mix(in srgb, var(--status-success-ink) 12%, black)')
+    expect(source).toContain('color-mix(in srgb, var(--status-success-ink) 8%, var(--card))')
+    expect(source).toContain('color-mix(in srgb, var(--status-success-ink) 12%, var(--card))')
+    expect(source).toContain('--secondary')
     expect(source).toContain(':hover')
+    expect(source).not.toMatch(/#[0-9a-fA-F]{3,6}/)
   })
 })

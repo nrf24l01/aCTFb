@@ -4,7 +4,7 @@ import { useRoute } from 'vue-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import ModulePage from '@/features/boards/pages/ModulePage.vue'
 import { boardsApi } from '@/features/boards/api/boards'
-import { ApiError } from '@/shared/api/errors'
+import { ApiError, NetworkError } from '@/shared/api/errors'
 import type { Board, Module, TaskListItem, TaskListResponse } from '@/shared/types/api'
 
 vi.mock('vue-router', async () => {
@@ -24,7 +24,7 @@ vi.mock('@/features/boards/api/boards', () => ({
 }))
 
 const route = useRoute() as unknown as {
-  params: { boardUuid: string; moduleUuid: string }
+  params: { boardUuid: string; moduleUuid: string; taskUuid?: string }
 }
 const getBoard = vi.mocked(boardsApi.getBoard)
 const getModule = vi.mocked(boardsApi.getModule)
@@ -135,6 +135,7 @@ function filterButtons(wrapper: Awaited<ReturnType<typeof mountPage>>) {
 beforeEach(() => {
   route.params.boardUuid = 'board-1'
   route.params.moduleUuid = 'module-1'
+  delete route.params.taskUuid
   getBoard.mockReset()
   getModule.mockReset()
   listTasks.mockReset()
@@ -606,6 +607,475 @@ describe('ModulePage route changes', () => {
     expect(wrapper.get('[data-slot="module-tasks"]').findAll('a')).toHaveLength(1)
     expect(wrapper.text()).toContain('Second module task')
     expect(wrapper.text()).not.toContain('Solved 0')
+    wrapper.unmount()
+  })
+})
+
+describe('ModulePage category grouping', () => {
+  it('renders real categories in stable first-seen order and keeps server order inside a group', async () => {
+    getBoard.mockResolvedValue(participantBoard)
+    getModule.mockResolvedValue(participantModule)
+    const items: TaskListItem[] = [
+      { ...task, uuid: 'web-1', title: 'Web one', category: 'Web' },
+      { ...task, uuid: 'pwn-1', title: 'Pwn one', category: 'Pwn' },
+      { ...task, uuid: 'web-2', title: 'Web two', category: 'Web' },
+    ]
+    listTasks.mockResolvedValue(page(items, 3))
+
+    const wrapper = await mountPage()
+
+    expect(wrapper.findAll('.module-task-group__label').map((label) => label.text())).toEqual([
+      'Web',
+      'Pwn',
+    ])
+    expect(wrapper.findAll('.module-task-group__count').map((count) => count.text())).toEqual([
+      '2',
+      '1',
+    ])
+    const sections = wrapper.findAll('.module-task-group')
+    expect(sections[0]!.findAll('[data-task-uuid]').map((card) => card.attributes('data-task-uuid'))).toEqual([
+      'web-1',
+      'web-2',
+    ])
+    expect(sections[1]!.findAll('[data-task-uuid]').map((card) => card.attributes('data-task-uuid'))).toEqual([
+      'pwn-1',
+    ])
+    wrapper.unmount()
+  })
+
+  it('uses the uncategorized fallback only for an empty server category', async () => {
+    getBoard.mockResolvedValue(participantBoard)
+    getModule.mockResolvedValue(participantModule)
+    listTasks.mockResolvedValue(
+      page([
+        { ...task, uuid: 'empty', title: 'No category', category: '' },
+        { ...task, uuid: 'other', title: 'Explicit other', category: 'Other' },
+      ]),
+    )
+
+    const wrapper = await mountPage()
+
+    expect(wrapper.findAll('.module-task-group__label').map((label) => label.text())).toEqual([
+      'Uncategorized',
+      'Other',
+    ])
+    wrapper.unmount()
+  })
+})
+
+describe('ModulePage loaded-task search', () => {
+  const searchable: TaskListItem[] = [
+    { ...task, uuid: 'sql', title: 'SQL Basics', category: 'SQL Injection' },
+    { ...task, uuid: 'xss', title: 'Stored XSS', category: 'XSS' },
+    { ...task, uuid: 'warmup', title: 'Warmup', category: '' },
+  ]
+
+  it('searches loaded titles and categories and labels the loaded fraction honestly', async () => {
+    getBoard.mockResolvedValue(participantBoard)
+    getModule.mockResolvedValue(participantModule)
+    listTasks.mockResolvedValue(page(searchable, 3))
+
+    const wrapper = await mountPage()
+    const search = wrapper.get('input[type="search"]')
+
+    await search.setValue('xss')
+    await nextTick()
+    expect(wrapper.findAll('[data-task-uuid]')).toHaveLength(1)
+    expect(wrapper.text()).toContain('Stored XSS')
+    expect(wrapper.findAll('.module-task-group__label').map((label) => label.text())).toEqual(['XSS'])
+    expect(wrapper.get('[data-slot="task-count"]').text()).toBe('Showing 1 of 3 loaded tasks')
+    expect(wrapper.text()).not.toContain('results')
+
+    await search.setValue('sql injection')
+    await nextTick()
+    expect(wrapper.findAll('[data-task-uuid]')).toHaveLength(1)
+    expect(wrapper.text()).toContain('SQL Basics')
+
+    await search.setValue('no such task')
+    await nextTick()
+    expect(wrapper.text()).toContain('No matching tasks')
+    expect(wrapper.findAll('[data-task-uuid]')).toHaveLength(0)
+    const clear = filterButton(wrapper, 'Clear search')
+    expect(clear).toBeDefined()
+    await clear!.trigger('click')
+    await nextTick()
+    expect(wrapper.findAll('[data-task-uuid]')).toHaveLength(3)
+    expect(wrapper.find('[data-slot="task-count"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('explicitly labels a partial search and keeps Load more authoritative', async () => {
+    getBoard.mockResolvedValue(participantBoard)
+    getModule.mockResolvedValue(participantModule)
+    const firstItems = Array.from({ length: 100 }, (_, index) => ({
+      ...task,
+      uuid: `first-${index}`,
+      title: index === 0 ? 'Alpha one' : `Other ${index}`,
+      category: 'General',
+    }))
+    const secondItems = Array.from({ length: 50 }, (_, index) => ({
+      ...task,
+      uuid: `second-${index}`,
+      title: index === 0 ? 'Alpha two' : `Second ${index}`,
+      category: 'General',
+    }))
+    listTasks
+      .mockResolvedValueOnce(page(firstItems, 150, 0))
+      .mockResolvedValueOnce(page(secondItems, 150, 100))
+
+    const wrapper = await mountPage()
+    const search = wrapper.get('input[type="search"]')
+    await search.setValue('alpha')
+    await nextTick()
+
+    expect(wrapper.findAll('[data-task-uuid]')).toHaveLength(1)
+    expect(wrapper.get('[data-slot="task-count"]').text()).toBe(
+      'Showing 1 of 100 loaded tasks · more tasks not loaded',
+    )
+    const loadMore = filterButton(wrapper, 'Load more')
+    expect(loadMore).toBeDefined()
+
+    await loadMore!.trigger('click')
+    await flushPromises()
+
+    expect(listTasks).toHaveBeenLastCalledWith(
+      'board-1',
+      'module-1',
+      { limit: 100, offset: 100 },
+      expect.any(AbortSignal),
+    )
+    expect(wrapper.findAll('[data-task-uuid]')).toHaveLength(2)
+    expect(wrapper.get('[data-slot="task-count"]').text()).toBe('Showing 2 of 150 loaded tasks')
+    expect(wrapper.text()).toContain('Alpha two')
+    wrapper.unmount()
+  })
+})
+
+describe('ModulePage selected task and workspace contract', () => {
+  it('highlights the task from the route param without requiring it', async () => {
+    getBoard.mockResolvedValue(participantBoard)
+    getModule.mockResolvedValue(participantModule)
+    listTasks.mockResolvedValue(
+      page([
+        { ...task, uuid: 'task-a', title: 'First task' },
+        { ...task, uuid: 'task-b', title: 'Second task' },
+      ]),
+    )
+    route.params.taskUuid = 'task-b'
+
+    const wrapper = await mountPage()
+
+    expect(wrapper.get('[data-task-uuid="task-b"]').attributes('aria-current')).toBe('page')
+    expect(wrapper.get('[data-task-uuid="task-b"]').classes()).toContain('task-tile--selected')
+    expect(wrapper.get('[data-task-uuid="task-a"]').attributes('aria-current')).toBeUndefined()
+    wrapper.unmount()
+  })
+
+  it('renders without a selected task when the route has no taskUuid', async () => {
+    getBoard.mockResolvedValue(participantBoard)
+    getModule.mockResolvedValue(participantModule)
+    listTasks.mockResolvedValue(page([task]))
+
+    const wrapper = await mountPage()
+
+    expect(wrapper.get('[data-task-uuid="task-1"]').attributes('aria-current')).toBeUndefined()
+    wrapper.unmount()
+  })
+
+  it('refreshes module progress and the current page without resetting filter or search', async () => {
+    getBoard.mockResolvedValue(participantBoard)
+    getModule.mockResolvedValue(participantModule)
+    listTasks
+      .mockResolvedValueOnce(page([
+        { ...task, uuid: 'alpha', title: 'Alpha task' },
+        { ...task, uuid: 'beta', title: 'Beta task' },
+      ]))
+      .mockResolvedValueOnce(page([
+        { ...task, uuid: 'alpha', title: 'Alpha task' },
+        { ...task, uuid: 'beta', title: 'Beta task' },
+      ]))
+      .mockResolvedValueOnce(page([{ ...task, uuid: 'beta', title: 'Beta refreshed' }]))
+    const wrapper = await mountPage()
+
+    await filterButton(wrapper, 'Unsolved')!.trigger('click')
+    await flushPromises()
+    await wrapper.get('input[type="search"]').setValue('beta')
+    await nextTick()
+
+    getModule.mockResolvedValue({ ...participantModule, taskProgress: { solvedTasks: 4, totalTasks: 8 } })
+    await (wrapper.vm as unknown as { refreshProgress: () => Promise<void> }).refreshProgress()
+    await flushPromises()
+
+    expect(getModule).toHaveBeenCalledTimes(2)
+    expect(listTasks).toHaveBeenLastCalledWith(
+      'board-1',
+      'module-1',
+      { limit: 100, offset: 0, completion: 'UNSOLVED' },
+      expect.any(AbortSignal),
+    )
+    expect(wrapper.text()).toContain('4/8 solved')
+    expect((wrapper.get('input[type="search"]').element as HTMLInputElement).value).toBe('beta')
+    expect(wrapper.text()).toContain('Beta refreshed')
+    expect(wrapper.text()).not.toContain('Alpha task')
+    wrapper.unmount()
+  })
+
+  it('drops a stale refresh response after the route changed', async () => {
+    getBoard.mockResolvedValue(participantBoard)
+    getModule.mockResolvedValue(participantModule)
+    listTasks.mockResolvedValue(page([task]))
+    const wrapper = await mountPage()
+
+    const stale = deferred<Module>()
+    getModule.mockImplementationOnce(() => stale.promise)
+    getModule.mockResolvedValue({ ...participantModule, uuid: 'module-2', name: 'Second module' })
+    const refresh = (wrapper.vm as unknown as { refreshProgress: () => Promise<void> }).refreshProgress()
+
+    route.params.moduleUuid = 'module-2'
+    await nextTick()
+    await flushPromises()
+    stale.resolve({ ...participantModule, name: 'Stale module' })
+    await refresh
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('Second module')
+    expect(wrapper.text()).not.toContain('Stale module')
+    wrapper.unmount()
+  })
+})
+
+describe('ModulePage scope loss', () => {
+  it('clears stale tiles and surfaces the denial when Load more returns 403', async () => {
+    getBoard.mockResolvedValue(participantBoard)
+    getModule.mockResolvedValue(participantModule)
+    listTasks
+      .mockResolvedValueOnce(page([{ ...task, uuid: 'private-1', title: 'Private one' }], 3, 0))
+      .mockRejectedValueOnce(forbidden())
+      .mockResolvedValueOnce(page([{ ...task, uuid: 'public-1', title: 'Public one' }], 1, 0))
+
+    const wrapper = await mountPage()
+    expect(wrapper.findAll('[data-task-uuid]')).toHaveLength(1)
+
+    await filterButton(wrapper, 'Load more')!.trigger('click')
+    await flushPromises()
+
+    expect(wrapper.findAll('[data-task-uuid]')).toHaveLength(0)
+    expect(wrapper.text()).not.toContain('Private one')
+    expect(wrapper.text()).toContain('Could not load tasks')
+
+    await filterButton(wrapper, 'Retry')!.trigger('click')
+    await flushPromises()
+    expect(listTasks).toHaveBeenLastCalledWith(
+      'board-1',
+      'module-1',
+      { limit: 100, offset: 0 },
+      expect.any(AbortSignal),
+    )
+    expect(wrapper.text()).toContain('Public one')
+    expect(wrapper.text()).not.toContain('Could not load tasks')
+    wrapper.unmount()
+  })
+
+  it('drops private module content and progress when the refresh is denied', async () => {
+    getBoard.mockResolvedValue(participantBoard)
+    getModule.mockResolvedValue(participantModule)
+    listTasks.mockResolvedValue(page([{ ...task, uuid: 'private-1', title: 'Private one' }]))
+    const wrapper = await mountPage()
+    expect(wrapper.text()).toContain('Private one')
+
+    getModule.mockRejectedValueOnce(forbidden())
+    await (wrapper.vm as unknown as { refreshProgress: () => Promise<void> }).refreshProgress()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('Could not load module')
+    expect(wrapper.text()).not.toContain('Private one')
+    expect(wrapper.text()).not.toContain('3/8 solved')
+    expect(wrapper.text()).not.toContain('Flag module')
+    wrapper.unmount()
+  })
+
+  it('keeps the last confirmed content when the refresh fails at the network level', async () => {
+    getBoard.mockResolvedValue(participantBoard)
+    getModule.mockResolvedValue(participantModule)
+    listTasks.mockResolvedValue(page([{ ...task, uuid: 'private-1', title: 'Private one' }]))
+    const wrapper = await mountPage()
+
+    getModule.mockRejectedValueOnce(new NetworkError())
+    await (wrapper.vm as unknown as { refreshProgress: () => Promise<void> }).refreshProgress()
+    await flushPromises()
+
+    expect(wrapper.text()).not.toContain('Could not load module')
+    expect(wrapper.text()).toContain('Private one')
+    expect(wrapper.text()).toContain('3/8 solved')
+    expect(listTasks).toHaveBeenCalledTimes(1)
+    wrapper.unmount()
+  })
+
+  it('keeps the previously loaded page extent and selected tile after a refresh', async () => {
+    getBoard.mockResolvedValue(participantBoard)
+    getModule.mockResolvedValue(participantModule)
+    const firstItems = Array.from({ length: 100 }, (_, index) => ({
+      ...task,
+      uuid: `task-${index}`,
+      title: `Task ${index}`,
+    }))
+    const secondItems = Array.from({ length: 50 }, (_, index) => ({
+      ...task,
+      uuid: `task-${index + 100}`,
+      title: `Task ${index + 100}`,
+    }))
+    listTasks
+      .mockResolvedValueOnce(page(firstItems, 150, 0))
+      .mockResolvedValueOnce(page(secondItems, 150, 100))
+      .mockResolvedValueOnce(page(firstItems, 150, 0))
+      .mockResolvedValueOnce(page(secondItems, 150, 100))
+    route.params.taskUuid = 'task-149'
+
+    const wrapper = await mountPage()
+    await filterButton(wrapper, 'Load more')!.trigger('click')
+    await flushPromises()
+    expect(wrapper.findAll('[data-task-uuid]')).toHaveLength(150)
+
+    getModule.mockResolvedValue({ ...participantModule, taskProgress: { solvedTasks: 4, totalTasks: 8 } })
+    await (wrapper.vm as unknown as { refreshProgress: () => Promise<void> }).refreshProgress()
+    await flushPromises()
+
+    expect(listTasks).toHaveBeenNthCalledWith(
+      3,
+      'board-1',
+      'module-1',
+      { limit: 100, offset: 0 },
+      expect.any(AbortSignal),
+    )
+    expect(listTasks).toHaveBeenNthCalledWith(
+      4,
+      'board-1',
+      'module-1',
+      { limit: 100, offset: 100 },
+      expect.any(AbortSignal),
+    )
+    expect(wrapper.findAll('[data-task-uuid]')).toHaveLength(150)
+    expect(wrapper.get('[data-task-uuid="task-149"]').attributes('aria-current')).toBe('page')
+    expect(wrapper.text()).toContain('4/8 solved')
+    wrapper.unmount()
+  })
+
+  it('aborts an in-flight task request when the workspace unmounts', async () => {
+    getBoard.mockResolvedValue(participantBoard)
+    getModule.mockResolvedValue(participantModule)
+    let signal: AbortSignal | undefined
+    listTasks.mockImplementation((_board, _module, _query, requestSignal) => {
+      signal = requestSignal
+      return new Promise<TaskListResponse>(() => {})
+    })
+
+    const wrapper = await mountPage()
+    expect(signal?.aborted).toBe(false)
+    wrapper.unmount()
+
+    expect(signal?.aborted).toBe(true)
+  })
+})
+
+describe('ModulePage atomic post-submit refresh', () => {
+  it('keeps confirmed tiles mounted while the refresh response is pending', async () => {
+    getBoard.mockResolvedValue(participantBoard)
+    getModule.mockResolvedValue(participantModule)
+    listTasks.mockResolvedValue(
+      page([
+        { ...task, uuid: 'alpha', title: 'Alpha task' },
+        { ...task, uuid: 'beta', title: 'Beta task' },
+      ]),
+    )
+    const wrapper = await mountPage()
+    expect(wrapper.findAll('[data-task-uuid]')).toHaveLength(2)
+
+    const pending = deferred<TaskListResponse>()
+    listTasks.mockImplementationOnce(() => pending.promise)
+    const refresh = (wrapper.vm as unknown as { refreshProgress: () => Promise<void> }).refreshProgress()
+    await flushPromises()
+
+    // The grid must not collapse while the replacement page is in flight.
+    expect(wrapper.findAll('[data-task-uuid]')).toHaveLength(2)
+    expect(wrapper.text()).toContain('Alpha task')
+
+    pending.resolve(
+      page([
+        { ...task, uuid: 'alpha', title: 'Alpha refreshed' },
+        { ...task, uuid: 'beta', title: 'Beta task' },
+      ]),
+    )
+    await refresh
+    await flushPromises()
+
+    expect(wrapper.findAll('[data-task-uuid]')).toHaveLength(2)
+    expect(wrapper.text()).toContain('Alpha refreshed')
+    expect(wrapper.text()).not.toContain('Alpha task')
+    wrapper.unmount()
+  })
+
+  it('never overwrites a newer filter result with a stale refresh response', async () => {
+    getBoard.mockResolvedValue(participantBoard)
+    getModule.mockResolvedValue(participantModule)
+    const pendingRefresh = deferred<TaskListResponse>()
+    listTasks
+      .mockResolvedValueOnce(page([{ ...task, uuid: 'all', title: 'All task' }]))
+      .mockImplementationOnce(() => pendingRefresh.promise)
+      .mockResolvedValueOnce(page([{ ...task, uuid: 'unsolved', title: 'Unsolved task' }], 1, 0))
+    const wrapper = await mountPage()
+
+    const refresh = (wrapper.vm as unknown as { refreshProgress: () => Promise<void> }).refreshProgress()
+    await flushPromises()
+    await filterButton(wrapper, 'Unsolved')!.trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('Unsolved task')
+    expect(filterButton(wrapper, 'Unsolved')!.attributes('aria-pressed')).toBe('true')
+
+    pendingRefresh.resolve(page([{ ...task, uuid: 'stale', title: 'Stale refresh task' }], 1, 0))
+    await refresh
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('Unsolved task')
+    expect(wrapper.text()).not.toContain('Stale refresh task')
+    expect(filterButton(wrapper, 'Unsolved')!.attributes('aria-pressed')).toBe('true')
+    wrapper.unmount()
+  })
+})
+
+describe('ModulePage header cleanup', () => {
+  it('omits the universal Refresh action, generic description, empty dates and FLAG format caption', async () => {
+    getBoard.mockResolvedValue(participantBoard)
+    getModule.mockResolvedValue({
+      ...participantModule,
+      description: '',
+      startsAt: undefined,
+      endsAt: undefined,
+    })
+    listTasks.mockResolvedValue(page([task]))
+
+    const wrapper = await mountPage()
+
+    expect(filterButton(wrapper, 'Refresh')).toBeUndefined()
+    expect(wrapper.text()).not.toContain('Tasks module')
+    expect(wrapper.text()).not.toContain('Active')
+    expect(wrapper.text()).not.toContain('Invalid Date')
+    expect(wrapper.text()).not.toContain('Flag challenges')
+    expect(wrapper.get('#tasks-heading').classes()).toContain('sr-only')
+    wrapper.unmount()
+  })
+
+  it('keeps a meaningful format caption for non-FLAG task modules', async () => {
+    getBoard.mockResolvedValue(participantBoard)
+    getModule.mockResolvedValue({
+      ...participantModule,
+      allowedTaskTypes: ['MANUAL'],
+    })
+    listTasks.mockResolvedValue(page([task]))
+
+    const wrapper = await mountPage()
+
+    expect(wrapper.text()).toContain('Manual review')
     wrapper.unmount()
   })
 })

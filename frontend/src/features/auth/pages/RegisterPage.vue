@@ -49,18 +49,17 @@ async function submit() {
 
 <template>
   <div class="space-y-6">
-    <div>
-      <h1 class="text-2xl font-semibold">Create account</h1>
+    <header>
+      <h1 class="text-2xl font-semibold tracking-tight">Create account</h1>
       <p class="mt-1 text-sm text-muted-foreground">Register with an email address and username.</p>
-    </div>
+    </header>
 
     <ErrorAlert v-if="error" :error="error" title="Could not register" />
 
-    <Alert class="rounded-none border-border bg-black">
+    <Alert class="rounded-none border-border bg-card">
       <AlertTitle>Email verification</AlertTitle>
       <AlertDescription>
-        If the deployment requires verification, a confirmation link is sent to your inbox. You can request it again
-        from your profile.
+        If this deployment requires verification, request a confirmation link from your profile after signing in.
       </AlertDescription>
     </Alert>
 

@@ -231,6 +231,14 @@ team.manage_own
 
 ## 5. Frontend: адаптация **реального** дизайна Proxier
 
+> **Visual direction superseded (2026-12-07):** the owner-approved `docs/redesign/` pack now governs
+> participant composition, Industrial/replaceable semantic themes, proportional typography, CTFd task
+> density and rCTF scoreboard references. The Proxier palette, mono-only typography, sidebar/dashboard
+> and separate learning/competition navigation below are historical, not requirements for new UI.
+> Template/deployment UX references, real API/RBAC, mobile/accessibility, secret handling, safe content
+> and all other non-visual requirements remain in force. Reference split-pane/token details still
+> require rendered-screen review; no broad restyle or automatic visual acceptance.
+
 Прочитай `proxier/docs/ui/design/README.md`, `tokens.css` и макеты. Не ограничивайся словами «тёмная админка»; сохранить конкретную грамматику Proxier, но интерфейс полностью переименовать и перекомпоновать под aCTFb.
 
 ### 5.1. Визуальная система (из Proxier)

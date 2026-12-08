@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import { useRoute } from 'vue-router'
+import { computed, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { ChevronLeftIcon } from '@lucide/vue'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -12,12 +12,11 @@ import PageHeader from '@/components/layout/PageHeader.vue'
 import ConfirmDialog from '@/components/layout/ConfirmDialog.vue'
 import InviteCodePanel from '@/features/boards/components/InviteCodePanel.vue'
 import JoinCodePanel from '@/features/boards/components/JoinCodePanel.vue'
+import ReviewSubmissionsPanel from '@/features/boards/components/ReviewSubmissionsPanel.vue'
 import StatusPill from '@/components/layout/StatusPill.vue'
 import AdminModuleSection from '@/features/admin/components/AdminModuleSection.vue'
-import BoardSettingsDialog from '@/features/admin/components/BoardSettingsDialog.vue'
-import ModuleEditorDialog from '@/features/admin/components/ModuleEditorDialog.vue'
 import { boardsApi } from '@/features/boards/api/boards'
-import { audiencesApi } from '@/features/audiences/api'
+import { moduleFormatLabel } from '@/features/boards/format'
 import {
   canCreateModule,
   canDeleteModule,
@@ -29,25 +28,32 @@ import {
   hasBoardPermission,
 } from '@/features/boards/permissions'
 import { accessModeLabel, participationLabel } from '@/features/boards/accessMode'
-import { useSession } from '@/features/auth/session'
-import type { AdminBoard, AdminModule, Audience, BoardPermissionsResponse } from '@/shared/types/api'
+import type { AdminBoard, AdminModule, BoardPermissionsResponse } from '@/shared/types/api'
 
+/**
+ * Board Studio.
+ *
+ * Board-scoped organizer shell: Content (module master-detail), Reviews,
+ * Access (registration and join codes) and Settings. The active section is
+ * presentation state in `?section=`, the selected module in `?module=`, so a
+ * reload, a Back/Forward step or a shared link restores the same workspace.
+ *
+ * Every control is gated by the live scoped permission response; there is no
+ * client-side admin bypass. The backend re-checks each write.
+ */
 const route = useRoute()
-const { state } = useSession()
+const router = useRouter()
 const boardUuid = computed(() => String(route.params.boardUuid))
-const isAdmin = computed(() => state.user?.roles.includes('admin') ?? false)
 
 const board = ref<AdminBoard | null>(null)
 const permissions = ref<BoardPermissionsResponse | null>(null)
 const permissionsError = ref<unknown>(null)
 const modules = ref<AdminModule[]>([])
-const audiences = ref<Audience[]>([])
 const loading = ref(true)
 const error = ref<unknown>(null)
 const actionError = ref<unknown>(null)
 const actionPending = ref(false)
 
-const editBoardOpen = ref(false)
 /**
  * The legacy invite panel is a compatibility view for boards created before
  * join codes. It is never mounted automatically: it needs the deprecated route,
@@ -56,54 +62,136 @@ const editBoardOpen = ref(false)
  */
 const legacyInviteOpen = ref(false)
 const lifecycleOpen = ref(false)
-const createModuleOpen = ref(false)
-const editModule = ref<AdminModule | null>(null)
 const deleteModule = ref<AdminModule | null>(null)
 const deleteModulePending = ref(false)
 const deleteModuleError = ref<unknown>(null)
 const archiveOpen = ref(false)
 const deleteBoardOpen = ref(false)
 
-const canEditBoard = computed(() => isAdmin.value || hasBoardPermission(permissions.value, 'board.update'))
-const canPublish = computed(() => isAdmin.value || hasBoardPermission(permissions.value, 'board.publish'))
-const canCreate = computed(() => isAdmin.value || canCreateModule(permissions.value))
+/** Board settings and module authoring live on their own full pages. */
+const boardSettingsPath = computed(() => `/admin/boards/${boardUuid.value}/settings`)
+const newModulePath = computed(() => `/admin/boards/${boardUuid.value}/modules/new`)
+
+function openModuleEditor(module: AdminModule) {
+  void router.push(`/admin/boards/${boardUuid.value}/modules/${module.uuid}/edit`)
+}
+
+const canEditBoard = computed(() => hasBoardPermission(permissions.value, 'board.update'))
+const canPublish = computed(() => hasBoardPermission(permissions.value, 'board.publish'))
+const canDeleteBoard = computed(() => hasBoardPermission(permissions.value, 'board.delete'))
+const canCreate = computed(() => canCreateModule(permissions.value))
 const canOpenStaff = computed(
   () =>
-    isAdmin.value ||
     canManageStaff(permissions.value) ||
     canManageParticipants(permissions.value) ||
-    canReadAudit(permissions.value),
-)
-const hasAnyControl = computed(
-  () => isAdmin.value || Boolean(permissions.value && (permissions.value.permissions.length > 0 || permissions.value.modules.length > 0)),
+    canReadAudit(permissions.value) ||
+    hasBoardPermission(permissions.value, 'board.audiences.manage'),
 )
 
+function moduleCanEdit(module: AdminModule) {
+  return canManageModule(permissions.value, module.uuid)
+}
+function moduleCanDelete(module: AdminModule) {
+  return canDeleteModule(permissions.value, module.uuid)
+}
+function moduleCanManageTasks(module: AdminModule) {
+  return canManageModuleTasks(permissions.value, module.uuid)
+}
+
+const canManageContent = computed(
+  () =>
+    canCreate.value ||
+    modules.value.some(
+      (module) =>
+        moduleCanEdit(module) || moduleCanDelete(module) || moduleCanManageTasks(module),
+    ),
+)
+const canReadAnySubmissions = computed(
+  () =>
+    hasBoardPermission(permissions.value, 'module.submissions.read') ||
+    Boolean(permissions.value?.modules.some((entry) => entry.permissions.includes('module.submissions.read'))),
+)
+const canReviewAnySubmissions = computed(
+  () =>
+    hasBoardPermission(permissions.value, 'module.submissions.review') ||
+    Boolean(permissions.value?.modules.some((entry) => entry.permissions.includes('module.submissions.review'))),
+)
+
+/** Only real, currently authorized sections are offered. */
+const sections = computed(() =>
+  [
+    { value: 'content', label: 'Content', available: canManageContent.value },
+    { value: 'reviews', label: 'Reviews', available: canReadAnySubmissions.value },
+    { value: 'access', label: 'Access', available: canEditBoard.value },
+    {
+      value: 'settings',
+      label: 'Lifecycle',
+      available: canEditBoard.value || canPublish.value || canDeleteBoard.value,
+    },
+  ].filter((section) => section.available),
+)
+
+const requestedSection = computed(() =>
+  typeof route.query.section === 'string' ? route.query.section : 'content',
+)
+const activeSection = computed(() => {
+  const match = sections.value.find((section) => section.value === requestedSection.value)
+  return match?.value ?? sections.value[0]?.value ?? 'content'
+})
+
+const hasAnyControl = computed(() => sections.value.length > 0 || canOpenStaff.value)
+
+const requestedModuleUuid = computed(() =>
+  typeof route.query.module === 'string' ? route.query.module : null,
+)
+// Server order is preserved: the fallback is simply the first module the API
+// returned, never a client-side sort.
+const selectedModule = computed(() => {
+  const requested = modules.value.find((module) => module.uuid === requestedModuleUuid.value)
+  return requested ?? modules.value[0] ?? null
+})
+
+function sectionLink(value: string) {
+  const query: Record<string, string> = { section: value }
+  if (value === 'content' && selectedModule.value) query.module = selectedModule.value.uuid
+  return { path: `/admin/boards/${boardUuid.value}`, query }
+}
+
+function selectModule(moduleUuid: string) {
+  if (selectedModule.value?.uuid === moduleUuid) return
+  void router.replace({ path: `/admin/boards/${boardUuid.value}`, query: { section: 'content', module: moduleUuid } })
+}
+
+let loadToken = 0
+
 async function load() {
+  const token = ++loadToken
   loading.value = true
   error.value = null
   try {
+    const uuid = boardUuid.value
     const [loadedBoard, modulePage] = await Promise.all([
-      boardsApi.getAdminBoard(boardUuid.value),
-      boardsApi.listAdminModules(boardUuid.value, { limit: 100 }),
+      boardsApi.getAdminBoard(uuid),
+      boardsApi.listAdminModules(uuid, { limit: 100 }),
     ])
+    if (token !== loadToken) return
     board.value = loadedBoard
     modules.value = modulePage.items
-    try {
-      audiences.value = (await audiencesApi.adminList(boardUuid.value, 100, 0)).items
-    } catch {
-      audiences.value = []
-    }
     permissionsError.value = null
     try {
-      permissions.value = await boardsApi.getMyPermissions(boardUuid.value)
+      const loaded = await boardsApi.getMyPermissions(uuid)
+      if (token !== loadToken) return
+      permissions.value = loaded
     } catch (caught) {
+      if (token !== loadToken) return
       permissions.value = null
       permissionsError.value = caught
     }
   } catch (caught) {
+    if (token !== loadToken) return
     error.value = caught
   } finally {
-    loading.value = false
+    if (token === loadToken) loading.value = false
   }
 }
 
@@ -150,24 +238,17 @@ async function removeBoard() {
   }
 }
 
-function moduleCanEdit(module: AdminModule) {
-  return isAdmin.value || canManageModule(permissions.value, module.uuid)
-}
-function moduleCanDelete(module: AdminModule) {
-  return isAdmin.value || canDeleteModule(permissions.value, module.uuid)
-}
-function moduleCanManageTasks(module: AdminModule) {
-  return isAdmin.value || canManageModuleTasks(permissions.value, module.uuid)
+function onModuleDeleted() {
+  deleteModuleError.value = null
+  deleteModule.value = selectedModule.value
 }
 
-function onBoardSaved() {
+watch(boardUuid, () => {
+  board.value = null
+  modules.value = []
+  permissions.value = null
   void load()
-}
-
-function onModuleSaved() {
-  editModule.value = null
-  void load()
-}
+})
 
 void load()
 </script>
@@ -183,7 +264,7 @@ void load()
         Admin boards
       </RouterLink>
       <RouterLink :to="`/boards/${boardUuid}`" class="text-muted-foreground underline decoration-border underline-offset-4">
-        Participant view
+        View as participant
       </RouterLink>
     </div>
 
@@ -203,154 +284,238 @@ void load()
     <template v-else-if="board">
       <PageHeader :title="board.name" :description="`${board.slug} · ${accessModeLabel(board.accessMode)} · ${participationLabel(board.participationMode)}`">
         <template #actions>
-          <Button v-if="canEditBoard" variant="outline" :disabled="loading" @click="editBoardOpen = true">Edit board</Button>
+          <StatusPill :status="board.status" />
           <Button v-if="canOpenStaff" as-child variant="outline">
             <RouterLink :to="`/boards/${boardUuid}/staff`">Staff &amp; access</RouterLink>
           </Button>
-          <Button v-if="canCreate" :disabled="loading" @click="createModuleOpen = true">Create module</Button>
+          <Button v-if="canEditBoard" as-child variant="outline">
+            <RouterLink :to="boardSettingsPath">Edit board</RouterLink>
+          </Button>
         </template>
       </PageHeader>
 
-      <Alert v-if="board.accessMode === 'LEGACY'" class="mb-4 rounded-none border-gold/60 bg-black">
-        <AlertTitle>Legacy access</AlertTitle>
-        <AlertDescription>
-          This board uses an old access combination. Its current behaviour is unchanged. Open <strong>Edit board</strong>
-          and choose Public, Selected audiences or Invite code to update it.
-        </AlertDescription>
-      </Alert>
+      <nav v-if="sections.length > 0" aria-label="Board Studio sections" class="mb-6 flex flex-wrap gap-1 border-b border-border pb-2">
+        <RouterLink
+          v-for="section in sections"
+          :key="section.value"
+          :to="sectionLink(section.value)"
+          class="border border-transparent px-3 py-1.5 text-sm"
+          :class="activeSection === section.value
+            ? 'border-border bg-muted font-medium text-foreground'
+            : 'text-muted-foreground hover:text-foreground'"
+          :aria-current="activeSection === section.value ? 'page' : undefined"
+        >
+          {{ section.label }}
+        </RouterLink>
+      </nav>
 
       <ErrorAlert v-if="actionError" :error="actionError" title="Board action failed" class="mb-4" />
 
-      <Alert v-if="board.rating.visibility === 'HIDDEN'" class="mb-6 rounded-none border-gold/60 bg-black">
-        <AlertTitle>Rating hidden</AlertTitle>
-        <AlertDescription>Participant scoreboard and place return 403 while this setting is on.</AlertDescription>
-      </Alert>
+      <EmptyState
+        v-if="sections.length === 0"
+        title="Scoped staff access"
+        description="Your effective permissions cover staff or participant duties only. Board content, review and settings need a scoped role that grants them."
+      >
+        <Button as-child variant="outline" size="sm">
+          <RouterLink :to="`/boards/${boardUuid}/staff`">Open staff &amp; access</RouterLink>
+        </Button>
+      </EmptyState>
 
-      <div class="workspace-layout" data-slot="workspace">
-        <section class="workspace-main" data-slot="workspace-main" aria-labelledby="admin-modules-heading">
-          <h2 id="admin-modules-heading" class="mb-3 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
-            Modules and tasks
-          </h2>
+      <!-- Content: module master-detail, one module at a time. -->
+      <div v-if="activeSection === 'content' && canManageContent" class="studio-content" data-slot="studio-content">
+        <div class="studio-modules">
+          <div class="flex items-center justify-between gap-2">
+            <h2 class="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Modules</h2>
+            <Button v-if="canCreate" as-child variant="outline" size="sm">
+              <RouterLink :to="newModulePath">Create module</RouterLink>
+            </Button>
+          </div>
           <EmptyState
             v-if="modules.length === 0"
             title="No modules"
             description="Create a TASKS module that allows FLAG tasks, then add a task."
           />
-          <div v-else class="space-y-4">
-            <AdminModuleSection
-              v-for="module in modules"
-              :key="module.uuid"
-              :board-uuid="boardUuid"
-              :module="module"
-              :can-edit-module="moduleCanEdit(module)"
-              :can-delete-module="moduleCanDelete(module)"
-              :can-manage-tasks="moduleCanManageTasks(module)"
-              @edit-module="editModule = module"
-              @delete-module="deleteModule = module; deleteModuleError = null"
-              @changed="load"
-            />
-          </div>
-        </section>
+          <nav v-else aria-label="Modules">
+            <ul class="studio-module-list">
+              <li v-for="module in modules" :key="module.uuid">
+                <button
+                  type="button"
+                  class="studio-module-option"
+                  :class="{ 'studio-module-option--current': selectedModule?.uuid === module.uuid }"
+                  :aria-current="selectedModule?.uuid === module.uuid ? 'true' : undefined"
+                  @click="selectModule(module.uuid)"
+                >
+                  <span class="block min-w-0 break-words text-left text-sm font-medium">{{ module.name }}</span>
+                  <span class="block text-left text-xs text-muted-foreground">
+                    {{ moduleFormatLabel(module.type, module.allowedTaskTypes) }}{{ module.enabled ? '' : ' · disabled' }}
+                  </span>
+                </button>
+              </li>
+            </ul>
+          </nav>
+        </div>
 
-        <aside class="workspace-aside space-y-4" data-slot="workspace-aside">
-          <JoinCodePanel v-if="canEditBoard" :board-uuid="boardUuid" />
+        <div class="min-w-0">
+          <AdminModuleSection
+            v-if="selectedModule"
+            :key="selectedModule.uuid"
+            :board-uuid="boardUuid"
+            :module="selectedModule"
+            :can-edit-module="moduleCanEdit(selectedModule)"
+            :can-delete-module="moduleCanDelete(selectedModule)"
+            :can-manage-tasks="moduleCanManageTasks(selectedModule)"
+            @edit-module="openModuleEditor(selectedModule)"
+            @delete-module="onModuleDeleted"
+            @changed="load"
+          />
+          <EmptyState
+            v-else
+            title="Select a module"
+            description="Choose a module to see its tasks, or create the first module."
+          />
+        </div>
+      </div>
 
-          <div class="flex flex-wrap items-center gap-2 border border-border px-4 py-3" data-slot="board-info">
-            <StatusPill :status="board.status" />
-            <span class="text-xs text-muted-foreground">{{ accessModeLabel(board.accessMode) }} · rating {{ board.rating.visibility === 'HIDDEN' ? 'hidden' : 'public' }}</span>
-          </div>
+      <!-- Reviews: queue → readable evidence → confirmed verdict. -->
+      <ReviewSubmissionsPanel
+        v-else-if="activeSection === 'reviews'"
+        :board-uuid="boardUuid"
+        :modules="modules"
+        :permissions="permissions"
+        :can-review="canReviewAnySubmissions"
+      />
 
-          <section
-            v-if="canPublish || isAdmin"
-            class="border border-border"
-            data-slot="lifecycle-disclosure"
-            aria-labelledby="lifecycle-heading"
-          >
-            <div class="flex items-center justify-between gap-2 border-b border-border px-4 py-3">
-              <h2 id="lifecycle-heading" class="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
-                Lifecycle
-              </h2>
-              <Button
-                variant="ghost"
-                size="sm"
-                :aria-expanded="lifecycleOpen"
-                :aria-controls="lifecycleOpen ? 'lifecycle-body' : undefined"
-                :aria-label="lifecycleOpen ? 'Hide lifecycle actions' : 'Show lifecycle actions'"
-                @click="lifecycleOpen = !lifecycleOpen"
-              >
-                {{ lifecycleOpen ? 'Hide' : 'Show' }}
-              </Button>
-            </div>
-            <div v-if="lifecycleOpen" id="lifecycle-body" class="flex flex-wrap items-center gap-2 px-4 py-4">
-              <Button
-                v-if="canPublish && board.status !== 'ARCHIVED' && board.status !== 'ACTIVE'"
-                :disabled="actionPending || modules.length === 0"
-                @click="runAction('PUBLISH')"
-              >
-                {{ actionPending ? 'Working…' : 'Publish' }}
-              </Button>
-              <Button
-                v-if="canPublish && board.status === 'SCHEDULED'"
-                variant="outline"
-                :disabled="actionPending"
-                @click="runAction('UNPUBLISH')"
-              >
-                Unpublish
-              </Button>
-              <Button
-                v-if="isAdmin && board.status !== 'ARCHIVED'"
-                variant="destructive"
-                :disabled="actionPending"
-                @click="archiveOpen = true"
-              >
-                Archive board
-              </Button>
-              <Button
-                v-if="isAdmin"
-                variant="destructive"
-                :disabled="actionPending"
-                @click="deleteBoardOpen = true"
-              >
-                Delete board
-              </Button>
-              <p v-if="modules.length === 0" class="text-xs text-muted-foreground">
-                Publishing requires at least one enabled TASKS module.
-              </p>
-              <p class="text-xs text-muted-foreground">
-                Only a global admin can archive or delete a board. Owners cannot create boards or grant owner.
-              </p>
-            </div>
-          </section>
-
-          <div v-if="canEditBoard" class="min-w-0 space-y-3">
-            <Button
-              variant="ghost"
-              size="sm"
-              class="legacy-invite-toggle"
-              @click="legacyInviteOpen = !legacyInviteOpen"
-            >
+      <!-- Access: registration and join codes. Staff, audiences and audit stay on the staff page. -->
+      <div v-else-if="activeSection === 'access'" class="space-y-6">
+        <section v-if="canEditBoard" class="space-y-3" aria-labelledby="studio-access-heading">
+          <h2 id="studio-access-heading" class="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+            Registration
+          </h2>
+          <p class="max-w-3xl text-sm text-muted-foreground">
+            {{ accessModeLabel(board.accessMode) }} board. The join code is issued and replaced here; replacing it
+            invalidates the previous code immediately.
+          </p>
+          <JoinCodePanel :board-uuid="boardUuid" />
+          <div class="space-y-2">
+            <Button variant="ghost" size="sm" class="legacy-invite-toggle" @click="legacyInviteOpen = !legacyInviteOpen">
               {{ legacyInviteOpen ? 'Hide legacy invite code' : 'Legacy invite code (pre-join-code boards)' }}
             </Button>
             <InviteCodePanel v-if="legacyInviteOpen" :board-uuid="boardUuid" />
           </div>
-        </aside>
+        </section>
+        <section v-if="canOpenStaff" class="space-y-2" aria-labelledby="studio-staff-heading">
+          <h2 id="studio-staff-heading" class="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+            Staff, participants and audiences
+          </h2>
+          <p class="max-w-3xl text-sm text-muted-foreground">
+            Scoped roles, participant membership, audiences and the audit trail are managed on the board staff page.
+          </p>
+          <Button as-child variant="outline" size="sm">
+            <RouterLink :to="`/boards/${boardUuid}/staff`">Open staff &amp; access</RouterLink>
+          </Button>
+        </section>
+        <EmptyState
+          v-if="!canEditBoard && !canOpenStaff"
+          title="No access management"
+          description="Your effective scoped permissions do not include registration or staff management for this board."
+        />
       </div>
 
-      <BoardSettingsDialog v-model:open="editBoardOpen" :board="board" :can-manage-access-groups="isAdmin" @saved="onBoardSaved" />
-      <ModuleEditorDialog
-        v-model:open="createModuleOpen"
-        :board-uuid="boardUuid"
-        :audiences="audiences"
-        @saved="onModuleSaved"
-      />
-      <ModuleEditorDialog
-        :open="Boolean(editModule)"
-        :board-uuid="boardUuid"
-        :module="editModule"
-        :audiences="audiences"
-        @update:open="(open) => { if (!open) editModule = null }"
-        @saved="onModuleSaved"
-      />
+      <!-- Settings: board metadata, access mode, lifecycle and destructive actions. -->
+      <div v-else-if="activeSection === 'settings'" class="space-y-6">
+        <Alert v-if="board.accessMode === 'LEGACY'" class="rounded-none border-status-attention-border bg-status-attention-surface">
+          <AlertTitle>Legacy access</AlertTitle>
+          <AlertDescription>
+            This board uses an old access combination. Its current behaviour is unchanged. Open <strong>Edit board</strong>
+            and choose Public, Selected audiences or Invite code to update it.
+          </AlertDescription>
+        </Alert>
+        <Alert v-if="board.rating.visibility === 'HIDDEN'" class="rounded-none border-status-attention-border bg-status-attention-surface">
+          <AlertTitle>Rating hidden</AlertTitle>
+          <AlertDescription>Participant scoreboard and place return 403 while this setting is on.</AlertDescription>
+        </Alert>
+
+        <div class="flex flex-wrap items-center gap-2 border border-border px-4 py-3" data-slot="board-info">
+          <StatusPill :status="board.status" />
+          <span class="text-xs text-muted-foreground">
+            {{ accessModeLabel(board.accessMode) }} · rating {{ board.rating.visibility === 'HIDDEN' ? 'hidden' : 'public' }}
+          </span>
+        </div>
+
+        <section v-if="canEditBoard" class="space-y-2" aria-labelledby="studio-board-settings-heading">
+          <h2 id="studio-board-settings-heading" class="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+            Board details
+          </h2>
+          <p class="max-w-3xl text-sm text-muted-foreground">
+            Name, description, access mode, participation, schedule and rating. Saving the board never publishes it.
+          </p>
+          <Button as-child variant="outline" size="sm">
+            <RouterLink :to="boardSettingsPath">Edit board</RouterLink>
+          </Button>
+        </section>
+
+        <section
+          v-if="canPublish || canDeleteBoard"
+          class="border border-border"
+          data-slot="lifecycle-disclosure"
+          aria-labelledby="lifecycle-heading"
+        >
+          <div class="flex items-center justify-between gap-2 border-b border-border px-4 py-3">
+            <h2 id="lifecycle-heading" class="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+              Lifecycle
+            </h2>
+            <Button
+              variant="ghost"
+              size="sm"
+              :aria-expanded="lifecycleOpen"
+              :aria-controls="lifecycleOpen ? 'lifecycle-body' : undefined"
+              :aria-label="lifecycleOpen ? 'Hide lifecycle actions' : 'Show lifecycle actions'"
+              @click="lifecycleOpen = !lifecycleOpen"
+            >
+              {{ lifecycleOpen ? 'Hide' : 'Show' }}
+            </Button>
+          </div>
+          <div v-if="lifecycleOpen" id="lifecycle-body" class="flex flex-wrap items-center gap-2 px-4 py-4">
+            <Button
+              v-if="canPublish && board.status !== 'ARCHIVED' && board.status !== 'ACTIVE'"
+              :disabled="actionPending || modules.length === 0"
+              @click="runAction('PUBLISH')"
+            >
+              {{ actionPending ? 'Working…' : 'Publish' }}
+            </Button>
+            <Button
+              v-if="canPublish && board.status === 'SCHEDULED'"
+              variant="outline"
+              :disabled="actionPending"
+              @click="runAction('UNPUBLISH')"
+            >
+              Unpublish
+            </Button>
+            <Button
+              v-if="canDeleteBoard && board.status !== 'ARCHIVED'"
+              variant="outline"
+              :disabled="actionPending"
+              @click="archiveOpen = true"
+            >
+              Archive board
+            </Button>
+            <Button
+              v-if="canDeleteBoard"
+              variant="outline"
+              :disabled="actionPending"
+              @click="deleteBoardOpen = true"
+            >
+              Delete board
+            </Button>
+            <p v-if="modules.length === 0" class="text-xs text-muted-foreground">
+              Publishing requires at least one enabled TASKS module.
+            </p>
+            <p class="text-xs text-muted-foreground">
+              Only a global admin holds board.delete. Owners cannot create boards or grant owner.
+            </p>
+          </div>
+        </section>
+      </div>
 
       <ConfirmDialog
         :open="Boolean(deleteModule)"
@@ -367,7 +532,7 @@ void load()
       <ConfirmDialog
         v-model:open="archiveOpen"
         title="Archive board"
-        description="Archiving is a global-admin action and hides the board from participants. It is not the same as deleting data."
+        description="Archiving hides the board from participants. It is not the same as deleting data."
         confirm-label="Archive board"
         destructive
         :pending="actionPending"
@@ -376,7 +541,7 @@ void load()
       <ConfirmDialog
         v-model:open="deleteBoardOpen"
         title="Delete board"
-        description="Deleting a board is irreversible and global-admin only. The backend may refuse if retained data exists."
+        description="Deleting a board is irreversible. The backend may refuse if retained data exists."
         confirm-label="Delete board"
         destructive
         :pending="actionPending"
@@ -386,3 +551,74 @@ void load()
     </template>
   </PageContainer>
 </template>
+
+<style scoped>
+/*
+ * Master-detail inside the page workspace container. Narrow widths stack the
+ * module selector above the selected module's tasks; the selector wraps rather
+ * than scrolling horizontally, so 320px never produces document overflow.
+ */
+.studio-content {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.studio-content > * {
+  min-width: 0;
+}
+
+.studio-modules {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.studio-module-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.studio-module-list > li {
+  min-width: 0;
+}
+
+.studio-module-option {
+  display: block;
+  max-width: 100%;
+  border: 1px solid var(--border);
+  padding: 6px 10px;
+  color: var(--muted-foreground);
+}
+
+.studio-module-option:hover {
+  color: var(--foreground);
+}
+
+.studio-module-option--current {
+  border-color: var(--ring);
+  background: var(--muted);
+  color: var(--foreground);
+}
+
+@container workspace (min-width: 1000px) {
+  .studio-content {
+    grid-template-columns: 260px minmax(0, 1fr);
+  }
+
+  .studio-module-list {
+    flex-direction: column;
+    flex-wrap: nowrap;
+  }
+
+  .studio-module-option {
+    width: 100%;
+  }
+}
+</style>

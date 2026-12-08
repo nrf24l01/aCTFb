@@ -1,0 +1,40 @@
+import { describe, expect, it } from 'vitest'
+import { buildShellNavigation, isShellEntryActive } from './shellNavigation'
+import type { BoardPermissionsResponse } from '@/shared/types/api'
+
+const scoped: BoardPermissionsResponse = {
+  boardUuid: 'board-a', roles: [], permissions: [],
+  modules: [{ moduleUuid: 'module-a', roles: ['board_editor'], permissions: ['module.tasks.manage', 'module.submissions.read'] }],
+}
+
+describe('capability-driven shell navigation', () => {
+  it('gives global administration real destinations instead of a generic card hub', () => {
+    const nav = buildShellNavigation({ mode: 'platform', authenticated: true, isAdmin: true })
+    expect(nav.map((entry) => entry.label)).toEqual([
+      'Boards', 'Users', 'Access groups', 'Integrations', 'Templates', 'Instances', 'Plugins', 'Site settings', 'Participant view',
+    ])
+    expect(buildShellNavigation({ mode: 'platform', authenticated: true, isAdmin: false }).some((entry) => entry.to.startsWith('/admin'))).toBe(false)
+  })
+
+  it('lets a scoped module editor open content and assigned reviews, not board-wide settings or access', () => {
+    const nav = buildShellNavigation({ mode: 'studio', authenticated: true, isAdmin: false, boardUuid: 'board-a', permissions: scoped })
+    expect(nav.map((entry) => entry.label)).toEqual(['Content', 'Reviews', 'Boards'])
+    expect(nav.some((entry) => entry.label === 'Settings' || entry.label === 'Registration')).toBe(false)
+  })
+
+  it('never applies another board permission response or anonymous roles', () => {
+    const nav = buildShellNavigation({ mode: 'studio', authenticated: true, isAdmin: false, boardUuid: 'board-b', permissions: scoped })
+    expect(nav.map((entry) => entry.label)).toEqual(['Boards'])
+    expect(buildShellNavigation({ mode: 'platform', authenticated: false, isAdmin: true }).some((entry) => entry.to.startsWith('/admin'))).toBe(false)
+  })
+
+  it('marks only one studio section active and treats task editing as content', () => {
+    const content = { label: 'Content', to: '/admin/boards/b?section=content', matches: ['/admin/boards/b'], section: 'content' }
+    const reviews = { ...content, section: 'reviews' }
+    expect(isShellEntryActive(content, '/admin/boards/b', undefined)).toBe(true)
+    expect(isShellEntryActive(reviews, '/admin/boards/b', undefined)).toBe(false)
+    expect(isShellEntryActive(content, '/admin/boards/b/modules/m/tasks/t/edit', 'reviews')).toBe(true)
+    expect(isShellEntryActive(content, '/admin/boards/b/modules/m/edit', undefined)).toBe(true)
+    expect(isShellEntryActive({ ...content, section: 'settings' }, '/admin/boards/b/settings', undefined)).toBe(true)
+  })
+})

@@ -1317,3 +1317,178 @@ exact counts are in that document. The CI run re-confirmed the same gates on the
 commit (49 files / 452 frontend tests, 63 Go packages with 0 `FAIL`, 1 `p1-core` + 5 default-profile +
 69 passed / 21 skipped + 18 full-stack browser tests, 424 packaging checks, 14 CI-contract guards,
 30 cleanup guards).
+
+## 2026-12-07 — Module-first redesign P0 / reference P1 (visual review pending)
+
+Authoritative execution ledger, route/component map, contract-gap table and current evidence:
+[`redesign/P0_EXECUTION.md`](redesign/P0_EXECUTION.md). Base `48189aab1abb99322cae7fc5e49ad842c918101d`;
+owner inputs `artifacts/`, `docs/redesign/`, `task.tar` were initially untracked and preserved.
+
+- **implemented / verified baseline:** Go test/vet, 49 frontend files / 452 tests, typecheck+build.
+- **implemented / verified local boot:** disposable PostgreSQL 18, all existing migrations applied by
+  the real backend, `/ready` and operator admin bootstrap; no production mutation.
+- **implemented / verified reference:** Industrial + Graphite token foundation, self-hosted Sans/Mono,
+  participant shell/module selection and mobile contextual scoreboard, real category grouping/search,
+  persistent URL-driven FLAG workspace. Existing non-FLAG reader composition retained.
+- **implemented / verified tests:** 55 frontend files / **511 tests**, typecheck+build; real Chromium
+  journey **13.6s / 14.6s total** with wrong/correct flag, canonical score/progress/history,
+  Back/Forward/reload, delayed-request selected-tile anchoring and close scroll/focus restoration,
+  pending review, real 404, safe browser state; **18 screenshots** at 1440/1024/390/320 plus Graphite.
+- **implemented / reviewed:** two disjoint implementation workers and independent lifecycle reviewer
+  explicitly selected `bobr-cli-proxy/deepseek-v4.1-flash` (BobrSeek v4.1 Flash); review APPROVED after
+  FLAG-only gating and experimentally verified reflow correction. No claim that `ali` was selected.
+- **partial / pending owner:** P1 visual acceptance, split-versus-modal usability choice, broader
+  legacy browser geometry/palette gate migration, full accessibility/performance/two-hour trial.
+  Evidence and exact source hashes: `artifacts/redesign-p1/`; review guide:
+  [`redesign/P1_REFERENCE_REVIEW.md`](redesign/P1_REFERENCE_REVIEW.md).
+- **blocked / out of slice:** scoreboard matrix/history need an approved additive contract; P2–P5
+  migration is gated on P1 reference-screen review. No design acceptance inferred from test results.
+
+### P1 follow-up — task selection blink (2026-12-07)
+
+- **implemented / verified:** fixed the user-reported whole-workspace blink. Real Chromium with a held
+  task GET proved the grid went `block/777.6px → none/0px → block/777.6px` on every task switch.
+  Task type reset plus the reader's initial `loaded(null)` caused the parent to collapse the split.
+- The current-scope authorized task list now supplies **loading geometry only** for known FLAG items.
+  The new reader still clears previous content/answers immediately, and actual task reads retain all
+  composer/history/participation authority. Unknown direct URLs and other formats remain full readers;
+  errors/denials discard the geometry hint. No API/domain/client/security-boundary change.
+- Changed: `ModuleWorkspace.vue`/test, `ModulePage.vue` (scoped metadata accessor),
+  `TaskPage.vue`/test, `frontend/e2e/redesign-workspace.spec.ts`.
+- Fresh checks: **55 files / 512 tests PASS**, typecheck/build PASS (existing editor size warning only);
+  real browser **13.5s / 14.9s total PASS**, including held-request open/switch grid geometry assertions,
+  flag verdicts, answer reset, scroll/focus, Back/Forward, pending review and error paths.
+- New evidence: `artifacts/redesign-blink-fix/`; initial P1 evidence is retained separately.
+  Local preview remains running at port 15187 for owner inspection. This is a functional fix,
+  not owner visual approval.
+- **independent review: APPROVED**, BobrSeek v4.1 Flash session
+  `ses_daec58ebcffeRlT7H5lTXk7VoW`, against the three production hashes recorded in the blink-fix
+  manifest. Reviewer confirmed loading hints grant no content/participation access, scope resets,
+  denial overrides, answer clearing and held-request regression coverage; no blocking findings.
+
+### P1 follow-up — unused wide-screen task columns (2026-12-07)
+
+- **implemented / verified:** owner screenshot showed populated task rows using only part of the content
+  area. Real measurements: at 1920/2560 CSS px, the 1552px grid reserved eight 187px columns for five
+  tasks; populated width was only 967px. At 1440px the unused region was 400px.
+- Scoped fix: `ModulePage.vue` category grid uses `auto-fit` instead of `auto-fill`, collapsing empty
+  tracks so actual tiles share the available content width. The existing 1600px page cap is retained;
+  no global shell, narrow/split breakpoint, domain or API changes.
+- Added real-browser occupied-row coverage assertions and captures at **1920 and 2560** in addition to
+  1440/1024/390/320. The assertion failed before the fix (400px unused) and passes after.
+- Fresh verification: **512 tests / 55 files PASS**, typecheck/build PASS (existing editor size warning);
+  real browser **14.3s test / 15.3s total PASS**, **20 captures** in
+  `artifacts/redesign-responsive-fix/`. Wide grid, mobile and selected-task screenshots inspected.
+  Preview at port 15187 uses the correction now. Owner visual acceptance remains pending.
+
+### P1 follow-up — more columns on larger screens (2026-12-07)
+
+- **implemented / verified:** owner requested density rather than stretched cards. The module grid alone
+  now uses fluid available width; other pages retain their default 1600px/bounded caps. `PageContainer`
+  gains an opt-in `fluid` prop; only `ModulePage` opts in.
+- Container-driven tile sizing yields **6 columns at 1440, 8 at 1920, 10 at 2560 CSS px** when enough
+  actual tasks exist. The 224px minimum applies from 720px usable grid width; smaller grid containers
+  retain the 168px minimum (including mobile), so the 1440px task split has three readable columns.
+  Empty tracks still collapse; no phantom tasks or fabricated data.
+- The disposable owner preview was expanded through the real admin API from 40 to **80 FLAG tasks**
+  (10 per existing category), preserving existing solves. Production was not touched. The automated
+  isolated fixture now uses **60 real FLAG tasks across six categories** to exercise column growth.
+- Changed: `PageContainer.vue` + new tests, `ModulePage.vue` scoped sizing, existing real browser spec.
+  Fresh checks: **56 files / 515 tests PASS**, typecheck/build PASS (existing editor size warning only);
+  real browser **16.7s / 17.8s total PASS**, including exact content widths and 6/8/10 column assertions,
+  mobile/no-overflow, task loading/FLAG/scroll/history regressions. Live owner preview independently
+  measured 80 tiles and the same 6/8/10 columns.
+- Latest screenshots/source hashes/logs: `artifacts/redesign-density/` (**20 captures**, including
+  1920/2560). Wide and split screenshots inspected; visual acceptance remains owner-controlled.
+
+## 2026-12-07/08 — Redesign P2–P4 participant, operator and authoring slices (uncommitted)
+
+Authoritative ledger: [`redesign/P2_P5_EXECUTION.md`](redesign/P2_P5_EXECUTION.md). Base still
+`48189aab`, working tree only; nothing committed, pushed or deployed; production untouched.
+
+- **implemented / verified participant:**
+  - `BoardsPage` is a compact searchable/paged catalog with code-only join; `BoardPage` is dominated
+    by the real module selector with one lifecycle/meta line, inline standing, `#team` anchor and a
+    contextual "Board actions" leave flow. Real join/leave, scoped permissions, private/denied branch,
+    TEAM panel and >100-module pagination preserved; new colocated helpers keep the components small.
+  - `ScoreboardPage`/`ScoreboardTable` render the canonical server ranking only: canonical `place`
+    ties, right-aligned score, local participant search that never re-ranks, own USER/TEAM row
+    highlighted by `subject.type + uuid`, separate own-place line when filtered out, explicit
+    not-joined / hidden-rating / unranked / refresh-failure states, route+account generation guards.
+    Matrix, module ranking, history, first blood and trends stay **blocked** (no contract).
+  - Auth/public/profile: grouped Profile (Account/Security/Email/Appearance), accessible local-only
+    theme picker over the validated registry, neutral anti-enumeration mail copy from real responses,
+    safe post-sign-in redirects, honest denied-vs-missing pages, concise landing page.
+  - MANUAL tasks now write in the main column instead of a narrow rail; native PENTEST/AD pages got
+    semantic status/heading cleanup and a route-keyed remount so their polling cannot leak across
+    modules (FLAG workspace stays persistent).
+- **implemented / verified organizer:**
+  - Scoped Studio: module master-detail, live permission gates, `?section=content|reviews|access|settings`
+    + `?module=`, code join in Access, lifecycle in its own section; dedicated full-page task editor
+    (`/admin/boards/:b/modules/:m/tasks/new|:t/edit`) over the same shared form/payload builders, with
+    dirty route/param guard, focus-to-first-problem, write-only answers and no autosave.
+  - Dedicated board/module editor pages (`/admin/boards/new`, `/:b/settings`, `/:b/modules/new`,
+    `/:m/edit`) share the extracted form composables with the legacy dialogs, which stay compatible.
+    Create is global-admin only; edit requires live `board.update`/`module.update` (board- or
+    module-scoped); permission read failure shows no form.
+  - Reviews: queue → real submission text/files → confirmed verdict, no control before evidence, 409
+    re-reads server truth, award only from the response, no fake FLAG manual review.
+  - Operator pages: compact users/groups/integrations/instances/plugins/templates/site composition with
+    real CRUD preserved, `FEATURE_DISABLED` vs 403 vs 404 vs network distinguished, kind ≠ driver,
+    immutable versions, preview/plan never applied, write-only credentials, explicit plugin grants.
+  - Shell: capability-driven navigation (platform vs studio vs participant), no permission leak from a
+    foreign board's response, `admin` root redirects to real Boards instead of a card hub.
+- **fixed from independent review:** integration edit no longer sends blank `settings`/publication
+  policy (which the backend replaces, erasing stored provider options); staff page admits module-scoped
+  reviewers and mounts only authorized work areas; task/board/module editors guard same-record param
+  changes (Vue Router does not fire a leave guard there).
+- **verified checks (final):** frontend **87 files / 772 tests PASS**, `vue-tsc -b` PASS, production
+  build PASS (only the pre-existing large MarkdownEditor chunk warning); Go `go build ./...` /
+  `go vet ./...` / `go test ./...` PASS (50 packages, no failures) plus the PostgreSQL integration tests
+  run explicitly against the disposable database.
+  Real Chromium: legacy Markdown gate **46/46** (link assertion now checks the active `--link` token and
+  ≥4.5:1 contrast on both themes), P1 workspace journey PASS (**9.3s**), new
+  `e2e/redesign-journeys.spec.ts` PASS (**7.4s**) covering catalog → profile/theme → canonical
+  scoreboard → manual review accepted by a real admin → Studio task authoring/dirty guard/validation,
+  over real HTTP with 25 journey screenshots plus the 20 re-captured workspace screenshots.
+- **fixed a real cross-cutting visual defect:** shadcn-vue `Tabs` used `data-horizontal:`/
+  `data-vertical:` variants that Tailwind v4 does not define, so tab lists rendered as a stretched row
+  and could cover the authoring footer at 320px. Added the two `@custom-variant` shims to `style.css`
+  (verified in Chromium: column layout, wrapped list, clickable footer).
+- **real-backend authoring/operator gate** (`e2e/redesign-authoring.spec.ts`, PASS 2/2): board and
+  module editors create + update real records and guard a dirty navigation; every operator page is
+  probed against the live API so the assertion follows the real deployment (200 ⇒ real data rendered,
+  404/500 ⇒ the page reports it and never fabricates an empty collection) at 1440/390.
+- **Docker runner verified for real** in the disposable preview (NATS JetStream + `cmd/instance-worker`
+  + `deployment/integrations` enabled): the runner reports 5 drivers and answers the real test subject
+  with `connection succeeded`; `POST /admin/integrations/{id}/test` now returns `200 {"ok":true}` and
+  flips the integration to `CONNECTED`. Fixed the backend gate that made a credential-less socket-local
+  Docker/Podman integration untestable (`credentiallessProvider`, regression test on real PostgreSQL).
+  Proven live that a UI rename preserves `settings` and `instancePublicationPolicy` (DB inspected).
+  Template create → validate → preview also passed for a docker-backed OCI manifest.
+- **open backend contract defect:** unfiltered `GET /admin/instances` returns 500 (`ErrInvalidScope`
+  from the board-scoped permission with an empty scope) while `?boardUuid=` returns 200, although
+  Swagger documents it as an admin inventory with optional filters. Needs an additive global permission
+  or a global-admin marker; not patched unilaterally.
+- **evidence:** `artifacts/redesign-p2-p4/` (`workspace/`, `journeys/` incl. `journey-captures.json`,
+  `source-sha256.txt`, `summary.txt`).
+- **partial / open:** owner visual acceptance of every new screen; `desktop-workspaces.spec.ts` legacy
+  geometry assertions still describe the removed 212px participant rail / card template catalog and need
+  migration; full WCAG/perf/two-hour-session trials; scoreboard matrix/history remain contract-blocked.
+
+### 2026-12-08 — fresh multi-screen screenshot pack
+
+- **implemented / verified capture-only:** two explicit BobrSeek screenshot subagents split phones
+  and desktops; a third read-only checker identified task/404 readiness selector mistakes.
+  No application source changes, provider workloads, submissions or review verdicts for this capture run.
+- **242 original PNGs**, **14 contact sheets**, browsable `index.html`, coverage notes, route/role/theme/
+  viewport manifests and source/image SHA-256 files. Dimensions are CSS pixels at DPR 1:
+  phone 320×812 / 390×844, 13″ reference 1440×900, 16″ reference 1920×1200,
+  32″ QHD 2560×1440 and 4K 3840×2160. Inch labels are references, not physical-device certification.
+- Main inspected actual phone FLAG/editor/review and desktop module/editor/4K FLAG images.
+  Fresh independent acceptance: every PNG decodes and matches its viewport dimensions; no capture
+  failures, unhandled browser exceptions or measured document overflow; ZIP CRC and metadata secret scan pass.
+  Known runtime inventory failure and unavailable plugin route are captured honestly, not counted as working.
+- Pack: `artifacts/redesign-screen-pack-2026-12-08/index.html`;
+  ZIP: `artifacts/actfb-redesign-screens-phones-13-16-32-2026-12-08.zip` (15.15 MiB).
+  Visual approval and the delivery gaps above remain owner-controlled.

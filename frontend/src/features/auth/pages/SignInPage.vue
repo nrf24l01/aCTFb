@@ -9,6 +9,7 @@ import FormField from '@/components/layout/FormField.vue'
 import { isApiError } from '@/shared/api/errors'
 import { useSession } from '@/features/auth/session'
 import { hasProblems, validateSignIn } from '@/features/auth/validation'
+import { safeRedirectPath, signInNotice } from './authMessaging'
 
 const route = useRoute()
 const router = useRouter()
@@ -19,11 +20,7 @@ const problems = ref<Record<string, string | undefined>>({})
 const error = ref<unknown>(null)
 const pending = ref(false)
 
-const notice = computed(() => {
-  if (route.query.notice === 'password-changed') return 'Password changed. Sign in with your new password.'
-  if (route.query.notice === 'registered') return 'Account created. Check your email if verification is required.'
-  return null
-})
+const notice = computed(() => signInNotice(route.query.notice))
 
 async function submit() {
   error.value = null
@@ -33,10 +30,8 @@ async function submit() {
   pending.value = true
   try {
     await signIn(form.username.trim(), form.password)
-    const redirect = typeof route.query.redirect === 'string' && route.query.redirect.startsWith('/')
-      ? route.query.redirect
-      : '/boards'
-    await router.replace(redirect)
+    // Only same-origin absolute paths are honoured; anything else returns to boards.
+    await router.replace(safeRedirectPath(route.query.redirect))
   } catch (caught) {
     if (isApiError(caught)) {
       problems.value = {
@@ -53,22 +48,22 @@ async function submit() {
 
 <template>
   <div class="space-y-6">
-    <div>
-      <h1 class="text-2xl font-semibold">Sign in</h1>
+    <header>
+      <h1 class="text-2xl font-semibold tracking-tight">Sign in</h1>
       <p class="mt-1 text-sm text-muted-foreground">Use your aCTFb account.</p>
-    </div>
+    </header>
 
-    <Alert v-if="state.sessionLost" class="rounded-none border-gold/60 bg-black">
+    <Alert v-if="state.sessionLost" class="rounded-none border-status-attention-border bg-status-attention-surface">
       <AlertTitle>Session ended</AlertTitle>
-      <AlertDescription>
+      <AlertDescription class="text-status-attention-ink">
         Sign in again to continue where you left off.
         <span v-if="state.error" class="block">{{ state.error }}</span>
       </AlertDescription>
     </Alert>
 
-    <Alert v-if="notice" class="rounded-none border-pine/60 bg-black">
+    <Alert v-if="notice" class="rounded-none border-status-success-border bg-status-success-surface">
       <AlertTitle>Done</AlertTitle>
-      <AlertDescription>{{ notice }}</AlertDescription>
+      <AlertDescription class="text-status-success-ink">{{ notice }}</AlertDescription>
     </Alert>
 
     <ErrorAlert v-if="error" :error="error" title="Could not sign in">

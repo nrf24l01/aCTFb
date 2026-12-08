@@ -1,11 +1,23 @@
 import { flushPromises, mount } from '@vue/test-utils'
+import { reactive } from 'vue'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import BoardPage from '@/features/boards/pages/BoardPage.vue'
 import { boardsApi } from '@/features/boards/api/boards'
+import { ApiError } from '@/shared/api/errors'
 import type { Board, BoardMe, BoardPermissionsResponse, ModuleListItem } from '@/shared/types/api'
 
+interface SessionState {
+  status: string
+  user: { uuid: string; roles: string[] } | null
+}
+
+const route = vi.hoisted(() => ({
+  current: { params: { boardUuid: 'board-1' }, fullPath: '/boards/board-1' },
+}))
+const session = vi.hoisted(() => ({ current: null as SessionState | null }))
+
 vi.mock('vue-router', () => ({
-  useRoute: () => ({ params: { boardUuid: 'board-1' }, fullPath: '/boards/board-1' }),
+  useRoute: () => route.current,
 }))
 
 vi.mock('@/features/boards/api/boards', () => ({
@@ -19,13 +31,24 @@ vi.mock('@/features/boards/api/boards', () => ({
 }))
 
 vi.mock('@/features/auth/session', () => ({
-  useSession: () => ({ state: { status: 'authenticated', user: { roles: ['user'] } } }),
+  useSession: () => ({ state: session.current }),
 }))
 
 const getBoard = vi.mocked(boardsApi.getBoard)
 const getBoardMe = vi.mocked(boardsApi.getBoardMe)
 const listModules = vi.mocked(boardsApi.listModules)
 const getMyPermissions = vi.mocked(boardsApi.getMyPermissions)
+const leaveBoard = vi.mocked(boardsApi.leaveBoard)
+
+function denied(): ApiError {
+  return new ApiError(403, {
+    code: 'BOARD_ACCESS_DENIED',
+    message: 'This board requires an invitation',
+    path: '/api/v2/boards/board-1',
+    timestamp: '2026-12-07T09:00:00Z',
+    traceId: 'trace-denied',
+  })
+}
 
 const board: Board = {
   uuid: 'board-1',
@@ -84,7 +107,16 @@ const secondModule: ModuleListItem = {
 
 async function mountPage() {
   const wrapper = mount(BoardPage, {
-    global: { stubs: { RouterLink: { props: ['to'], template: '<a><slot /></a>' } } },
+    attachTo: document.body,
+    global: {
+      stubs: {
+        RouterLink: { props: ['to'], template: '<a :data-to="to"><slot /></a>' },
+        TeamPanel: {
+          props: ['boardUuid'],
+          template: '<section aria-labelledby="team-heading"><h2 id="team-heading">Team</h2></section>',
+        },
+      },
+    },
   })
   await flushPromises()
   return wrapper
@@ -95,6 +127,12 @@ beforeEach(() => {
   getBoardMe.mockReset()
   listModules.mockReset()
   getMyPermissions.mockReset()
+  leaveBoard.mockReset()
+  route.current = reactive({ params: { boardUuid: 'board-1' }, fullPath: '/boards/board-1' })
+  session.current = reactive({
+    status: 'authenticated',
+    user: { uuid: 'user-a', roles: ['user'] },
+  })
   getBoard.mockResolvedValue(board)
   getBoardMe.mockResolvedValue(me)
   listModules.mockResolvedValue({ items: [] as ModuleListItem[], limit: 100, offset: 0, total: 0 })
@@ -127,8 +165,8 @@ describe('BoardPage description rendering', () => {
   })
 })
 
-describe('BoardPage desktop workspace', () => {
-  it('keeps the server module order in the main card list and standing in the rail', async () => {
+describe('BoardPage module selector', () => {
+  it('keeps the server module order in the dominant module list', async () => {
     listModules.mockResolvedValue({
       items: [secondModule, firstModule],
       limit: 100,
@@ -137,19 +175,48 @@ describe('BoardPage desktop workspace', () => {
     })
     const wrapper = await mountPage()
 
-    const workspace = wrapper.get('[data-slot="workspace"]')
-    const main = workspace.get('[data-slot="workspace-main"]')
-    const aside = workspace.get('[data-slot="workspace-aside"]')
-    const cards = main.get('[data-slot="board-modules"]')
+    const cards = wrapper.get('[data-slot="board-modules"]')
     const text = cards.text()
 
     expect(cards.findAll('a')).toHaveLength(2)
     expect(text.indexOf(secondModule.name)).toBeLessThan(text.indexOf(firstModule.name))
-    expect(aside.text()).toContain('Your standing')
-    expect(
-      main.element.compareDocumentPosition(aside.element) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy()
+    wrapper.unmount()
+  })
 
+  it('drops the generic slug, unscheduled boilerplate, raw enums and the refresh action', async () => {
+    getBoard.mockResolvedValue({ ...board, description: '', startsAt: null, endsAt: null })
+    const wrapper = await mountPage()
+    const text = wrapper.text()
+
+    expect(text).not.toContain('demo-board')
+    expect(text).not.toContain('No schedule set')
+    expect(text).not.toContain('INDIVIDUAL')
+    expect(wrapper.findAll('button').filter((button) => button.text() === 'Refresh')).toHaveLength(0)
+    wrapper.unmount()
+  })
+
+  it('keeps the standing inline instead of a dashboard rail', async () => {
+    const wrapper = await mountPage()
+
+    const standing = wrapper.get('[data-slot="board-standing"]')
+    expect(standing.text()).toContain('Joined 26 Nov 2026, 09:00 UTC')
+    expect(standing.text()).toContain('0 points')
+    expect(wrapper.find('[data-slot="workspace-aside"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('renders the lifecycle pill and schedule only when the server publishes them', async () => {
+    getBoard.mockResolvedValue({
+      ...board,
+      status: 'SCHEDULED',
+      startsAt: '2026-12-07T09:00:00Z',
+      endsAt: null,
+    })
+    const wrapper = await mountPage()
+    const meta = wrapper.get('[data-slot="board-meta"]')
+
+    expect(meta.text()).toContain('Scheduled')
+    expect(meta.text()).toContain('Starts 07 Dec 2026, 09:00 UTC')
     wrapper.unmount()
   })
 })
@@ -230,6 +297,152 @@ describe('BoardPage module pagination', () => {
     expect(listModules).toHaveBeenLastCalledWith('board-1', { limit: 100, offset: 100 })
     expect(wrapper.get('[data-slot="board-modules"]').findAll('a')).toHaveLength(120)
     expect(wrapper.findAll('button').find((button) => button.text() === 'Load more')).toBeUndefined()
+    wrapper.unmount()
+  })
+})
+
+describe('BoardPage access states', () => {
+  it('keeps the denied branch code-only and never offers a link join', async () => {
+    getBoard.mockRejectedValue(denied())
+    const wrapper = await mountPage()
+
+    expect(wrapper.text()).toContain('This board requires access')
+    const join = wrapper.findAll('button').find((button) => button.text() === 'Join this board')
+    expect(join).toBeDefined()
+    expect(wrapper.text()).toContain('Browsing this page never joins you')
+    wrapper.unmount()
+  })
+
+  it('sends an anonymous visitor to sign in from a private board', async () => {
+    session.current = reactive({ status: 'anonymous', user: null })
+    getBoard.mockRejectedValue(denied())
+    const wrapper = await mountPage()
+
+    expect(wrapper.findAll('a').some((link) => link.text() === 'Sign in to join')).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('keeps the staff links behind the scoped permissions', async () => {
+    getMyPermissions.mockResolvedValue({
+      ...permissions,
+      permissions: ['board.read', 'board.update', 'board.staff.manage'],
+      roles: ['board_owner'],
+    })
+    const wrapper = await mountPage()
+
+    const links = wrapper.findAll('a').map((link) => link.text())
+    expect(links).toContain('Manage board')
+    expect(links).toContain('Staff & access')
+    wrapper.unmount()
+  })
+
+  it('hides the staff links for a plain participant', async () => {
+    const wrapper = await mountPage()
+
+    const links = wrapper.findAll('a').map((link) => link.text())
+    expect(links).not.toContain('Manage board')
+    expect(links).not.toContain('Staff & access')
+    wrapper.unmount()
+  })
+})
+
+describe('BoardPage membership lifecycle', () => {
+  it('confirms before leaving the board', async () => {
+    leaveBoard.mockResolvedValue(undefined)
+    const wrapper = await mountPage()
+
+    const trigger = wrapper.findAll('button').find((button) => button.text() === 'Leave board')
+    expect(trigger).toBeDefined()
+    await trigger!.trigger('click')
+    await flushPromises()
+
+    // The dialog content is teleported, so the confirm control is read from the
+    // real document instead of the wrapper subtree.
+    const dialog = document.body.querySelector('[role="dialog"]')
+    expect(dialog).not.toBeNull()
+    const confirm = Array.from(dialog!.querySelectorAll('button')).find(
+      (button) => button.textContent?.trim() === 'Leave board',
+    )
+    expect(confirm).toBeDefined()
+    confirm!.click()
+    await flushPromises()
+
+    expect(leaveBoard).toHaveBeenCalledWith('board-1')
+    wrapper.unmount()
+  })
+
+  it('offers the code-only join action for an unjoined but open board', async () => {
+    getBoardMe.mockResolvedValue({ ...me, joined: false })
+    getBoard.mockResolvedValue({ ...board, joined: false })
+    const wrapper = await mountPage()
+
+    const join = wrapper.findAll('button').find((button) => button.text() === 'Join this board')
+    expect(join).toBeDefined()
+    expect(wrapper.text()).toContain('Join this board to see its modules.')
+    expect(wrapper.findAll('button').some((button) => button.text() === 'Leave board')).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('mounts the team panel behind the team section anchor', async () => {
+    getBoard.mockResolvedValue({ ...board, participationMode: 'TEAM' })
+    getBoardMe.mockResolvedValue({ ...me, participationMode: 'TEAM' })
+    const wrapper = await mountPage()
+
+    const team = wrapper.get('#team')
+    expect(team.text()).toContain('Team')
+    wrapper.unmount()
+  })
+})
+
+describe('BoardPage stale scopes', () => {
+  it('clears the previous board while the next route resolves', async () => {
+    const wrapper = await mountPage()
+    expect(wrapper.text()).toContain('Demo board')
+
+    getBoard.mockImplementationOnce(() => new Promise(() => {}))
+    route.current.params.boardUuid = 'board-2'
+    await flushPromises()
+
+    expect(wrapper.text()).not.toContain('Demo board')
+    expect(wrapper.find('[data-slot="board-modules"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('ignores a late response from the previous board', async () => {
+    let resolveFirst: (value: Board) => void = () => {}
+    getBoard.mockImplementationOnce(
+      () => new Promise((resolve) => {
+        resolveFirst = resolve
+      }),
+    )
+    const wrapper = await mountPage()
+
+    getBoard.mockResolvedValue({ ...board, uuid: 'board-2', name: 'Beta board' })
+    route.current.params.boardUuid = 'board-2'
+    await flushPromises()
+    expect(wrapper.text()).toContain('Beta board')
+
+    resolveFirst(board)
+    await flushPromises()
+
+    expect(wrapper.text()).not.toContain('Demo board')
+    expect(wrapper.text()).toContain('Beta board')
+    wrapper.unmount()
+  })
+
+  it('clears own private board data when the account changes', async () => {
+    listModules.mockResolvedValue({ items: [firstModule], limit: 100, offset: 0, total: 1 })
+    const wrapper = await mountPage()
+    expect(wrapper.text()).toContain('Alpha module')
+    expect(wrapper.text()).toContain('Joined 26 Nov 2026')
+
+    const state = session.current!
+    state.status = 'anonymous'
+    state.user = null
+    await flushPromises()
+
+    expect(wrapper.text()).not.toContain('Alpha module')
+    expect(wrapper.text()).not.toContain('Joined 26 Nov 2026')
     wrapper.unmount()
   })
 })

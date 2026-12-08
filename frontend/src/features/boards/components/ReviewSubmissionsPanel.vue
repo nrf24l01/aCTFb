@@ -4,7 +4,6 @@ import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import EmptyState from '@/components/layout/EmptyState.vue'
 import ErrorAlert from '@/components/layout/ErrorAlert.vue'
 import FormField from '@/components/layout/FormField.vue'
@@ -12,17 +11,30 @@ import LoadingState from '@/components/layout/LoadingState.vue'
 import StatusPill from '@/components/layout/StatusPill.vue'
 import { boardsApi } from '@/features/boards/api/boards'
 import { filesApi } from '@/features/files/api'
+import { hasBoardPermission } from '@/features/boards/permissions'
 import { createIdempotencyKey } from '@/shared/api/idempotency'
+import { isApiError } from '@/shared/api/errors'
 import { formatDateTime } from '@/shared/lib/format'
 import type {
   AdminSubmission,
-  AdminSubmissionListResponse,
   BoardPermissionsResponse,
   FileRef,
   ModuleListItem,
   SubmissionStatus,
 } from '@/shared/types/api'
 
+/**
+ * Manual review workspace: queue → readable evidence → confirmed verdict.
+ *
+ * A verdict is never offered next to an unread answer: the reviewer must open a
+ * submission, the authoritative reviewer read (`getSubmission`) must succeed,
+ * and only then do the decision controls appear. If the evidence read fails the
+ * workflow is blocked instead of pretending the answer is visible.
+ *
+ * The server owns acceptance and scoring. This panel never sends a score, never
+ * applies an optimistic award, and refreshes both the queue and the selected
+ * submission after a decision or a conflict.
+ */
 const props = defineProps<{
   boardUuid: string
   modules: ModuleListItem[]
@@ -35,13 +47,21 @@ const loading = ref(true)
 const error = ref<unknown>(null)
 const moduleFilter = ref('all')
 const resourceFilter = ref<'all' | 'TASK' | 'PENTEST'>('all')
-const statusFilter = ref<SubmissionStatus | 'all'>('all')
-const selected = ref<AdminSubmission | null>(null)
-const decision = ref<'ACCEPT' | 'REJECT'>('ACCEPT')
+const statusFilter = ref<SubmissionStatus | 'all'>('PENDING_REVIEW')
+
+const selectedUuid = ref<string | null>(null)
+const evidence = ref<AdminSubmission | null>(null)
+const evidenceLoading = ref(false)
+const evidenceError = ref<unknown>(null)
+const result = ref<AdminSubmission | null>(null)
+
+const decision = ref<'ACCEPT' | 'REJECT' | null>(null)
 const message = ref('')
 const pending = ref(false)
 const reviewError = ref<unknown>(null)
+const conflict = ref<unknown>(null)
 const downloadError = ref<unknown>(null)
+const downloadingFile = ref<string | null>(null)
 
 const visibleModules = computed(() =>
   props.modules.filter((module) =>
@@ -49,6 +69,28 @@ const visibleModules = computed(() =>
     props.permissions?.permissions.includes('module.submissions.read'),
   ),
 )
+
+function moduleName(moduleUuid: string): string {
+  return props.modules.find((module) => module.uuid === moduleUuid)?.name ?? `Module ${moduleUuid.slice(0, 8)}`
+}
+
+function shortUuid(value: string): string {
+  return `${value.slice(0, 8)}…`
+}
+
+/** Review rights are scoped: a module reviewer cannot decide a sibling module. */
+function canReviewModule(moduleUuid: string): boolean {
+  if (!props.canReview) return false
+  if (!props.permissions) return props.canReview
+  if (hasBoardPermission(props.permissions, 'module.submissions.review')) return true
+  return props.permissions.modules.some(
+    (entry) => entry.moduleUuid === moduleUuid && entry.permissions.includes('module.submissions.review'),
+  )
+}
+
+function isPendingReview(submission: AdminSubmission | null): boolean {
+  return submission?.status === 'PENDING_REVIEW'
+}
 
 async function load() {
   loading.value = true
@@ -67,14 +109,15 @@ async function load() {
         boardsApi.listAdminSubmissions(props.boardUuid, { ...query, resourceType: 'PENTEST' }),
       ])
       const fulfilled = results.filter(
-        (result): result is PromiseFulfilledResult<AdminSubmissionListResponse> => result.status === 'fulfilled',
+        (entry): entry is PromiseFulfilledResult<Awaited<ReturnType<typeof boardsApi.listAdminSubmissions>>> =>
+          entry.status === 'fulfilled',
       )
       if (fulfilled.length === 0) {
-        const rejected = results.find((result): result is PromiseRejectedResult => result.status === 'rejected')
+        const rejected = results.find((entry): entry is PromiseRejectedResult => entry.status === 'rejected')
         throw rejected?.reason ?? new Error('No submission source answered.')
       }
       items.value = fulfilled
-        .flatMap((result) => result.value.items)
+        .flatMap((entry) => entry.value.items)
         .sort((left, right) => new Date(right.createdAt).getTime() - new Date(left.createdAt).getTime())
     } else {
       const page = await boardsApi.listAdminSubmissions(props.boardUuid, {
@@ -90,157 +133,349 @@ async function load() {
   }
 }
 
-function openReview(submission: AdminSubmission, next: 'ACCEPT' | 'REJECT') {
-  selected.value = submission
-  decision.value = next
+let evidenceToken = 0
+
+async function loadEvidence(submissionUuid: string) {
+  const token = ++evidenceToken
+  evidenceLoading.value = true
+  evidenceError.value = null
+  evidence.value = null
+  try {
+    const loaded = await boardsApi.getSubmission(props.boardUuid, submissionUuid)
+    if (token !== evidenceToken) return
+    evidence.value = loaded
+  } catch (caught) {
+    if (token !== evidenceToken) return
+    evidenceError.value = caught
+  } finally {
+    if (token === evidenceToken) evidenceLoading.value = false
+  }
+}
+
+function selectSubmission(submission: AdminSubmission) {
+  selectedUuid.value = submission.uuid
+  result.value = null
+  conflict.value = null
+  reviewError.value = null
+  decision.value = null
+  message.value = ''
+  void loadEvidence(submission.uuid)
+}
+
+function closeSelection() {
+  evidenceToken += 1
+  selectedUuid.value = null
+  evidence.value = null
+  evidenceError.value = null
+  evidenceLoading.value = false
+  decision.value = null
   message.value = ''
   reviewError.value = null
 }
 
-async function review() {
-  if (!selected.value) return
+function requestDecision(next: 'ACCEPT' | 'REJECT') {
+  reviewError.value = null
+  message.value = ''
+  decision.value = next
+}
+
+function cancelDecision() {
+  decision.value = null
+  message.value = ''
+}
+
+function replaceInQueue(saved: AdminSubmission) {
+  items.value = items.value.map((entry) => (entry.uuid === saved.uuid ? saved : entry))
+}
+
+async function confirmDecision() {
+  if (!decision.value || !evidence.value) return
+  const submission = evidence.value
   pending.value = true
   reviewError.value = null
+  conflict.value = null
   try {
-    await boardsApi.reviewSubmission(props.boardUuid, selected.value.uuid, createIdempotencyKey(), {
-      decision: decision.value,
-      message: message.value.trim() || null,
-    })
-    selected.value = null
+    const saved = await boardsApi.reviewSubmission(
+      props.boardUuid,
+      submission.uuid,
+      createIdempotencyKey(),
+      { decision: decision.value, message: message.value.trim() || null },
+    )
+    // Only the server response is authoritative: no optimistic award.
+    result.value = saved
+    evidence.value = saved
+    replaceInQueue(saved)
+    decision.value = null
+    message.value = ''
     await load()
   } catch (caught) {
+    decision.value = null
+    if (isApiError(caught) && caught.status === 409) {
+      // Concurrent review or a non-manual submission: show the server's real
+      // state instead of guessing, and re-read both the queue and the evidence.
+      conflict.value = caught
+      await load()
+      await loadEvidence(submission.uuid)
+      return
+    }
     reviewError.value = caught
   } finally {
     pending.value = false
   }
 }
 
-async function download(submissionUuid: string, file: FileRef) {
+async function download(file: FileRef) {
+  if (!selectedUuid.value) return
   downloadError.value = null
+  downloadingFile.value = file.uuid
   try {
-    const response = await filesApi.adminDownloadSubmissionFile(props.boardUuid, submissionUuid, file.uuid)
+    // The backend authorizes, scans and expires the URL; the panel only opens it.
+    const response = await filesApi.adminDownloadSubmissionFile(props.boardUuid, selectedUuid.value, file.uuid)
     window.open(response.url, '_blank', 'noopener,noreferrer')
   } catch (caught) {
     downloadError.value = caught
+  } finally {
+    downloadingFile.value = null
   }
+}
+
+function fileSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KiB`
+  return `${Math.round((bytes / (1024 * 1024)) * 10) / 10} MiB`
 }
 
 void load()
 </script>
 
 <template>
-  <section class="border border-border" aria-labelledby="review-heading">
-    <div class="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3">
-      <div>
-        <h2 id="review-heading" class="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Submissions review</h2>
-        <p class="mt-1 text-xs text-muted-foreground">
-          Scoped by module.submissions.read/review. ACCEPT/REJECT only; no arbitrary score is sent.
+  <section aria-labelledby="review-heading" class="min-w-0">
+    <div class="flex flex-wrap items-start justify-between gap-2 border-b border-border pb-3">
+      <div class="min-w-0">
+        <h2 id="review-heading" class="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+          Submissions review
+        </h2>
+        <p class="mt-1 max-w-3xl text-xs text-muted-foreground">
+          Open a submission to read its answer, then decide. Acceptance is applied by the server exactly once; this
+          panel never sends a score.
         </p>
       </div>
-      <Button variant="outline" size="sm" :disabled="loading" @click="load">Refresh</Button>
+      <Button variant="outline" size="sm" :disabled="loading" @click="load">Refresh queue</Button>
     </div>
-    <div class="space-y-3 px-4 py-4">
-      <div class="flex flex-wrap gap-2">
-        <div class="min-w-44">
-          <Select v-model="moduleFilter" @update:model-value="load">
-            <SelectTrigger><SelectValue /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All permitted modules</SelectItem>
-              <SelectItem v-for="module in visibleModules" :key="module.uuid" :value="module.uuid">{{ module.name }}</SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
-        <div class="min-w-40">
-          <Select v-model="resourceFilter" @update:model-value="load">
-            <SelectTrigger><SelectValue /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">Task + Pentest</SelectItem>
-              <SelectItem value="TASK">Task only</SelectItem>
-              <SelectItem value="PENTEST">Pentest only</SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
-        <div class="min-w-40">
-          <Select v-model="statusFilter" @update:model-value="load">
-            <SelectTrigger><SelectValue /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All statuses</SelectItem>
-              <SelectItem value="PENDING_REVIEW">Waiting review</SelectItem>
-              <SelectItem value="ACCEPTED">Accepted</SelectItem>
-              <SelectItem value="REJECTED">Rejected</SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
+
+    <div class="mt-3 flex flex-wrap gap-2">
+      <div class="min-w-44">
+        <Select v-model="moduleFilter" @update:model-value="load">
+          <SelectTrigger aria-label="Filter by module"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All permitted modules</SelectItem>
+            <SelectItem v-for="module in visibleModules" :key="module.uuid" :value="module.uuid">{{ module.name }}</SelectItem>
+          </SelectContent>
+        </Select>
+      </div>
+      <div class="min-w-40">
+        <Select v-model="resourceFilter" @update:model-value="load">
+          <SelectTrigger aria-label="Filter by resource type"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">Task + Pentest</SelectItem>
+            <SelectItem value="TASK">Task only</SelectItem>
+            <SelectItem value="PENTEST">Pentest only</SelectItem>
+          </SelectContent>
+        </Select>
+      </div>
+      <div class="min-w-40">
+        <Select v-model="statusFilter" @update:model-value="load">
+          <SelectTrigger aria-label="Filter by status"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="PENDING_REVIEW">Waiting review</SelectItem>
+            <SelectItem value="all">All statuses</SelectItem>
+            <SelectItem value="ACCEPTED">Accepted</SelectItem>
+            <SelectItem value="REJECTED">Rejected</SelectItem>
+          </SelectContent>
+        </Select>
+      </div>
+    </div>
+
+    <div class="review-layout mt-4" :class="{ 'review-layout--detail': Boolean(selectedUuid) }">
+      <div class="review-queue min-w-0">
+        <LoadingState v-if="loading" :rows="3" />
+        <ErrorAlert v-else-if="error" :error="error" title="Could not load submissions">
+          <Button variant="ghost" class="mt-2" @click="load">Retry</Button>
+        </ErrorAlert>
+        <EmptyState
+          v-else-if="items.length === 0"
+          title="Nothing in this queue"
+          description="The queue is scoped to the modules you can read and the status filter above."
+        />
+        <ul v-else class="review-queue-list">
+          <li v-for="submission in items" :key="submission.uuid">
+            <button
+              type="button"
+              class="review-queue-item"
+              :class="{ 'review-queue-item--current': selectedUuid === submission.uuid }"
+              :aria-current="selectedUuid === submission.uuid ? 'true' : undefined"
+              @click="selectSubmission(submission)"
+            >
+              <span class="flex min-w-0 flex-wrap items-center gap-2">
+                <span class="min-w-0 break-words text-sm font-medium">{{ submission.subject.name }}</span>
+                <StatusPill :status="submission.status" />
+              </span>
+              <span class="mt-1 block text-xs text-muted-foreground">
+                {{ moduleName(submission.moduleUuid) }} · {{ submission.resourceType === 'PENTEST' ? 'Pentest report' : 'Task submission' }}
+              </span>
+              <span class="mt-0.5 block text-xs text-muted-foreground">
+                {{ formatDateTime(submission.createdAt) }} · {{ submission.files.length }} file(s)
+              </span>
+            </button>
+          </li>
+        </ul>
       </div>
 
-      <ErrorAlert v-if="downloadError" :error="downloadError" title="Download failed" />
-      <LoadingState v-if="loading" :rows="2" />
-      <ErrorAlert v-else-if="error" :error="error" title="Could not load submissions" />
-      <EmptyState v-else-if="items.length === 0" title="No submissions in scope" description="The list is scoped to modules you can read." />
-      <div v-else class="overflow-x-auto border border-border">
-        <Table>
-          <TableHeader>
-            <TableRow class="border-border hover:bg-transparent">
-              <TableHead>Subject</TableHead>
-              <TableHead>Status</TableHead>
-              <TableHead>Created</TableHead>
-              <TableHead>Files</TableHead>
-              <TableHead class="text-right">Review</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            <TableRow v-for="submission in items" :key="submission.uuid">
-              <TableCell>
-                <span class="text-sm">{{ submission.subject.name }}</span>
-                <span class="block text-xs text-muted-foreground">{{ submission.subject.type }} · {{ submission.moduleUuid }}</span>
-              </TableCell>
-              <TableCell><StatusPill :status="submission.status" /></TableCell>
-              <TableCell class="whitespace-nowrap text-xs text-muted-foreground">{{ formatDateTime(submission.createdAt) }}</TableCell>
-              <TableCell class="text-xs">
-                <button
-                  v-for="file in submission.files"
-                  :key="file.uuid"
-                  class="block text-left underline decoration-border underline-offset-4"
-                  @click="download(submission.uuid, file)"
-                >
-                  {{ file.filename }}
-                </button>
-                <span v-if="submission.files.length === 0" class="text-muted-foreground">—</span>
-              </TableCell>
-              <TableCell class="text-right">
-                <div v-if="canReview && submission.status === 'PENDING_REVIEW'" class="flex justify-end gap-1">
-                  <Button variant="outline" size="sm" @click="openReview(submission, 'ACCEPT')">Accept</Button>
-                  <Button variant="destructive" size="sm" @click="openReview(submission, 'REJECT')">Reject</Button>
+      <div class="review-detail min-w-0">
+        <Button variant="ghost" size="sm" class="review-back mb-2" @click="closeSelection">← Back to queue</Button>
+
+        <EmptyState
+          v-if="!selectedUuid"
+          title="Select a submission"
+          description="The answer text and its files appear here, before any decision control."
+        />
+        <template v-else>
+          <LoadingState v-if="evidenceLoading" :rows="4" />
+          <div v-else-if="evidenceError" class="space-y-2">
+            <ErrorAlert :error="evidenceError" title="Could not read the submission evidence" />
+            <p class="text-xs text-muted-foreground">
+              The verdict controls stay hidden until the authorized evidence read succeeds.
+            </p>
+            <Button variant="outline" size="sm" @click="loadEvidence(String(selectedUuid))">Retry evidence read</Button>
+          </div>
+          <template v-else-if="evidence">
+            <div class="space-y-4 border border-border p-4">
+              <div class="flex flex-wrap items-start justify-between gap-2">
+                <div class="min-w-0">
+                  <h3 class="text-base font-semibold">{{ evidence.subject.name }}</h3>
+                  <p class="mt-1 text-xs text-muted-foreground">
+                    {{ moduleName(evidence.moduleUuid) }}
+                    <template v-if="evidence.taskUuid"> · task {{ shortUuid(evidence.taskUuid) }}</template>
+                    · {{ evidence.resourceType === 'PENTEST' ? 'Pentest report' : 'Task submission' }}
+                  </p>
+                  <p class="mt-0.5 text-xs text-muted-foreground">
+                    Submitted {{ formatDateTime(evidence.createdAt) }}
+                    <template v-if="evidence.reviewedAt"> · reviewed {{ formatDateTime(evidence.reviewedAt) }}</template>
+                  </p>
                 </div>
-                <span v-else class="text-xs text-muted-foreground">—</span>
-              </TableCell>
-            </TableRow>
-          </TableBody>
-        </Table>
+                <StatusPill :status="evidence.status" />
+              </div>
+
+              <div>
+                <h4 class="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Submitted answer</h4>
+                <div
+                  v-if="evidence.text"
+                  class="mt-2 max-h-96 overflow-y-auto whitespace-pre-wrap break-words border border-border bg-muted/40 p-3 font-mono text-xs leading-5"
+                >
+                  {{ evidence.text }}
+                </div>
+                <p v-else class="mt-2 text-sm text-muted-foreground">No text answer was submitted.</p>
+              </div>
+
+              <div>
+                <h4 class="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Submitted files</h4>
+                <p v-if="evidence.files.length === 0" class="mt-2 text-sm text-muted-foreground">No files were submitted.</p>
+                <ul v-else class="mt-2 space-y-2">
+                  <li
+                    v-for="file in evidence.files"
+                    :key="file.uuid"
+                    class="flex flex-wrap items-center justify-between gap-2 border border-border px-3 py-2"
+                  >
+                    <span class="min-w-0">
+                      <span class="block break-words text-sm">{{ file.filename }}</span>
+                      <span class="block text-xs text-muted-foreground">
+                        {{ file.contentType }} · {{ fileSize(file.size) }} · sha256 {{ file.sha256.slice(0, 12) }}…
+                      </span>
+                    </span>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      :disabled="downloadingFile === file.uuid"
+                      @click="download(file)"
+                    >
+                      {{ downloadingFile === file.uuid ? 'Opening…' : 'Download' }}
+                    </Button>
+                  </li>
+                </ul>
+                <p class="mt-2 text-xs text-muted-foreground">
+                  Downloads use a short-lived authorized URL. The backend enforces scan and access constraints; this panel
+                  never proxies or caches file content.
+                </p>
+                <ErrorAlert v-if="downloadError" :error="downloadError" title="Download failed" class="mt-2" />
+              </div>
+
+              <div v-if="evidence.message || evidence.scoreAwarded != null">
+                <h4 class="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Review record</h4>
+                <p v-if="evidence.scoreAwarded != null" class="mt-1 text-sm">Awarded {{ evidence.scoreAwarded }} points.</p>
+                <p v-if="evidence.message" class="mt-1 whitespace-pre-wrap break-words text-sm">{{ evidence.message }}</p>
+              </div>
+            </div>
+
+            <div v-if="result" class="mt-3 border border-status-success-border bg-status-success-surface px-4 py-3 text-sm">
+              <p class="font-medium">{{ result.status === 'ACCEPTED' ? 'Accepted by the server' : 'Rejected by the server' }}</p>
+              <p class="mt-1 text-xs text-muted-foreground">
+                Status {{ result.status }}<template v-if="result.scoreAwarded != null"> · {{ result.scoreAwarded }} points awarded</template>.
+                The queue was refreshed from the server.
+              </p>
+            </div>
+
+            <ErrorAlert v-if="conflict" :error="conflict" title="The submission changed on the server" class="mt-3">
+              <p class="mt-1 text-xs">
+                Another reviewer may have decided it, or the task is checked automatically. The queue and this submission
+                were re-read from the server; decide again only if it is still waiting for review.
+              </p>
+            </ErrorAlert>
+            <ErrorAlert v-if="reviewError" :error="reviewError" title="Review failed" class="mt-3" />
+
+            <div
+              v-if="canReviewModule(evidence.moduleUuid) && isPendingReview(evidence)"
+              class="mt-4 flex flex-wrap gap-2 border-t border-border pt-4"
+            >
+              <Button variant="outline" @click="requestDecision('ACCEPT')">Accept…</Button>
+              <Button variant="outline" @click="requestDecision('REJECT')">Reject…</Button>
+            </div>
+            <p
+              v-else-if="isPendingReview(evidence) && !canReviewModule(evidence.moduleUuid)"
+              class="mt-4 text-xs text-muted-foreground"
+            >
+              You can read this submission but not decide it: reviewing needs the scoped review permission for its module.
+            </p>
+          </template>
+        </template>
       </div>
     </div>
 
-    <Dialog :open="Boolean(selected)" @update:open="(open) => { if (!open) selected = null }">
-      <DialogContent class="rounded-none border-border bg-black">
+    <Dialog :open="Boolean(decision)" @update:open="(open) => { if (!open) cancelDecision() }">
+      <DialogContent class="rounded-none border-border bg-background">
         <DialogHeader>
-          <DialogTitle>{{ decision === 'ACCEPT' ? 'Accept submission' : 'Reject submission' }}</DialogTitle>
+          <DialogTitle>{{ decision === 'ACCEPT' ? 'Accept this submission?' : 'Reject this submission?' }}</DialogTitle>
           <DialogDescription>
-            This changes acceptance only. ACCEPT awards the task points exactly once; no score override is sent.
+            <template v-if="decision === 'ACCEPT'">
+              Acceptance awards the task points exactly once, on the server. No score override is sent.
+            </template>
+            <template v-else>
+              Rejection closes this submission without an award. The participant keeps the ability to submit again if the
+              task allows it.
+            </template>
           </DialogDescription>
         </DialogHeader>
-        <form class="space-y-4" novalidate @submit.prevent="review">
-          <ErrorAlert v-if="reviewError" :error="reviewError" title="Review failed" />
-          <FormField label="Review message (optional)" for-id="review-message" hint="At most 2000 characters.">
+        <form class="space-y-4" novalidate @submit.prevent="confirmDecision">
+          <FormField
+            label="Review message (optional)"
+            for-id="review-message"
+            hint="At most 2000 characters. Shown to the participant."
+          >
             <Textarea id="review-message" v-model="message" rows="3" maxlength="2000" />
           </FormField>
           <DialogFooter>
-            <Button type="button" variant="ghost" :disabled="pending" @click="selected = null">Cancel</Button>
-            <Button
-              type="submit"
-              :variant="decision === 'REJECT' ? 'destructive' : 'default'"
-              :disabled="pending"
-            >
-              {{ pending ? 'Saving…' : decision === 'ACCEPT' ? 'Accept submission' : 'Reject submission' }}
+            <Button type="button" variant="ghost" :disabled="pending" @click="cancelDecision">Cancel</Button>
+            <Button type="submit" :disabled="pending">
+              {{ pending ? 'Saving…' : decision === 'ACCEPT' ? 'Confirm accept' : 'Confirm reject' }}
             </Button>
           </DialogFooter>
         </form>
@@ -248,3 +483,68 @@ void load()
     </Dialog>
   </section>
 </template>
+
+<style scoped>
+/*
+ * Queue and evidence are one workspace on wide screens and two views on a
+ * phone: opening a submission hides the queue, and the Back control returns to
+ * it. Decision controls always come after the readable evidence.
+ */
+.review-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.review-queue-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.review-queue-item {
+  display: block;
+  width: 100%;
+  border: 1px solid var(--border);
+  padding: 8px 12px;
+  text-align: left;
+  color: var(--foreground);
+}
+
+.review-queue-item:hover {
+  background: var(--muted);
+}
+
+.review-queue-item--current {
+  border-color: var(--ring);
+  background: var(--muted);
+}
+
+.review-back {
+  display: none;
+}
+
+@container workspace (max-width: 999px) {
+  .review-layout--detail .review-queue {
+    display: none;
+  }
+
+  .review-back {
+    display: inline-flex;
+  }
+}
+
+@container workspace (min-width: 1000px) {
+  .review-layout {
+    grid-template-columns: 320px minmax(0, 1fr);
+  }
+
+  .review-back {
+    display: none;
+  }
+}
+</style>

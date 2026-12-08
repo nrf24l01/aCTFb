@@ -19,7 +19,7 @@ function mountCard(module: ModuleListItem) {
   return mount(ModuleCard, {
     props: { module },
     global: {
-      stubs: { RouterLink: { props: ['to'], template: '<a><slot /></a>' } },
+      stubs: { RouterLink: { props: ['to'], template: '<a :data-to="to"><slot /></a>' } },
     },
   })
 }
@@ -80,5 +80,60 @@ describe('ModuleCard task progress', () => {
     expect(empty.text()).toContain('0/0 solved')
     expect(empty.text()).not.toContain('Complete')
     empty.unmount()
+  })
+})
+
+describe('ModuleCard module selection', () => {
+  it('opens the shared task workspace for a TASKS module', () => {
+    const wrapper = mountCard(baseModule)
+
+    expect(wrapper.get('a').attributes('data-to')).toBe('/boards/board-1/modules/module-1')
+    expect(wrapper.text()).toContain('Flag challenges')
+    wrapper.unmount()
+  })
+
+  it('keeps the native Pentest and Attack/Defense routes', () => {
+    const pentest = mountCard({ ...baseModule, type: 'PENTEST', allowedTaskTypes: ['PENTEST_REPORT'] })
+    expect(pentest.get('a').attributes('data-to')).toBe('/boards/board-1/modules/module-1/pentest')
+    expect(pentest.text()).toContain('Pentest')
+    pentest.unmount()
+
+    const attackDefense = mountCard({ ...baseModule, type: 'ATTACK_DEFENSE', allowedTaskTypes: ['EXPLOIT'] })
+    expect(attackDefense.get('a').attributes('data-to')).toBe(
+      '/boards/board-1/modules/module-1/attack-defense',
+    )
+    expect(attackDefense.text()).toContain('Attack & Defense')
+    attackDefense.unmount()
+  })
+
+  it('never prints raw module or task enums', () => {
+    const wrapper = mountCard({ ...baseModule, type: 'TASKS', allowedTaskTypes: ['MANUAL'] })
+    const text = wrapper.text()
+
+    expect(text).not.toContain('TASKS')
+    expect(text).not.toContain('MANUAL')
+    expect(text).toContain('Manual review')
+    wrapper.unmount()
+  })
+
+  it('shows a lifecycle pill only when the module is not active', () => {
+    const active = mountCard(baseModule)
+    expect(active.text()).not.toContain('Active')
+    active.unmount()
+
+    const finished = mountCard({ ...baseModule, status: 'FINISHED' })
+    expect(finished.text()).toContain('Finished')
+    finished.unmount()
+  })
+
+  it('wraps a long module name inside the link', () => {
+    const name = 'Очень длинное название модуля для проверки переноса строк в селекторе'
+    const wrapper = mountCard({ ...baseModule, name })
+
+    const title = wrapper.findAll('h3').find((heading) => heading.text() === name)
+    expect(title).toBeDefined()
+    expect(title!.classes()).toContain('break-words')
+    expect(title!.classes()).not.toContain('truncate')
+    wrapper.unmount()
   })
 })

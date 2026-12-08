@@ -305,7 +305,22 @@ test.describe('shared Markdown renderer', () => {
       Number.parseFloat(getComputedStyle(element).borderLeftWidth))).toBeGreaterThanOrEqual(2)
     const link = page.locator('#fixture-reader a').first()
     expect(await link.evaluate((element) => getComputedStyle(element).textDecorationLine)).toContain('underline')
-    expect(await link.evaluate((element) => getComputedStyle(element).color)).toBe('rgb(156, 207, 216)')
+    // Theme role replaces the superseded fixed Rosé Pine colour. Verify both
+    // exact semantic-token consumption and real rendered contrast on each theme.
+    for (const theme of ['industrial', 'graphite']) {
+      await page.evaluate((id) => { document.documentElement.dataset.theme = id }, theme)
+      const expected = await page.evaluate(() => {
+        const probe = document.createElement('span')
+        probe.style.color = 'var(--link)'
+        document.body.append(probe)
+        const color = getComputedStyle(probe).color
+        probe.remove()
+        return { color, background: getComputedStyle(document.body).backgroundColor }
+      })
+      const actual = await link.evaluate((element) => getComputedStyle(element).color)
+      expect(actual).toBe(expected.color)
+      expect(contrast(actual, expected.background)).toBeGreaterThanOrEqual(4.5)
+    }
 
     // Inline code and fenced blocks keep their own surface, and code scrolls
     // locally instead of widening the document.

@@ -1,15 +1,14 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { Button } from '@/components/ui/button'
-import { Badge } from '@/components/ui/badge'
+import { Input } from '@/components/ui/input'
 import EmptyState from '@/components/layout/EmptyState.vue'
 import ErrorAlert from '@/components/layout/ErrorAlert.vue'
 import LoadingState from '@/components/layout/LoadingState.vue'
 import PageContainer from '@/components/layout/PageContainer.vue'
 import PageHeader from '@/components/layout/PageHeader.vue'
 import StatusPill from '@/components/layout/StatusPill.vue'
-import BoardSettingsDialog from '@/features/admin/components/BoardSettingsDialog.vue'
 import { boardsApi } from '@/features/boards/api/boards'
 import { useSession } from '@/features/auth/session'
 import { accessModeLabel, participationLabel } from '@/features/boards/accessMode'
@@ -24,42 +23,46 @@ const items = ref<Board[]>([])
 const total = ref(0)
 const loading = ref(false)
 const error = ref<unknown>(null)
-const createOpen = ref(false)
+const query = ref(typeof route.query.q === 'string' ? route.query.q : '')
+let requestId = 0
+onBeforeUnmount(() => { requestId += 1 })
 
 const hasMore = computed(() => items.value.length < total.value)
 
 async function load(reset = true) {
   if (!isAdmin.value) return
+  const id = ++requestId
   loading.value = true
   error.value = null
   try {
     const page = await boardsApi.listAdminBoards({
       limit: 50,
       offset: reset ? 0 : items.value.length,
-      query: typeof route.query.q === 'string' ? route.query.q : undefined,
+      query: query.value.trim() || undefined,
     })
+    if (id !== requestId) return
     items.value = reset ? page.items : [...items.value, ...page.items]
     total.value = page.total
   } catch (caught) {
-    error.value = caught
+    if (id === requestId) error.value = caught
   } finally {
-    loading.value = false
+    if (id === requestId) loading.value = false
   }
 }
 
-function onCreated(_board: Board) {
-  void load(true)
-}
-
-void load()
+watch(() => state.user?.uuid, () => {
+  requestId += 1
+  items.value = []
+  total.value = 0
+  void load()
+}, { immediate: true })
 </script>
 
 <template>
   <PageContainer>
-    <PageHeader title="Admin boards" description="Create and manage boards. Global administrator only.">
+    <PageHeader title="Boards">
       <template #actions>
-        <Button v-if="isAdmin" :disabled="loading" @click="createOpen = true">Create board</Button>
-        <Button v-if="isAdmin" variant="outline" :disabled="loading" @click="load(true)">Refresh</Button>
+        <Button v-if="isAdmin" as-child><RouterLink to="/admin/boards/new">Create board</RouterLink></Button>
       </template>
     </PageHeader>
 
@@ -70,6 +73,10 @@ void load()
     />
 
     <template v-else>
+      <form class="mb-5 flex flex-wrap items-center gap-2" @submit.prevent="load(true)">
+        <Input v-model="query" type="search" aria-label="Search boards" placeholder="Search boards" :maxlength="128" class="max-w-sm" />
+        <Button type="submit" variant="outline" :disabled="loading">Search</Button>
+      </form>
       <LoadingState v-if="loading && items.length === 0" />
       <ErrorAlert v-else-if="error" :error="error" title="Could not load admin boards">
         <Button variant="ghost" class="mt-2" @click="load(true)">Retry</Button>
@@ -77,32 +84,34 @@ void load()
       <EmptyState
         v-else-if="items.length === 0"
         title="No boards"
-        description="Create a private individual board, add a TASKS module and a FLAG task, then publish."
+        :description="query.trim() ? 'Try another board name.' : 'Create a board, add its modules and publish when the content is ready.'"
       >
-        <Button @click="createOpen = true">Create board</Button>
+        <Button as-child><RouterLink to="/admin/boards/new">Create board</RouterLink></Button>
       </EmptyState>
 
-      <div v-else class="space-y-2">
+      <div v-else>
+        <div class="hidden grid-cols-[minmax(0,1fr)_8rem_9rem_8rem_5rem] gap-4 border-b border-border px-3 py-2 text-sm text-muted-foreground lg:grid" aria-hidden="true">
+          <span>Board</span><span>State</span><span>Access</span><span>Participation</span><span class="text-right">Modules</span>
+        </div>
         <RouterLink
           v-for="board in items"
           :key="board.uuid"
           :to="`/admin/boards/${board.uuid}`"
-          class="block border border-border bg-black px-4 py-3 hover:border-muted-foreground focus-visible:outline-offset-4"
+          class="grid min-w-0 gap-3 border-b border-border px-3 py-3 hover:bg-muted focus-visible:outline-offset-2 lg:grid-cols-[minmax(0,1fr)_8rem_9rem_8rem_5rem] lg:items-center lg:gap-4"
         >
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 class="font-semibold">{{ board.name }}</h2>
-              <p class="text-xs text-muted-foreground">{{ board.slug }} · {{ accessModeLabel(board.accessMode) }}</p>
-            </div>
-            <StatusPill :status="board.status" />
+          <div class="min-w-0">
+            <h2 class="break-words text-base font-semibold">{{ board.name }}</h2>
+            <p class="break-words text-sm text-muted-foreground">{{ board.slug }}</p>
+            <p v-if="board.startsAt || board.endsAt" class="mt-1 text-xs text-muted-foreground">
+              <span v-if="board.startsAt">{{ formatDateTime(board.startsAt) }}</span>
+              <span v-if="board.startsAt && board.endsAt"> – </span>
+              <span v-if="board.endsAt">{{ formatDateTime(board.endsAt) }}</span>
+            </p>
           </div>
-          <div class="mt-2 flex flex-wrap items-center gap-2">
-            <Badge variant="outline" class="rounded-none">{{ participationLabel(board.participationMode) }}</Badge>
-            <Badge variant="outline" class="rounded-none">{{ accessModeLabel(board.accessMode) }}</Badge>
-            <Badge variant="outline" class="rounded-none">{{ board.rating.visibility }}</Badge>
-            <span class="text-xs text-muted-foreground">{{ plural(board.modulesCount, 'module') }}</span>
-            <span class="text-xs text-muted-foreground">{{ formatDateTime(board.startsAt) }} → {{ formatDateTime(board.endsAt) }}</span>
-          </div>
+          <StatusPill :status="board.status" />
+          <span class="text-sm text-muted-foreground">{{ accessModeLabel(board.accessMode) }}</span>
+          <span class="text-sm text-muted-foreground">{{ participationLabel(board.participationMode) }}</span>
+          <span class="text-sm tabular-nums lg:text-right"><span class="lg:hidden">{{ plural(board.modulesCount, 'module') }}</span><span class="hidden lg:inline">{{ board.modulesCount }}</span></span>
         </RouterLink>
         <Button v-if="hasMore" variant="outline" :disabled="loading" @click="load(false)">
           {{ loading ? 'Loading…' : 'Load more' }}
@@ -110,6 +119,5 @@ void load()
       </div>
     </template>
 
-    <BoardSettingsDialog v-model:open="createOpen" :can-manage-access-groups="true" @saved="onCreated" />
   </PageContainer>
 </template>

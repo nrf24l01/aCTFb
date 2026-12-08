@@ -7,12 +7,14 @@ import ErrorAlert from '@/components/layout/ErrorAlert.vue'
 import FormField from '@/components/layout/FormField.vue'
 import { requestPasswordReset } from '@/features/auth/api/auth'
 import { validateEmail } from '@/features/auth/validation'
+import { passwordResetRequestMessage } from './authMessaging'
 
 const email = ref('')
 const problem = ref<string | undefined>()
 const pending = ref(false)
 const error = ref<unknown>(null)
 const sent = ref(false)
+const sentMessage = ref<string | null>(null)
 
 async function submit() {
   problem.value = validateEmail(email.value.trim())
@@ -21,7 +23,8 @@ async function submit() {
   pending.value = true
   error.value = null
   try {
-    await requestPasswordReset({ email: email.value.trim() })
+    const response = await requestPasswordReset({ email: email.value.trim() })
+    sentMessage.value = passwordResetRequestMessage(response)
     sent.value = true
   } catch (caught) {
     error.value = caught
@@ -33,16 +36,14 @@ async function submit() {
 
 <template>
   <div class="space-y-6">
-    <div>
-      <h1 class="text-2xl font-semibold">Reset password</h1>
+    <header>
+      <h1 class="text-2xl font-semibold tracking-tight">Reset password</h1>
       <p class="mt-1 text-sm text-muted-foreground">Request a single-use reset link by email.</p>
-    </div>
+    </header>
 
-    <Alert v-if="sent" class="rounded-none border-pine/60 bg-black">
+    <Alert v-if="sent" class="rounded-none border-status-success-border bg-status-success-surface">
       <AlertTitle>Request accepted</AlertTitle>
-      <AlertDescription>
-        If an account exists for that address, a reset email is on its way. The response is the same for every address.
-      </AlertDescription>
+      <AlertDescription class="text-status-success-ink">{{ sentMessage }}</AlertDescription>
     </Alert>
 
     <ErrorAlert v-if="error" :error="error" title="Could not request a reset" />

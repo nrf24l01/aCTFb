@@ -1,11 +1,10 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { ChevronLeftIcon } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import EmptyState from '@/components/layout/EmptyState.vue'
 import ErrorAlert from '@/components/layout/ErrorAlert.vue'
@@ -13,12 +12,17 @@ import FormField from '@/components/layout/FormField.vue'
 import LoadingState from '@/components/layout/LoadingState.vue'
 import PageContainer from '@/components/layout/PageContainer.vue'
 import PageHeader from '@/components/layout/PageHeader.vue'
+import ConfirmDialog from '@/components/layout/ConfirmDialog.vue'
+import AdminSection from '@/features/admin/platform/AdminSection.vue'
+import OperatorLoadFailure from '@/features/admin/platform/OperatorLoadFailure.vue'
+import TemplateAllowlistPanel from '@/features/admin/platform/templates/TemplateAllowlistPanel.vue'
+import TemplateVersionsPanel from '@/features/admin/platform/templates/TemplateVersionsPanel.vue'
+import { buildAllowlistRequest } from '@/features/admin/platform/templates/allowlistPayload'
 import { templatesApi } from '@/features/templates/api'
 import { integrationsApi } from '@/features/integrations/api'
 import { isApiError } from '@/shared/api/errors'
 import { fileToBase64 } from '@/shared/lib/base64'
 import { validateRelativePath } from '@/features/templates/validation'
-import { formatDateTime } from '@/shared/lib/format'
 import type {
   DeploymentTemplate,
   DeploymentTemplateAllowlist,
@@ -52,30 +56,66 @@ const toVersion = ref('')
 const diff = ref<DeploymentTemplateDiff | null>(null)
 const publishOpen = ref(false)
 const versionNote = ref('')
-const allowlistVersion = ref('')
-const allowlistKind = ref<'VM' | 'CONTAINER'>('CONTAINER')
-const allowlistIntegration = ref('')
-const allowlistBoard = ref('')
-const allowlistModule = ref('')
 const allowlistError = ref<unknown>(null)
 const allowlistPending = ref(false)
-// Allowlists bind a published version to a live integration target, so they
-// only exist while runtime instances and integrations are enabled. The template
-// catalog itself stays usable without them.
-const allowlistUnavailable = ref(false)
+const revokeTarget = ref<DeploymentTemplateAllowlist | null>(null)
+const allowlistUnavailableReason = ref<'disabled' | 'not-routed' | 'forbidden' | null>(null)
+
+const allowlistForm = reactive({
+  version: '',
+  kind: 'CONTAINER' as 'VM' | 'CONTAINER',
+  integration: '',
+  board: '',
+  module: '',
+})
 
 const fileInputKey = ref(0)
+const savedSnapshot = ref({ yaml: '', files: '[]' })
+let loadToken = 0
+
+const dirty = computed(
+  () => savedSnapshot.value.yaml !== yaml.value || savedSnapshot.value.files !== JSON.stringify(files.value),
+)
+
+function takeSnapshot() {
+  savedSnapshot.value = { yaml: yaml.value, files: JSON.stringify(files.value) }
+}
+
+function resetTemplateState() {
+  template.value = null
+  draft.value = null
+  yaml.value = ''
+  files.value = []
+  versions.value = []
+  allowlists.value = []
+  integrations.value = []
+  validation.value = null
+  preview.value = null
+  actionError.value = null
+  diff.value = null
+  fromVersion.value = ''
+  toVersion.value = ''
+  allowlistError.value = null
+  allowlistUnavailableReason.value = null
+  allowlistForm.version = ''
+  allowlistForm.integration = ''
+  allowlistForm.board = ''
+  allowlistForm.module = ''
+  takeSnapshot()
+}
 
 async function load() {
+  const token = ++loadToken
   loading.value = true
   error.value = null
-  allowlistUnavailable.value = false
+  resetTemplateState()
   try {
     const [loadedTemplate, loadedDraft, versionPage] = await Promise.all([
       templatesApi.get(templateUuid.value),
       templatesApi.getDraft(templateUuid.value),
       templatesApi.listVersions(templateUuid.value, 100, 0),
     ])
+    if (token !== loadToken) return
     template.value = loadedTemplate
     draft.value = loadedDraft
     yaml.value = loadedDraft.manifestYaml
@@ -85,27 +125,35 @@ async function load() {
       fromVersion.value = String(versions.value[1].version)
       toVersion.value = String(versions.value[0].version)
     }
-    if (versions.value.length > 0 && !allowlistVersion.value) allowlistVersion.value = versions.value[0].uuid
+    if (versions.value.length > 0) allowlistForm.version = versions.value[0].uuid
+    takeSnapshot()
     try {
       const [allowlistResponse, integrationPage] = await Promise.all([
         templatesApi.listAllowlists(templateUuid.value),
         integrationsApi.list(100, 0),
       ])
+      if (token !== loadToken) return
       allowlists.value = allowlistResponse.items
       integrations.value = integrationPage.items
     } catch (caught) {
-      // Runtime-gated sub-resources: a 404/403 here means the deployment does
-      // not expose them. That is an operator state, not a template error.
-      if (isApiError(caught) && (caught.status === 404 || caught.status === 403 || caught.code === 'FEATURE_DISABLED')) {
-        allowlistUnavailable.value = true
+      if (token !== loadToken) return
+      if (isApiError(caught) && caught.code === 'FEATURE_DISABLED') {
+        allowlistUnavailableReason.value = 'disabled'
+      } else if (isApiError(caught) && caught.status === 403) {
+        allowlistUnavailableReason.value = 'forbidden'
+      } else if (isApiError(caught) && caught.status === 404) {
+        // The allowlist routes are only registered with runtime instances
+        // enabled. A 404 here is reported as "not routed", never as an empty
+        // allowlist and never as a disabled template catalog.
+        allowlistUnavailableReason.value = 'not-routed'
       } else {
         throw caught
       }
     }
   } catch (caught) {
-    error.value = caught
+    if (token === loadToken) error.value = caught
   } finally {
-    loading.value = false
+    if (token === loadToken) loading.value = false
   }
 }
 
@@ -124,6 +172,7 @@ async function saveDraft(): Promise<boolean> {
     })
     files.value = [...draft.value.files]
     yaml.value = draft.value.manifestYaml
+    takeSnapshot()
     return true
   } catch (caught) {
     actionError.value = caught
@@ -216,17 +265,9 @@ async function createAllowlist() {
   allowlistError.value = null
   allowlistPending.value = true
   try {
-    const version = versions.value.find((item) => item.uuid === allowlistVersion.value)
-    if (!version) throw new Error('Choose a published version.')
-    if (!allowlistIntegration.value) throw new Error('Choose an integration target.')
-    if (!allowlistBoard.value.trim()) throw new Error('Enter the board UUID this allowlist applies to.')
-    if (allowlistModule.value.trim() && !allowlistBoard.value.trim()) throw new Error('A module UUID requires a board UUID.')
-    await templatesApi.createAllowlist(templateUuid.value, {
-      templateVersionUuid: version.uuid,
-      boardUuid: allowlistBoard.value.trim(),
-      ...(allowlistModule.value.trim() ? { moduleUuid: allowlistModule.value.trim() } : {}),
-      targets: [{ kind: allowlistKind.value, integrationUuid: allowlistIntegration.value }],
-    })
+    const payload = buildAllowlistRequest(allowlistForm, versions.value)
+    if (!payload.ok) throw new Error(payload.message)
+    await templatesApi.createAllowlist(templateUuid.value, payload.body)
     allowlists.value = (await templatesApi.listAllowlists(templateUuid.value)).items
   } catch (caught) {
     allowlistError.value = caught
@@ -235,10 +276,13 @@ async function createAllowlist() {
   }
 }
 
-async function revokeAllowlist(allowlistUuid: string) {
+async function revokeAllowlist() {
+  const entry = revokeTarget.value
+  if (!entry) return
   allowlistError.value = null
   try {
-    await templatesApi.revokeAllowlist(templateUuid.value, allowlistUuid)
+    await templatesApi.revokeAllowlist(templateUuid.value, entry.uuid)
+    revokeTarget.value = null
     allowlists.value = (await templatesApi.listAllowlists(templateUuid.value)).items
   } catch (caught) {
     allowlistError.value = caught
@@ -247,12 +291,12 @@ async function revokeAllowlist(allowlistUuid: string) {
 
 const integrationOptions = computed(() =>
   integrations.value.filter((item) => {
-    if (item.kind) return item.kind === allowlistKind.value
-    return allowlistKind.value === 'VM' ? item.type === 'PROXMOX' : item.type === 'CONTAINER'
+    if (item.kind) return item.kind === allowlistForm.kind
+    return allowlistForm.kind === 'VM' ? item.type === 'PROXMOX' : item.type === 'CONTAINER'
   }),
 )
 
-void load()
+watch(templateUuid, () => { void load() }, { immediate: true })
 </script>
 
 <template>
@@ -266,184 +310,165 @@ void load()
         Templates
       </RouterLink>
     </div>
-    <PageHeader :title="template?.name ?? 'Template'" :description="template?.slug ?? templateUuid">
+
+    <PageHeader :title="template?.name ?? 'Template'">
+      <template #description>
+        <span class="font-mono">{{ template?.slug ?? templateUuid }}</span>
+        <span v-if="dirty" class="ml-2 text-status-attention-ink">Unsaved changes</span>
+      </template>
       <template #actions>
-        <Button variant="outline" :disabled="busy" @click="saveDraft">Save draft</Button>
-        <Button variant="outline" :disabled="busy" @click="validate">Validate</Button>
-        <Button variant="outline" :disabled="busy" @click="runPreview">Preview</Button>
-        <Button :disabled="busy" @click="publishOpen = true">Publish</Button>
+        <Button variant="outline" :disabled="busy || loading || Boolean(error)" @click="saveDraft">Save draft</Button>
+        <Button variant="outline" :disabled="busy || loading || Boolean(error)" @click="validate">Validate</Button>
+        <Button variant="outline" :disabled="busy || loading || Boolean(error)" @click="runPreview">Preview plan</Button>
+        <Button :disabled="busy || loading || Boolean(error)" @click="publishOpen = true">Publish</Button>
       </template>
     </PageHeader>
+
     <LoadingState v-if="loading" :rows="6" />
-    <ErrorAlert v-else-if="error" :error="error" title="Could not load template" />
+    <OperatorLoadFailure
+      v-else-if="error"
+      :error="error"
+      feature="deployment template authoring"
+      title="Could not load template"
+      disabled-title="Template authoring is disabled"
+    >
+      <Button variant="ghost" class="mt-2" @click="load">Retry</Button>
+    </OperatorLoadFailure>
+
     <div v-else class="space-y-6">
       <ErrorAlert v-if="actionError" :error="actionError" title="Template action failed" />
-      <section class="border border-border">
-        <div class="border-b border-border px-4 py-3">
-          <h2 class="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Manifest YAML</h2>
-        </div>
-        <Textarea v-model="yaml" rows="18" class="rounded-none font-mono" aria-label="Template manifest YAML" />
-      </section>
 
-      <section class="border border-border">
-        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3">
-          <div>
-            <h2 class="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Package files</h2>
-            <p class="mt-1 text-xs text-muted-foreground">Bounded relative paths only; no traversal, symlink or arbitrary upload.</p>
-          </div>
+      <AdminSection
+        title="Manifest YAML"
+        description="One draft manifest. Saving keeps the draft; validating or previewing never publishes and never applies anything."
+      >
+        <Textarea
+          v-model="yaml"
+          rows="18"
+          class="rounded-none font-mono"
+          aria-label="Template manifest YAML"
+          spellcheck="false"
+        />
+      </AdminSection>
+
+      <AdminSection
+        title="Package files"
+        description="Bounded relative paths only: no traversal, symlink or arbitrary upload. Files belong to the draft, not to a published version."
+      >
+        <template #actions>
           <Input :key="fileInputKey" type="file" multiple class="max-w-sm" @change="addFiles" />
-        </div>
-        <div class="space-y-2 px-4 py-4">
-          <EmptyState v-if="files.length === 0" title="No package files" description="Add files that the bounded manifest references." />
-          <div v-for="(file, index) in files" :key="index" class="flex flex-wrap items-center gap-2 border border-border px-3 py-2">
-            <Input v-model="file.path" class="min-w-64 flex-1" aria-label="Package file path" />
+        </template>
+        <EmptyState
+          v-if="files.length === 0"
+          title="No package files"
+          description="Add files that the bounded manifest references."
+        />
+        <div v-else class="space-y-2">
+          <div
+            v-for="(file, index) in files"
+            :key="index"
+            class="flex flex-wrap items-center gap-2 border border-border px-3 py-2"
+          >
+            <Input v-model="file.path" class="min-w-0 flex-1" aria-label="Package file path" />
             <span class="text-xs text-muted-foreground">{{ file.contentBase64.length }} base64 bytes</span>
-            <Button variant="destructive" size="sm" @click="removeFile(index)">Remove</Button>
+            <Button variant="ghost" size="sm" class="text-destructive" @click="removeFile(index)">
+              Remove
+            </Button>
           </div>
         </div>
-      </section>
+      </AdminSection>
 
-      <section v-if="validation" class="border border-border">
-        <div class="border-b border-border px-4 py-3">
-          <h2 class="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
-            Validation: {{ validation.valid ? 'valid' : 'invalid' }}
-          </h2>
-        </div>
-        <div class="space-y-2 px-4 py-4 text-sm">
-          <p v-if="validation.findings.length === 0" class="text-muted-foreground">No findings.</p>
-          <div v-for="(finding, index) in validation.findings" :key="index" class="border-l-2 pl-3" :class="finding.severity === 'error' ? 'border-love' : 'border-gold'">
-            <p class="text-xs uppercase text-muted-foreground">{{ finding.severity }} · {{ finding.code }} · {{ finding.path }}</p>
-            <p>{{ finding.message }}</p>
-          </div>
-        </div>
-      </section>
+      <AdminSection
+        v-if="validation"
+        :title="validation.valid ? 'Manifest diagnostics: valid' : 'Manifest diagnostics: invalid'"
+        description="Diagnostics come from the backend validator for the saved draft."
+      >
+        <p v-if="validation.findings.length === 0" class="text-sm text-muted-foreground">No findings.</p>
+        <ul v-else class="space-y-2">
+          <li
+            v-for="(finding, index) in validation.findings"
+            :key="`${finding.code}-${index}`"
+            class="border-l-2 pl-3"
+            :class="finding.severity === 'error' ? 'border-status-error-border' : 'border-status-attention-border'"
+          >
+            <p class="text-xs uppercase text-muted-foreground">
+              {{ finding.severity }} · <code class="font-mono">{{ finding.code }}</code> ·
+              <span class="break-all font-mono">{{ finding.path }}</span>
+            </p>
+            <p class="text-sm">{{ finding.message }}</p>
+          </li>
+        </ul>
+      </AdminSection>
 
-      <section v-if="preview" class="border border-border">
-        <div class="border-b border-border px-4 py-3">
-          <h2 class="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Preview (redacted)</h2>
-        </div>
-        <div class="grid gap-4 px-4 py-4 md:grid-cols-2">
+      <AdminSection
+        v-if="preview"
+        title="Preview plan (not applied)"
+        description="Redacted node and endpoint plan. Preview never creates a runtime instance or binds an allowlist."
+      >
+        <div class="grid gap-4 md:grid-cols-2">
           <div>
             <p class="mb-2 text-sm font-semibold">Nodes</p>
-            <p v-for="node in preview.nodes" :key="node.key" class="text-sm">{{ node.key }} · {{ node.name }} · {{ node.kind }} · {{ node.action }}</p>
+            <p v-if="preview.nodes.length === 0" class="text-sm text-muted-foreground">No nodes planned.</p>
+            <ul v-else class="space-y-1 text-sm">
+              <li v-for="node in preview.nodes" :key="node.key" class="break-words">
+                <span class="font-mono">{{ node.key }}</span> · {{ node.name }} · kind {{ node.kind }} ·
+                {{ node.action }}
+              </li>
+            </ul>
           </div>
           <div>
             <p class="mb-2 text-sm font-semibold">Endpoints</p>
-            <p v-for="endpoint in preview.endpoints" :key="`${endpoint.nodeKey}:${endpoint.key}`" class="text-sm">
-              {{ endpoint.nodeKey }}/{{ endpoint.key }} · {{ endpoint.protocol }} · {{ endpoint.exposure }}
-            </p>
+            <p v-if="preview.endpoints.length === 0" class="text-sm text-muted-foreground">No endpoints planned.</p>
+            <ul v-else class="space-y-1 text-sm">
+              <li
+                v-for="endpoint in preview.endpoints"
+                :key="`${endpoint.nodeKey}:${endpoint.key}`"
+                class="break-words"
+              >
+                <span class="font-mono">{{ endpoint.nodeKey }}/{{ endpoint.key }}</span> ·
+                {{ endpoint.protocol }} · {{ endpoint.exposure }}
+              </li>
+            </ul>
           </div>
         </div>
-        <p v-for="(warning, index) in preview.warnings" :key="index" class="px-4 pb-2 text-xs text-gold">{{ warning }}</p>
-      </section>
+        <ul v-if="preview.warnings.length > 0" class="space-y-1">
+          <li v-for="(warning, index) in preview.warnings" :key="index" class="text-xs text-status-attention-ink">
+            {{ warning }}
+          </li>
+        </ul>
+      </AdminSection>
 
-      <section class="border border-border">
-        <div class="border-b border-border px-4 py-3">
-          <h2 class="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Immutable versions</h2>
-        </div>
-        <div class="space-y-2 px-4 py-4">
-          <EmptyState v-if="versions.length === 0" title="No published versions" description="Publish a validated draft to create an immutable version." />
-          <div v-for="version in versions" :key="version.uuid" class="flex flex-wrap items-center justify-between gap-2 border-b border-border py-2 text-sm last:border-0">
-            <span>v{{ version.version }} · {{ version.digest }} · {{ formatDateTime(version.publishedAt) }}</span>
-            <span class="text-xs text-muted-foreground">{{ version.publishedBy }}</span>
-          </div>
-          <div v-if="versions.length > 1" class="flex flex-wrap items-end gap-2 border-t border-border pt-3">
-            <div class="min-w-32">
-              <FormField label="From" for-id="diff-from">
-                <Select v-model="fromVersion">
-                  <SelectTrigger id="diff-from"><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem v-for="version in versions" :key="version.uuid" :value="String(version.version)">v{{ version.version }}</SelectItem>
-                  </SelectContent>
-                </Select>
-              </FormField>
-            </div>
-            <div class="min-w-32">
-              <FormField label="To" for-id="diff-to">
-                <Select v-model="toVersion">
-                  <SelectTrigger id="diff-to"><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem v-for="version in versions" :key="version.uuid" :value="String(version.version)">v{{ version.version }}</SelectItem>
-                  </SelectContent>
-                </Select>
-              </FormField>
-            </div>
-            <Button variant="outline" :disabled="busy" @click="loadDiff">Diff</Button>
-          </div>
-          <div v-if="diff" class="space-y-1 border border-border p-3 text-sm">
-            <p class="text-xs text-muted-foreground">v{{ diff.fromVersion }} → v{{ diff.toVersion }}</p>
-            <p v-for="(change, index) in diff.changes" :key="index" class="text-xs">
-              <span :class="change.change === 'REMOVED' ? 'text-love' : change.change === 'ADDED' ? 'text-foam' : 'text-gold'">{{ change.change }}</span>
-              {{ change.kind }} {{ change.path }}
-              <span v-if="change.before"> · before: {{ change.before }}</span>
-              <span v-if="change.after"> · after: {{ change.after }}</span>
-            </p>
-          </div>
-        </div>
-      </section>
+      <TemplateVersionsPanel
+        :versions="versions"
+        :from-version="fromVersion"
+        :to-version="toVersion"
+        :diff="diff"
+        :busy="busy"
+        @update:from-version="fromVersion = $event"
+        @update:to-version="toVersion = $event"
+        @diff="loadDiff"
+      />
 
-      <section class="border border-border">
-        <div class="border-b border-border px-4 py-3">
-          <h2 class="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Allowlists</h2>
-          <p class="mt-1 text-xs text-muted-foreground">Only exact published versions and exact integration targets. Owners bind from these rows; no raw image/driver options.</p>
-        </div>
-        <div v-if="allowlistUnavailable" class="px-4 py-4 text-sm text-muted-foreground">
-          Allowlists require runtime instances and integrations. This deployment keeps template authoring available
-          without them, so there is nothing to bind yet.
-        </div>
-        <div v-else class="space-y-3 px-4 py-4">
-          <ErrorAlert v-if="allowlistError" :error="allowlistError" title="Allowlist action failed" />
-          <EmptyState v-if="allowlists.length === 0" title="No allowlist rows" description="Create one to let a board/module bind this template version." />
-          <div v-for="entry in allowlists" :key="entry.uuid" class="flex flex-wrap items-center justify-between gap-2 border border-border p-2 text-xs">
-            <span>
-              {{ entry.templateVersionUuid }} · {{ entry.targets.map((target) => `${target.kind}:${target.integrationUuid}`).join(', ') }}
-              <span v-if="entry.revokedAt" class="text-love">revoked</span>
-            </span>
-            <Button v-if="!entry.revokedAt" variant="destructive" size="sm" @click="revokeAllowlist(entry.uuid)">Revoke</Button>
-          </div>
-          <div class="grid gap-3 border-t border-border pt-3 sm:grid-cols-3">
-            <FormField label="Version" for-id="allowlist-version">
-              <Select v-model="allowlistVersion">
-                <SelectTrigger id="allowlist-version"><SelectValue placeholder="Published version" /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem v-for="version in versions" :key="version.uuid" :value="version.uuid">v{{ version.version }} {{ version.digest.slice(0, 12) }}</SelectItem>
-                </SelectContent>
-              </Select>
-            </FormField>
-            <FormField label="Board UUID" for-id="allowlist-board">
-              <Input id="allowlist-board" v-model="allowlistBoard" placeholder="Board that may bind this version" />
-            </FormField>
-            <FormField label="Module UUID (optional)" for-id="allowlist-module">
-              <Input id="allowlist-module" v-model="allowlistModule" placeholder="Defaults to the whole board" />
-            </FormField>
-            <FormField label="Target kind" for-id="allowlist-kind">
-              <Select v-model="allowlistKind">
-                <SelectTrigger id="allowlist-kind"><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="CONTAINER">CONTAINER</SelectItem>
-                  <SelectItem value="VM">VM</SelectItem>
-                </SelectContent>
-              </Select>
-            </FormField>
-            <FormField label="Integration target" for-id="allowlist-integration">
-              <Select v-model="allowlistIntegration">
-                <SelectTrigger id="allowlist-integration"><SelectValue placeholder="Choose integration" /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem v-for="integration in integrationOptions" :key="integration.uuid" :value="integration.uuid">{{ integration.name }}</SelectItem>
-                </SelectContent>
-              </Select>
-            </FormField>
-          </div>
-          <Button :disabled="allowlistPending || versions.length === 0" @click="createAllowlist">{{ allowlistPending ? 'Creating…' : 'Create allowlist' }}</Button>
-        </div>
-      </section>
+      <TemplateAllowlistPanel
+        :allowlists="allowlists"
+        :unavailable-reason="allowlistUnavailableReason"
+        :versions="versions"
+        :integration-options="integrationOptions"
+        :pending="allowlistPending"
+        :error="allowlistError"
+        :form="allowlistForm"
+        @create="createAllowlist"
+        @revoke="revokeTarget = $event"
+      />
     </div>
 
     <Dialog v-model:open="publishOpen">
-      <DialogContent class="rounded-none border-border bg-black">
+      <DialogContent class="rounded-none border-border bg-background">
         <DialogHeader>
           <DialogTitle>Publish immutable version</DialogTitle>
-          <DialogDescription>The saved draft becomes an immutable, digested version. No edit/delete is offered afterward.</DialogDescription>
+          <DialogDescription>
+            The saved draft becomes an immutable, digested version. It cannot be edited or deleted afterwards.
+          </DialogDescription>
         </DialogHeader>
         <form class="space-y-4" novalidate @submit.prevent="publish">
           <FormField label="Version note" for-id="version-note" hint="1–2000 characters.">
@@ -451,10 +476,22 @@ void load()
           </FormField>
           <DialogFooter>
             <Button type="button" variant="ghost" :disabled="busy" @click="publishOpen = false">Cancel</Button>
-            <Button type="submit" :disabled="busy || !versionNote.trim()">{{ busy ? 'Publishing…' : 'Publish' }}</Button>
+            <Button type="submit" :disabled="busy || !versionNote.trim()">
+              {{ busy ? 'Publishing…' : 'Publish' }}
+            </Button>
           </DialogFooter>
         </form>
       </DialogContent>
     </Dialog>
+
+    <ConfirmDialog
+      :open="Boolean(revokeTarget)"
+      title="Revoke allowlist"
+      :description="`Revoke the allowlist for ${revokeTarget?.templateVersionUuid ?? 'this version'}? Boards using it can no longer bind that version to the integration.`"
+      confirm-label="Revoke allowlist"
+      destructive
+      @update:open="(open) => { if (!open) revokeTarget = null }"
+      @confirm="revokeAllowlist"
+    />
   </PageContainer>
 </template>

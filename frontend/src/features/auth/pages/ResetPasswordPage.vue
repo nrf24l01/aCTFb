@@ -38,10 +38,10 @@ async function submit() {
 
 <template>
   <div class="space-y-6">
-    <div>
-      <h1 class="text-2xl font-semibold">Choose a new password</h1>
+    <header>
+      <h1 class="text-2xl font-semibold tracking-tight">Choose a new password</h1>
       <p class="mt-1 text-sm text-muted-foreground">Reset links expire and can be used once.</p>
-    </div>
+    </header>
 
     <ErrorAlert v-if="error" :error="error" title="Could not reset password" />
 

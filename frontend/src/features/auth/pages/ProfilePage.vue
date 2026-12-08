@@ -9,10 +9,12 @@ import ErrorAlert from '@/components/layout/ErrorAlert.vue'
 import FormField from '@/components/layout/FormField.vue'
 import PageContainer from '@/components/layout/PageContainer.vue'
 import PageHeader from '@/components/layout/PageHeader.vue'
+import AppearanceSettings from '@/features/auth/components/AppearanceSettings.vue'
 import { isApiError } from '@/shared/api/errors'
 import { changePassword, requestEmailVerification, updateMe } from '@/features/auth/api/auth'
 import { useSession } from '@/features/auth/session'
 import { validatePassword, validateUsername } from '@/features/auth/validation'
+import { verificationRequestMessage } from './authMessaging'
 
 const router = useRouter()
 const { state, refreshUser, forgetSession } = useSession()
@@ -65,6 +67,8 @@ async function savePassword() {
   passwordPending.value = true
   try {
     await changePassword({ currentPassword: password.current, newPassword: password.next })
+    // The server revokes every session on password change; the client drops its
+    // in-memory session before returning to sign-in.
     forgetSession()
     await router.replace({ name: 'sign-in', query: { notice: 'password-changed' } })
   } catch (caught) {
@@ -79,8 +83,8 @@ async function resendVerification() {
   verifyMessage.value = null
   verifyPending.value = true
   try {
-    await requestEmailVerification()
-    verifyMessage.value = 'Verification email requested. Check your inbox.'
+    const response = await requestEmailVerification()
+    verifyMessage.value = verificationRequestMessage(response)
   } catch (caught) {
     verifyError.value = caught
   } finally {
@@ -91,53 +95,39 @@ async function resendVerification() {
 
 <template>
   <PageContainer bounded>
-    <PageHeader title="Profile" description="Account details, email verification and password." />
+    <PageHeader title="Profile" description="Account details, security, email verification and appearance." />
 
-    <EmptyState v-if="!user" title="Not signed in" description="Sign in to view your profile." />
+    <EmptyState v-if="!user" title="Not signed in" description="Sign in to view your profile.">
+      <Button as-child variant="outline">
+        <RouterLink to="/sign-in">Sign in</RouterLink>
+      </Button>
+    </EmptyState>
 
-    <div v-else class="space-y-8">
-      <section class="border border-border">
+    <div v-else class="space-y-6">
+      <section aria-labelledby="profile-account-heading" class="border border-border">
         <div class="border-b border-border px-4 py-3">
-          <h2 class="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Account</h2>
+          <h2 id="profile-account-heading" class="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+            Account
+          </h2>
         </div>
         <dl class="grid gap-3 px-4 py-4 text-sm sm:grid-cols-2">
-          <div>
+          <div class="min-w-0">
             <dt class="text-xs text-muted-foreground">Email</dt>
-            <dd>{{ user.email }}</dd>
+            <dd class="break-words">{{ user.email }}</dd>
           </div>
-          <div>
-            <dt class="text-xs text-muted-foreground">Email status</dt>
-            <dd>{{ user.emailVerified ? 'Verified' : 'Not verified' }}</dd>
-          </div>
-          <div>
+          <div class="min-w-0">
             <dt class="text-xs text-muted-foreground">Global roles</dt>
-            <dd>{{ user.roles.join(', ') }}</dd>
+            <dd>{{ user.roles.length ? user.roles.join(', ') : 'None' }}</dd>
           </div>
-          <div>
+          <div class="min-w-0">
             <dt class="text-xs text-muted-foreground">Created</dt>
-            <dd>{{ user.createdAt }}</dd>
+            <dd><time :datetime="user.createdAt">{{ user.createdAt }}</time></dd>
           </div>
         </dl>
-        <div v-if="!user.emailVerified" class="space-y-3 border-t border-border px-4 py-4">
-          <p class="text-sm text-muted-foreground">Your email is not verified. Request another verification email.</p>
-          <ErrorAlert v-if="verifyError" :error="verifyError" title="Could not request verification" />
-          <Alert v-if="verifyMessage" class="rounded-none border-pine/60 bg-black">
-            <AlertDescription>{{ verifyMessage }}</AlertDescription>
-          </Alert>
-          <Button variant="outline" :disabled="verifyPending" @click="resendVerification">
-            {{ verifyPending ? 'Requesting…' : 'Resend verification email' }}
-          </Button>
-        </div>
-      </section>
-
-      <section class="border border-border">
-        <div class="border-b border-border px-4 py-3">
-          <h2 class="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Username</h2>
-        </div>
-        <form class="space-y-4 px-4 py-4" novalidate @submit.prevent="saveUsername">
+        <form class="space-y-4 border-t border-border px-4 py-4" novalidate @submit.prevent="saveUsername">
           <ErrorAlert v-if="usernameServerError" :error="usernameServerError" title="Could not update username" />
-          <Alert v-if="usernameSaved" class="rounded-none border-pine/60 bg-black">
-            <AlertDescription>Username updated.</AlertDescription>
+          <Alert v-if="usernameSaved" class="rounded-none border-status-success-border bg-status-success-surface">
+            <AlertDescription class="text-status-success-ink">Username updated.</AlertDescription>
           </Alert>
           <FormField label="Username" for-id="profile-username" :error="usernameError">
             <Input id="profile-username" v-model="username" autocomplete="username" autocapitalize="none" spellcheck="false" />
@@ -146,9 +136,11 @@ async function resendVerification() {
         </form>
       </section>
 
-      <section class="border border-border">
+      <section aria-labelledby="profile-security-heading" class="border border-border">
         <div class="border-b border-border px-4 py-3">
-          <h2 class="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Change password</h2>
+          <h2 id="profile-security-heading" class="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+            Security
+          </h2>
         </div>
         <form class="space-y-4 px-4 py-4" novalidate @submit.prevent="savePassword">
           <p class="text-sm text-muted-foreground">
@@ -183,6 +175,49 @@ async function resendVerification() {
             {{ passwordPending ? 'Changing…' : 'Change password' }}
           </Button>
         </form>
+      </section>
+
+      <section aria-labelledby="profile-email-heading" class="border border-border">
+        <div class="border-b border-border px-4 py-3">
+          <h2 id="profile-email-heading" class="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+            Email
+          </h2>
+        </div>
+        <div class="space-y-3 px-4 py-4">
+          <p class="text-sm">
+            <span class="text-muted-foreground">Status: </span>
+            <span :class="user.emailVerified ? 'text-status-success-ink' : 'text-status-attention-ink'">
+              {{ user.emailVerified ? 'Verified' : 'Not verified' }}
+            </span>
+          </p>
+
+          <template v-if="!user.emailVerified">
+            <p class="max-w-2xl text-sm text-muted-foreground">
+              Request a new confirmation link. Delivery depends on this deployment's email configuration.
+            </p>
+            <ErrorAlert v-if="verifyError" :error="verifyError" title="Could not request verification" />
+            <Alert v-if="verifyMessage" class="rounded-none border-status-success-border bg-status-success-surface">
+              <AlertDescription class="text-status-success-ink">{{ verifyMessage }}</AlertDescription>
+            </Alert>
+            <Button variant="outline" :disabled="verifyPending" @click="resendVerification">
+              {{ verifyPending ? 'Requesting…' : 'Resend verification email' }}
+            </Button>
+          </template>
+          <p v-else class="max-w-2xl text-sm text-muted-foreground">
+            This address is confirmed for your account.
+          </p>
+        </div>
+      </section>
+
+      <section aria-labelledby="profile-appearance-heading" class="border border-border">
+        <div class="border-b border-border px-4 py-3">
+          <h2 id="profile-appearance-heading" class="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+            Appearance
+          </h2>
+        </div>
+        <div class="px-4 py-4">
+          <AppearanceSettings />
+        </div>
       </section>
     </div>
   </PageContainer>

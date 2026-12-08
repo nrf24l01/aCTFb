@@ -1,8 +1,6 @@
 <script setup lang="ts">
-import { computed, nextTick, reactive, ref, watch } from 'vue'
+import { watch } from 'vue'
 import { Button } from '@/components/ui/button'
-import { Checkbox } from '@/components/ui/checkbox'
-import { Input } from '@/components/ui/input'
 import {
   Dialog,
   DialogContent,
@@ -12,26 +10,20 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import ErrorAlert from '@/components/layout/ErrorAlert.vue'
-import FormField from '@/components/layout/FormField.vue'
 import ConfirmDialog from '@/components/layout/ConfirmDialog.vue'
-import { boardsApi } from '@/features/boards/api/boards'
-import { accessApi } from '@/features/access/api'
-import { parseDateWindow, validateBoardName, validateSlug } from '@/features/admin/validation'
-import { formatDateTimeLocal } from '@/shared/lib/format'
-import { DESCRIPTION_MAX_CHARACTERS, validateDescriptionLength } from '@/shared/lib/text'
-import { isApiError } from '@/shared/api/errors'
 import { useDiscardGuard } from '@/features/admin/useDiscardGuard'
-import { MarkdownEditorLazy } from '@/shared/components/MarkdownEditorLazy'
-import type {
-  AccessGroup,
-  AdminBoard,
-  AdminBoardCreateRequest,
-  AdminBoardPatchRequest,
-  BoardAccessMode,
-  ParticipationMode,
-  RatingVisibility,
-} from '@/shared/types/api'
+import BoardEditorFields from '@/features/admin/components/board-editor/BoardEditorFields.vue'
+import { useBoardEditorForm } from '@/features/admin/components/board-editor/useBoardEditorForm'
+import type { AdminBoard } from '@/shared/types/api'
 
+/**
+ * Board settings dialog.
+ *
+ * Kept for entry-point compatibility (the global admin board list creates a
+ * board from here). The form state, validation and payload live in the shared
+ * board editor composable, so this dialog and `AdminBoardEditorPage` cannot
+ * diverge.
+ */
 const props = defineProps<{
   open: boolean
   board?: AdminBoard | null
@@ -43,37 +35,10 @@ const emit = defineEmits<{
   (event: 'saved', board: AdminBoard): void
 }>()
 
-const modes: Array<{ value: Exclude<BoardAccessMode, 'LEGACY'>; label: string; description: string }> = [
-  { value: 'PUBLIC', label: 'Public', description: 'Anyone can browse the published board. Sign-in is still required to join, submit and score.' },
-  { value: 'AUDIENCE', label: 'Selected audiences', description: 'Only members of the selected access groups can join.' },
-  { value: 'INVITE', label: 'Invite code', description: 'Joining requires the board join code. The code is issued and replaced in the Join code panel; replacing it invalidates the old code.' },
-]
-
-const form = reactive({
-  slug: '',
-  name: '',
-  description: '',
-  participationMode: 'INDIVIDUAL' as ParticipationMode,
-  accessMode: 'PUBLIC' as BoardAccessMode,
-  rating: 'PUBLIC' as RatingVisibility,
-  startsAt: '',
-  endsAt: '',
-  teamMinMembers: 1,
-  teamMaxMembers: 4,
-  teamAllowSelfCreate: true,
-  teamAllowLeaveAfterStart: true,
-  accessGroupUuids: [] as string[],
+const editor = useBoardEditorForm({
+  board: () => props.board ?? null,
+  canManageAccessGroups: () => props.canManageAccessGroups,
 })
-const accessGroups = ref<AccessGroup[]>([])
-const accessGroupQuery = ref('')
-const accessGroupsLoading = ref(false)
-const accessGroupsError = ref<unknown>(null)
-const problems = ref<Record<string, string | undefined>>({})
-const error = ref<unknown>(null)
-const pending = ref(false)
-const isEdit = computed(() => Boolean(props.board))
-const slugTouched = ref(false)
-const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone
 
 const {
   discardOpen: discardConfirmOpen,
@@ -82,199 +47,40 @@ const {
   keepEditing,
   discardAndClose,
 } = useDiscardGuard({
-  snapshot: () => ({ ...form }),
+  snapshot: () => editor.snapshot(),
   close: () => emit('update:open', false),
 })
 
-const initialAccessMode = ref<BoardAccessMode>('PUBLIC')
-const gateChangeConfirmOpen = ref(false)
-const pendingWindow = ref<{ startsAt: string | null; endsAt: string | null } | null>(null)
-const legacyMode = computed(() => form.accessMode === 'LEGACY')
-const accessModeChanged = computed(() => form.accessMode !== initialAccessMode.value)
-// A legacy board has no canonical mode to send. Saving its name/dates must
-// never send one, or the server would normalize (and replace) its gates.
-const sendsCanonicalMode = computed(() => form.accessMode !== 'LEGACY')
-// Replacing or clearing a live gate set is the one access change that needs an
-// explicit acknowledgement, so a mode click cannot silently drop a group gate.
-// This applies equally to a LEGACY board being converted: the riskier case must
-// not get the weaker guard. A metadata-only save changes no mode, so it never
-// prompts, and a board with no live gate has nothing to drop.
-const gateChangeNeedsConfirm = computed(() => {
-  if (!props.board || !accessModeChanged.value) return false
-  if (form.accessMode === 'LEGACY') return false
-  return props.board.accessGroupUuids.length > 0 && form.accessMode !== 'AUDIENCE'
-})
-const showAudience = computed(() => form.accessMode === 'AUDIENCE')
-const showInvite = computed(() => form.accessMode === 'INVITE')
-// One live message, owned by the form and rendered outside the editor, so an
-// over-limit save is never a silent no-op in either editor mode.
-const descriptionError = computed(() =>
-  validateDescriptionLength(form.description, DESCRIPTION_MAX_CHARACTERS),
-)
-
 watch(
   () => [props.open, props.board] as const,
-  ([open, board]) => {
+  ([open]) => {
     if (!open) return
-    form.name = board?.name ?? ''
-    form.slug = board?.slug ?? ''
-    form.description = board?.description ?? ''
-    form.participationMode = board?.participationMode ?? 'INDIVIDUAL'
-    form.accessMode = board?.accessMode ?? 'PUBLIC'
-    initialAccessMode.value = board?.accessMode ?? 'PUBLIC'
-    form.rating = board?.rating.visibility ?? 'PUBLIC'
-    form.startsAt = board?.startsAt ? formatDateTimeLocal(new Date(board.startsAt)) : ''
-    form.endsAt = board?.endsAt ? formatDateTimeLocal(new Date(board.endsAt)) : ''
-    form.teamMinMembers = board?.teamSettings?.minMembers ?? 1
-    form.teamMaxMembers = board?.teamSettings?.maxMembers ?? 4
-    form.teamAllowSelfCreate = board?.teamSettings?.allowSelfCreate ?? true
-    form.teamAllowLeaveAfterStart = board?.teamSettings?.allowLeaveAfterStart ?? true
-    form.accessGroupUuids = [...(board?.accessGroupUuids ?? [])]
-    slugTouched.value = Boolean(board)
-    problems.value = {}
-    error.value = null
-    accessGroupQuery.value = ''
-    if (props.canManageAccessGroups) void loadAccessGroups()
-    gateChangeConfirmOpen.value = false
+    editor.reset()
     resetGuard()
   },
   { immediate: true },
 )
 
-watch(
-  () => form.name,
-  (name) => {
-    if (slugTouched.value) return
-    form.slug = name
-      .toLowerCase()
-      .trim()
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-+|-+$/g, '')
-      .slice(0, 64)
-  },
-)
-
-async function loadAccessGroups() {
-  accessGroupsLoading.value = true
-  accessGroupsError.value = null
-  try {
-    accessGroups.value = (await accessApi.listGroups(100, 0, accessGroupQuery.value.trim())).items
-  } catch (caught) {
-    accessGroupsError.value = caught
-  } finally {
-    accessGroupsLoading.value = false
-  }
-}
-
-function toggleAccessGroup(uuid: string) {
-  form.accessGroupUuids = form.accessGroupUuids.includes(uuid)
-    ? form.accessGroupUuids.filter((id) => id !== uuid)
-    : [...form.accessGroupUuids, uuid]
-}
-
-function validateSettings(): string | undefined {
-  if (showAudience.value && form.accessGroupUuids.length === 0) {
-    return 'Choose at least one access group.'
-  }
-  if (form.participationMode === 'TEAM') {
-    if (form.teamMinMembers < 1 || form.teamMaxMembers > 100 || form.teamMaxMembers < form.teamMinMembers) {
-      return 'Team minimum must be 1–100 and maximum must be between minimum and 100.'
-    }
-  }
-  return undefined
-}
-
-function focusFirstInvalid() {
-  void nextTick(() => {
-    const id = problems.value.name ? 'board-name' : problems.value.slug ? 'board-slug' : undefined
-    if (id) document.getElementById(id)?.focus()
-  })
-}
-
 async function submit() {
-  error.value = null
-  const window = parseDateWindow(form.startsAt, form.endsAt)
-  problems.value = {
-    slug: validateSlug(form.slug.trim()),
-    name: validateBoardName(form.name.trim()),
-    description: validateDescriptionLength(form.description, DESCRIPTION_MAX_CHARACTERS),
-    window: window.problem ?? validateSettings(),
-  }
-  if (Object.values(problems.value).some(Boolean)) {
-    focusFirstInvalid()
-    return
-  }
-
-  if (gateChangeNeedsConfirm.value) {
-    pendingWindow.value = window
-    gateChangeConfirmOpen.value = true
-    return
-  }
-  await save(window)
+  const saved = await editor.submit()
+  if (!saved) return
+  emit('saved', saved)
+  emit('update:open', false)
 }
 
-async function save(window: { startsAt: string | null; endsAt: string | null }) {
-  gateChangeConfirmOpen.value = false
-  pendingWindow.value = null
-  pending.value = true
-  try {
-    const teamSettings = form.participationMode === 'TEAM'
-      ? {
-          minMembers: form.teamMinMembers,
-          maxMembers: form.teamMaxMembers,
-          allowSelfCreate: form.teamAllowSelfCreate,
-          allowLeaveAfterStart: form.teamAllowLeaveAfterStart,
-        }
-      : null
-    // Common fields. Access fields are added only for an explicit mode, so a
-    // legacy board can still have its name/dates edited without touching gates.
-    const body: AdminBoardPatchRequest = {
-      slug: form.slug.trim(),
-      name: form.name.trim(),
-      description: form.description,
-      participationMode: form.participationMode,
-      rating: { visibility: form.rating },
-      startsAt: window.startsAt,
-      endsAt: window.endsAt,
-      teamSettings,
-    }
-    if (sendsCanonicalMode.value) {
-      const access = {
-        PUBLIC: { visibility: 'PUBLIC' as const, registrationMode: 'OPEN' as const, accessGroupUuids: [] as string[] },
-        AUDIENCE: { visibility: 'PRIVATE' as const, registrationMode: 'OPEN' as const, accessGroupUuids: form.accessGroupUuids },
-        INVITE: { visibility: 'PRIVATE' as const, registrationMode: 'INVITE_ONLY' as const, accessGroupUuids: [] as string[] },
-      }[form.accessMode as 'PUBLIC' | 'AUDIENCE' | 'INVITE']
-      body.registrationMode = access.registrationMode
-      body.visibility = access.visibility
-      body.accessMode = form.accessMode
-      body.accessGroupUuids = access.accessGroupUuids
-    }
-    const saved = props.board
-      ? await boardsApi.updateBoard(props.board.uuid, body)
-      : await boardsApi.createBoard(body as AdminBoardCreateRequest)
-    emit('saved', saved)
-    emit('update:open', false)
-  } catch (caught) {
-    if (isApiError(caught)) {
-      problems.value = {
-        slug: caught.fieldIssue('slug'),
-        name: caught.fieldIssue('name'),
-        window: caught.fieldIssue('accessGroupUuids') ?? caught.fieldIssue('accessMode'),
-      }
-    }
-    error.value = caught
-  } finally {
-    pending.value = false
-  }
+async function confirmGateChange() {
+  const saved = await editor.confirmPendingSave()
+  if (!saved) return
+  emit('saved', saved)
+  emit('update:open', false)
 }
-
 </script>
 
 <template>
   <Dialog :open="open" @update:open="(value) => { if (!value) attemptClose() }">
-    <DialogContent class="authoring-dialog flex max-h-[90dvh] flex-col rounded-none border-border bg-black max-md:h-dvh max-md:max-h-dvh">
+    <DialogContent class="authoring-dialog flex max-h-[90dvh] flex-col rounded-none border-border bg-background max-md:h-dvh max-md:max-h-dvh">
       <DialogHeader>
-        <DialogTitle>{{ isEdit ? 'Edit board' : 'Create board' }}</DialogTitle>
+        <DialogTitle>{{ editor.isEdit.value ? 'Edit board' : 'Create board' }}</DialogTitle>
         <DialogDescription>
           Choose how participants reach the board. The board is saved as a draft; publishing is a separate action.
         </DialogDescription>
@@ -282,156 +88,15 @@ async function save(window: { startsAt: string | null; endsAt: string | null }) 
 
       <form class="flex min-h-0 flex-1 flex-col" novalidate @submit.prevent="submit">
         <div class="authoring-body min-h-0 flex-1 overflow-y-auto md:pr-1" data-slot="authoring-scroll">
-          <ErrorAlert v-if="error" :error="error" title="Could not save board" class="mb-3" />
+          <ErrorAlert v-if="editor.error.value" :error="editor.error.value" title="Could not save board" class="mb-3" />
 
-          <div class="authoring-layout" data-slot="authoring-layout">
-            <div class="authoring-main space-y-4" data-slot="authoring-main">
-              <FormField label="Name" for-id="board-name" :error="problems.name">
-                <Input id="board-name" v-model="form.name" autocomplete="off" />
-              </FormField>
-
-              <div class="space-y-2">
-                <p class="text-sm font-medium">Description</p>
-                <p
-                  v-if="descriptionError"
-                  id="board-description-error"
-                  role="alert"
-                  class="text-xs text-status-error-ink"
-                >
-                  {{ descriptionError }}
-                </p>
-                <MarkdownEditorLazy
-                  id="board-description"
-                  v-model="form.description"
-                  label="Board description"
-                  :max-length="DESCRIPTION_MAX_CHARACTERS"
-                  :show-length-error="false"
-                  :invalid="Boolean(descriptionError)"
-                  :described-by="descriptionError ? 'board-description-error' : undefined"
-                />
-              </div>
-            </div>
-
-            <div class="authoring-settings space-y-4" data-slot="authoring-settings">
-              <fieldset class="space-y-2 border border-border p-3">
-                <legend class="px-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Access</legend>
-                <p v-if="legacyMode" class="border border-gold/60 px-3 py-2 text-xs text-gold">
-                  This board uses a legacy access combination, so none of the three modes is selected. Its current read and
-                  join behaviour is preserved when you save the name, dates or other details. Choosing a mode below is an
-                  explicit change; it replaces the old access rules.
-                </p>
-                <label
-                  v-for="mode in modes"
-                  :key="mode.value"
-                  class="flex cursor-pointer items-start gap-3 border border-border p-3 text-sm"
-                  :class="form.accessMode === mode.value ? 'border-primary bg-muted' : ''"
-                >
-                  <input
-                    v-model="form.accessMode"
-                    type="radio"
-                    name="board-access-mode"
-                    :value="mode.value"
-                    class="mt-1"
-                  />
-                  <span>
-                    <span class="block font-medium">{{ mode.label }}</span>
-                    <span class="mt-0.5 block text-xs text-muted-foreground">{{ mode.description }}</span>
-                  </span>
-                </label>
-
-                <div v-if="showAudience" class="space-y-2 border-t border-border pt-3">
-                  <p class="text-sm font-medium">Choose access groups</p>
-                  <ErrorAlert v-if="accessGroupsError" :error="accessGroupsError" title="Could not load access groups">
-                    <Button type="button" variant="ghost" class="mt-2" @click="loadAccessGroups">Retry</Button>
-                  </ErrorAlert>
-                  <p v-else-if="accessGroupsLoading" class="text-xs text-muted-foreground">Loading access groups…</p>
-                  <template v-else-if="canManageAccessGroups">
-                    <Input
-                      v-model="accessGroupQuery"
-                      placeholder="Search groups"
-                      aria-label="Search access groups"
-                      @update:model-value="loadAccessGroups"
-                    />
-                    <label v-for="group in accessGroups" :key="group.uuid" class="flex min-h-10 items-center gap-2 text-sm">
-                      <Checkbox
-                        :model-value="form.accessGroupUuids.includes(group.uuid)"
-                        @update:model-value="toggleAccessGroup(group.uuid)"
-                      />
-                      {{ group.name }} <span class="text-xs text-muted-foreground">({{ group.usersCount }} members)</span>
-                    </label>
-                    <p v-if="accessGroups.length === 0" class="text-xs text-muted-foreground">No access groups exist yet.</p>
-                  </template>
-                  <p v-else class="text-xs text-muted-foreground">
-                    {{ form.accessGroupUuids.length }} group(s) currently gate this board. Only a global admin can change them.
-                  </p>
-                </div>
-
-                <div v-if="showInvite" class="space-y-2 border-t border-border pt-3">
-                  <p class="text-sm font-medium">Join code</p>
-                  <p class="text-xs text-muted-foreground">
-                    Participants join with the board join code, managed in the Join code panel on this board's admin
-                    page after saving. Nothing is generated automatically: use Generate join code or Set a custom
-                    code there, and copy the code once.
-                  </p>
-                </div>
-              </fieldset>
-
-              <div class="grid gap-3">
-                <FormField label="Participation" for-id="board-participation">
-                  <select id="board-participation" v-model="form.participationMode" class="h-9 w-full border border-border bg-black px-2 text-sm">
-                    <option value="INDIVIDUAL">Individual</option>
-                    <option value="TEAM">Teams</option>
-                  </select>
-                </FormField>
-                <FormField label="Starts at (optional)" for-id="board-starts" :hint="`Your timezone: ${timezone}`">
-                  <Input id="board-starts" v-model="form.startsAt" type="datetime-local" />
-                </FormField>
-                <FormField label="Ends at (optional)" for-id="board-ends" :error="problems.window" :hint="`Your timezone: ${timezone}`">
-                  <Input id="board-ends" v-model="form.endsAt" type="datetime-local" />
-                </FormField>
-              </div>
-
-              <details class="border border-border p-3">
-                <summary class="cursor-pointer text-sm font-medium">Advanced</summary>
-                <div class="mt-3 space-y-3">
-                  <FormField label="URL slug" for-id="board-slug" hint="Lowercase letters, digits and hyphens." :error="problems.slug">
-                    <Input id="board-slug" v-model="form.slug" autocomplete="off" spellcheck="false" @input="slugTouched = true" />
-                  </FormField>
-                  <FormField label="Rating" for-id="board-rating">
-                    <select id="board-rating" v-model="form.rating" class="h-9 w-full border border-border bg-black px-2 text-sm">
-                      <option value="PUBLIC">Public scoreboard</option>
-                      <option value="HIDDEN">Hidden scores</option>
-                    </select>
-                  </FormField>
-                  <div v-if="form.participationMode === 'TEAM'" class="space-y-3 border-t border-border pt-3">
-                    <p class="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Team settings</p>
-                    <div class="grid gap-3 sm:grid-cols-2">
-                      <FormField label="Minimum members" for-id="team-min">
-                        <Input id="team-min" v-model.number="form.teamMinMembers" type="number" min="1" max="100" />
-                      </FormField>
-                      <FormField label="Maximum members" for-id="team-max">
-                        <Input id="team-max" v-model.number="form.teamMaxMembers" type="number" min="1" max="100" />
-                      </FormField>
-                    </div>
-                    <label class="flex min-h-11 items-center gap-2 text-sm">
-                      <Checkbox v-model="form.teamAllowSelfCreate" />
-                      Allow participants to create teams
-                    </label>
-                    <label class="flex min-h-11 items-center gap-2 text-sm">
-                      <Checkbox v-model="form.teamAllowLeaveAfterStart" />
-                      Allow leaving a team after the board starts
-                    </label>
-                  </div>
-                </div>
-              </details>
-            </div>
-          </div>
+          <BoardEditorFields :editor="editor" />
         </div>
 
         <DialogFooter class="mt-4 border-t border-border pt-4">
-          <Button type="button" variant="ghost" :disabled="pending" @click="attemptClose()">Cancel</Button>
-          <Button type="submit" :disabled="pending">
-            {{ pending ? 'Saving…' : isEdit ? 'Save changes' : 'Create board' }}
+          <Button type="button" variant="ghost" :disabled="editor.pending.value" @click="attemptClose()">Cancel</Button>
+          <Button type="submit" :disabled="editor.pending.value">
+            {{ editor.pending.value ? 'Saving…' : editor.isEdit.value ? 'Save changes' : 'Create board' }}
           </Button>
         </DialogFooter>
       </form>
@@ -439,14 +104,14 @@ async function save(window: { startsAt: string | null; endsAt: string | null }) 
   </Dialog>
 
   <ConfirmDialog
-    :open="gateChangeConfirmOpen"
+    :open="editor.gateChangeConfirmOpen.value"
     title="Change board access?"
     description="This board currently uses access groups. Switching away from Selected audiences replaces that group gate: non-members holding the join code, or anyone for Public, would be able to join. This cannot be undone by cancelling later."
     confirm-label="Change access"
     destructive
-    :pending="pending"
-    @update:open="(value) => { if (!value) gateChangeConfirmOpen = false }"
-    @confirm="pendingWindow ? save(pendingWindow) : undefined"
+    :pending="editor.pending.value"
+    @update:open="(value) => { if (!value) editor.gateChangeConfirmOpen.value = false }"
+    @confirm="confirmGateChange"
   />
   <ConfirmDialog
     :open="discardConfirmOpen"

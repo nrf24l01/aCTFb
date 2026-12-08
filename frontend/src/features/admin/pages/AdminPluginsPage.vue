@@ -1,28 +1,35 @@
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import EmptyState from '@/components/layout/EmptyState.vue'
 import ErrorAlert from '@/components/layout/ErrorAlert.vue'
-import FormField from '@/components/layout/FormField.vue'
 import LoadingState from '@/components/layout/LoadingState.vue'
 import PageContainer from '@/components/layout/PageContainer.vue'
 import PageHeader from '@/components/layout/PageHeader.vue'
 import ConfirmDialog from '@/components/layout/ConfirmDialog.vue'
 import StatusBadge from '@/components/layout/StatusBadge.vue'
+import OperatorLoadFailure from '@/features/admin/platform/OperatorLoadFailure.vue'
+import PluginDetailPanel from '@/features/admin/platform/plugins/PluginDetailPanel.vue'
+import PluginInstallPanel from '@/features/admin/platform/plugins/PluginInstallPanel.vue'
+import { buildGrantRequest } from '@/features/admin/platform/plugins/grantPayload'
+import { accessApi } from '@/features/access/api'
 import { pluginsApi } from '@/features/plugins/api'
 import { useSession } from '@/features/auth/session'
-import { isUuid } from '@/shared/lib/validate'
 import type {
   PermissionGrant,
   Plugin,
   PluginEventDelivery,
   PluginValidation,
+  UserDirectoryEntry,
 } from '@/shared/types/api'
 
+const route = useRoute()
+const router = useRouter()
 const { state } = useSession()
 const isAdmin = computed(() => state.user?.roles.includes('admin') ?? false)
 const items = ref<Plugin[]>([])
@@ -30,15 +37,16 @@ const loading = ref(false)
 const error = ref<unknown>(null)
 const selected = ref<Plugin | null>(null)
 
+const installOpen = ref(false)
 const packagePath = ref('')
 const validatedPath = ref('')
 const validation = ref<PluginValidation | null>(null)
-const validPkg = ref(false)
 const approvedCapabilities = ref<string[]>([])
 const approvedPermissions = ref<string[]>([])
 const approveTrustedJS = ref(false)
 const installError = ref<unknown>(null)
 const installing = ref(false)
+const validating = ref(false)
 
 const actionError = ref<unknown>(null)
 const busy = ref(false)
@@ -50,11 +58,20 @@ const upgradeTrustedJS = ref(false)
 const logs = ref<string[]>([])
 const events = ref<PluginEventDelivery[]>([])
 const grants = ref<PermissionGrant[]>([])
-const grantForm = reactive({ userUuid: '', permission: '', boardUuid: '', moduleUuid: '', expiresAt: '' })
+const revokeTarget = ref<PermissionGrant | null>(null)
+const grantForm = reactive({
+  userUuid: '',
+  userLabel: '',
+  permission: '',
+  boardUuid: '',
+  moduleUuid: '',
+  expiresAt: '',
+})
 const grantError = ref<unknown>(null)
 const grantPending = ref(false)
 
 const permissionOptions = computed(() => selected.value?.permissions.map((permission) => permission.id) ?? [])
+const canInstall = computed(() => isAdmin.value && error.value === null)
 
 async function load() {
   if (!isAdmin.value) return
@@ -72,15 +89,25 @@ async function load() {
   }
 }
 
+function openInstall() {
+  installError.value = null
+  validation.value = null
+  validatedPath.value = ''
+  packagePath.value = ''
+  approvedCapabilities.value = []
+  approvedPermissions.value = []
+  approveTrustedJS.value = false
+  installOpen.value = true
+}
+
 async function validatePackage() {
   validation.value = null
   validatedPath.value = ''
   installError.value = null
-  busy.value = true
+  validating.value = true
   try {
     const path = packagePath.value.trim()
     validation.value = await pluginsApi.validate(path)
-    validPkg.value = validation.value.valid
     validatedPath.value = validation.value.valid ? path : ''
     approvedCapabilities.value = [...(validation.value.capabilities ?? [])]
     approvedPermissions.value = (validation.value.permissions ?? []).map((permission) => permission.id)
@@ -89,7 +116,7 @@ async function validatePackage() {
   } catch (caught) {
     installError.value = caught
   } finally {
-    busy.value = false
+    validating.value = false
   }
 }
 
@@ -133,8 +160,10 @@ async function install() {
       approvePermissions: approvedPermissions.value,
       ...(current.frontendMode === 'trusted-js' ? { approveTrustedJS: approveTrustedJS.value } : {}),
     })
+    installOpen.value = false
     validation.value = null
     validatedPath.value = ''
+    packagePath.value = ''
     await load()
   } catch (caught) {
     installError.value = caught
@@ -143,13 +172,16 @@ async function install() {
   }
 }
 
-async function selectPlugin(plugin: Plugin) {
+async function selectPlugin(plugin: Plugin, syncRoute = true) {
   selected.value = plugin
   actionError.value = null
   logs.value = []
   events.value = []
   grants.value = []
   grantError.value = null
+  if (syncRoute && route.params.pluginId !== plugin.id) {
+    void router.replace({ name: 'admin-plugin-detail', params: { pluginId: plugin.id } })
+  }
   try {
     const [logResponse, eventPage, grantPage] = await Promise.all([
       pluginsApi.logs(plugin.id),
@@ -162,6 +194,26 @@ async function selectPlugin(plugin: Plugin) {
   } catch (caught) {
     actionError.value = caught
   }
+}
+
+async function selectFromRoute(raw: unknown) {
+  const id = typeof raw === 'string' ? raw : ''
+  if (!id) {
+    selected.value = null
+    return
+  }
+  if (selected.value?.id === id) return
+  try {
+    const plugin = await pluginsApi.get(id)
+    await selectPlugin(plugin, false)
+  } catch (caught) {
+    actionError.value = caught
+  }
+}
+
+function closeSelection() {
+  selected.value = null
+  if (route.params.pluginId) void router.replace({ name: 'admin-plugins' })
 }
 
 async function enable() {
@@ -202,6 +254,8 @@ async function upgrade() {
       ...(upgradeTrustedJS.value ? { approveTrustedJS: true } : {}),
     })
     upgradeOpen.value = false
+    upgradePath.value = ''
+    upgradeTrustedJS.value = false
     await load()
   } catch (caught) {
     actionError.value = caught
@@ -216,8 +270,8 @@ async function remove() {
   actionError.value = null
   try {
     await pluginsApi.remove(selected.value.id)
-    selected.value = null
     removeOpen.value = false
+    closeSelection()
     await load()
   } catch (caught) {
     actionError.value = caught
@@ -232,8 +286,7 @@ async function replay(event: PluginEventDelivery) {
   actionError.value = null
   try {
     await pluginsApi.replayEvent(selected.value.id, event.eventId)
-    const page = await pluginsApi.eventDeliveries(selected.value.id, 100, 0)
-    events.value = page.items
+    events.value = (await pluginsApi.eventDeliveries(selected.value.id, 100, 0)).items
   } catch (caught) {
     actionError.value = caught
   } finally {
@@ -241,27 +294,24 @@ async function replay(event: PluginEventDelivery) {
   }
 }
 
+async function searchUsers(query: string): Promise<UserDirectoryEntry[]> {
+  const page = await accessApi.searchUsers(query, 20, 0)
+  return page.items
+}
+
 async function createGrant() {
   if (!selected.value) return
   grantError.value = null
-  if (!isUuid(grantForm.userUuid)) {
-    grantError.value = new Error('Enter the user UUID.')
-    return
-  }
-  if (!grantForm.permission) {
-    grantError.value = new Error('Choose a declared plugin permission.')
+  const payload = buildGrantRequest(grantForm)
+  if (!payload.ok) {
+    grantError.value = new Error(payload.message)
     return
   }
   grantPending.value = true
   try {
-    await pluginsApi.createGrant(selected.value.id, {
-      userUuid: grantForm.userUuid.trim(),
-      permission: grantForm.permission,
-      ...(grantForm.boardUuid.trim() ? { boardUuid: grantForm.boardUuid.trim() } : {}),
-      ...(grantForm.moduleUuid.trim() ? { moduleUuid: grantForm.moduleUuid.trim() } : {}),
-      ...(grantForm.expiresAt ? { expiresAt: new Date(grantForm.expiresAt).toISOString() } : {}),
-    })
+    await pluginsApi.createGrant(selected.value.id, payload.body)
     grantForm.userUuid = ''
+    grantForm.userLabel = ''
     grantForm.permission = ''
     grantForm.boardUuid = ''
     grantForm.moduleUuid = ''
@@ -274,189 +324,211 @@ async function createGrant() {
   }
 }
 
-async function revokeGrant(grant: PermissionGrant) {
-  if (!selected.value) return
+async function revokeGrant() {
+  const grant = revokeTarget.value
+  if (!selected.value || !grant) return
+  grantError.value = null
+  grantPending.value = true
   try {
     await pluginsApi.revokeGrant(selected.value.id, grant.uuid)
+    revokeTarget.value = null
     grants.value = (await pluginsApi.listGrants(selected.value.id, 100, 0)).items
   } catch (caught) {
     grantError.value = caught
+  } finally {
+    grantPending.value = false
   }
 }
 
+watch(() => route.params.pluginId, (id) => { void selectFromRoute(id) }, { immediate: true })
 void load()
 </script>
 
 <template>
   <PageContainer>
-    <PageHeader title="Plugins" description="Installable HTTP-v1 addons from operator folders. Install never enables; grants are explicit.">
+    <PageHeader title="Plugins">
       <template #actions>
-        <Button variant="outline" :disabled="loading" @click="load">Refresh</Button>
+        <Button v-if="canInstall" @click="openInstall">Install package</Button>
       </template>
     </PageHeader>
-    <EmptyState v-if="!isAdmin" title="Administrator access required" description="plugins.manage is global-admin only." />
+
+    <EmptyState
+      v-if="!isAdmin"
+      title="Administrator access required"
+      description="Plugin installation, enablement and grants are global-admin operations."
+    />
+
     <template v-else>
-      <ErrorAlert v-if="error" :error="error" title="Could not load plugins" />
       <LoadingState v-if="loading && items.length === 0" />
+      <OperatorLoadFailure
+        v-else-if="error"
+        :error="error"
+        feature="plugins"
+        title="Could not load plugins"
+        disabled-title="Plugin management is disabled"
+      >
+        <Button variant="ghost" class="mt-2" @click="load">Retry</Button>
+      </OperatorLoadFailure>
+      <EmptyState
+        v-else-if="items.length === 0"
+        title="No plugins"
+        description="Install a validated package from the operator folder. Installation never enables it."
+      />
 
-      <section class="mb-6 border border-border p-4">
-        <h2 class="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Validate / install local package</h2>
-        <p class="mt-1 text-xs text-muted-foreground">
-          Server-side package path relative to <code>ACTFB_PLUGINS_DIR/incoming</code> only. This UI never uploads or executes an executable.
-          Install leaves the plugin disabled; enabling is a separate explicit action.
-        </p>
-        <div class="mt-3 flex flex-wrap gap-2">
-          <Input v-model="packagePath" placeholder="hello" class="max-w-md" />
-          <Button variant="outline" :disabled="busy || !packagePath.trim()" @click="validatePackage">Validate</Button>
-        </div>
-        <ErrorAlert v-if="installError" :error="installError" title="Package validation/install failed" class="mt-3" />
-        <div v-if="validation" class="mt-3 space-y-2">
-          <p class="text-sm">Validation: {{ validation.valid ? 'valid' : 'invalid' }}</p>
-          <p v-for="(finding, index) in validation.findings" :key="index" class="border-l-2 pl-3 text-xs" :class="finding.severity === 'error' ? 'border-love' : 'border-gold'">
-            {{ finding.severity }} · {{ finding.code }} · {{ finding.path }} · {{ finding.message }}
-          </p>
-          <div v-if="validation.valid && validation.id" class="border border-gold/60 p-3">
-            <p class="text-sm font-semibold">{{ validation.name || validation.id }} {{ validation.version }}</p>
-            <p class="text-xs text-gold">Installing third-party code is a trust decision. Approve every capability and permission; installation alone does not enable it.</p>
-            <div v-if="(validation.capabilities?.length ?? 0) > 0 || (validation.permissions?.length ?? 0) > 0" class="mt-2 grid gap-2 sm:grid-cols-2">
-              <div>
-                <p class="text-xs uppercase text-muted-foreground">Capabilities</p>
-                <label v-for="capability in validation.capabilities ?? []" :key="capability" class="flex min-h-9 items-center gap-2 text-sm">
-                  <Checkbox :model-value="approvedCapabilities.includes(capability)" @update:model-value="toggleCapability(capability)" />
-                  {{ capability }}
-                </label>
-              </div>
-              <div>
-                <p class="text-xs uppercase text-muted-foreground">Permissions</p>
-                <label v-for="permission in validation.permissions ?? []" :key="permission.id" class="flex min-h-9 items-center gap-2 text-sm">
-                  <Checkbox :model-value="approvedPermissions.includes(permission.id)" @update:model-value="togglePermission(permission.id)" />
-                  {{ permission.id }} ({{ permission.scope }})
-                </label>
-              </div>
-            </div>
-            <p v-else class="mt-2 text-xs text-muted-foreground">This package requests no capabilities or permissions.</p>
-            <div v-if="(validation.dependencies?.length ?? 0) > 0" class="mt-2">
-              <p class="text-xs uppercase text-muted-foreground">Dependencies</p>
-              <p v-for="dependency in validation.dependencies" :key="dependency.id" class="text-xs">
-                {{ dependency.id }} {{ dependency.version }}
-              </p>
-            </div>
-            <label v-if="validation.frontendMode === 'trusted-js'" class="mt-3 flex items-start gap-2 border border-love/60 p-3 text-xs text-love">
-              <Checkbox :model-value="approveTrustedJS" @update:model-value="approveTrustedJS = $event === true" />
-              <span>
-                This package requests trusted-js. It is not a sandbox and executes with platform-origin capabilities.
-                I explicitly accept that risk for this installation.
-              </span>
-            </label>
-            <Button class="mt-3" variant="destructive" :disabled="installing" @click="install">
-              {{ installing ? 'Installing…' : 'Install without enabling' }}
-            </Button>
-          </div>
-          <p v-else-if="validation.valid" class="text-xs text-gold">
-            The backend did not return manifest approval metadata, so install is blocked rather than auto-approving an
-            unknown capability set.
-          </p>
-        </div>
-      </section>
-
-      <EmptyState v-if="items.length === 0" title="No plugins" description="Place a package in the operator folder and refresh." />
-      <div v-else class="overflow-x-auto border border-border">
+      <div v-else class="border border-border">
         <Table>
           <TableHeader>
             <TableRow class="border-border hover:bg-transparent">
               <TableHead>Plugin</TableHead>
               <TableHead>Status</TableHead>
               <TableHead>Health</TableHead>
-              <TableHead>Capabilities / permissions</TableHead>
+              <TableHead>Declared access</TableHead>
               <TableHead class="text-right">Actions</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
-            <TableRow v-for="plugin in items" :key="plugin.id">
-              <TableCell>
+            <TableRow
+              v-for="plugin in items"
+              :key="plugin.id"
+              class="border-border align-top"
+              :class="selected?.id === plugin.id ? 'bg-muted' : undefined"
+            >
+              <TableCell class="min-w-0">
                 <span class="font-medium">{{ plugin.name }}</span>
-                <span class="block text-xs text-muted-foreground">{{ plugin.id }} · v{{ plugin.version }} · API {{ plugin.apiVersion }}</span>
+                <span class="block break-all font-mono text-xs text-muted-foreground">
+                  {{ plugin.id }} · v{{ plugin.version }} · API {{ plugin.apiVersion }}
+                </span>
               </TableCell>
               <TableCell><StatusBadge :status="plugin.status" /></TableCell>
-              <TableCell class="text-xs">{{ plugin.health.status }}<span v-if="plugin.health.message" class="block text-muted-foreground">{{ plugin.health.message }}</span></TableCell>
-              <TableCell class="text-xs">{{ plugin.capabilities.length }} / {{ plugin.permissions.length }}</TableCell>
-              <TableCell class="text-right"><Button variant="outline" size="sm" @click="selectPlugin(plugin)">Manage</Button></TableCell>
+              <TableCell class="text-xs">
+                <StatusBadge :status="plugin.health.status" />
+                <span v-if="plugin.health.message" class="mt-1 block break-words text-muted-foreground">
+                  {{ plugin.health.message }}
+                </span>
+              </TableCell>
+              <TableCell class="text-xs">
+                {{ plugin.capabilities.length }} capability(ies) · {{ plugin.permissions.length }} permission(s)
+              </TableCell>
+              <TableCell class="text-right">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  :aria-label="`Manage ${plugin.name}`"
+                  @click="selectPlugin(plugin)"
+                >
+                  Manage
+                </Button>
+              </TableCell>
             </TableRow>
           </TableBody>
         </Table>
       </div>
 
-      <div v-if="selected" class="mt-6 space-y-4 border border-border p-4">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 class="text-lg font-semibold">{{ selected.name }}</h2>
-            <p class="text-xs text-muted-foreground">{{ selected.id }} · {{ selected.status }} · {{ selected.author }}</p>
-          </div>
-          <Button variant="ghost" @click="selected = null">Close</Button>
-        </div>
-        <ErrorAlert v-if="actionError" :error="actionError" title="Plugin action failed" />
-        <div class="flex flex-wrap gap-2">
-          <Button v-if="selected.status !== 'enabled'" :disabled="busy" @click="enable">Enable</Button>
-          <Button v-if="selected.status === 'enabled'" variant="outline" :disabled="busy" @click="disable">Disable</Button>
-          <Button variant="outline" :disabled="busy" @click="upgradeOpen = true; upgradeTrustedJS = false">Upgrade</Button>
-          <Button variant="destructive" :disabled="busy" @click="removeOpen = true">Remove</Button>
-        </div>
-        <div class="grid gap-4 md:grid-cols-2">
-          <div>
-            <p class="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Declared routes</p>
-            <p v-for="route in selected.routes" :key="`${route.method}:${route.path}`" class="text-xs">
-              {{ route.method }} {{ route.path }} · {{ route.scope }} · {{ route.permission }}
-            </p>
-          </div>
-          <div>
-            <p class="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Logs</p>
-            <pre class="max-h-48 overflow-auto border border-border bg-base p-2 text-xs">{{ logs.join('\n') || 'No log lines returned.' }}</pre>
-          </div>
-        </div>
+      <ErrorAlert v-if="actionError && !selected" :error="actionError" title="Could not open plugin" class="mt-4" />
 
-        <div class="space-y-2">
-          <p class="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Event deliveries</p>
-          <EmptyState v-if="events.length === 0" title="No event deliveries" description="No delivery receipts returned." />
-          <div v-for="event in events" :key="event.eventId" class="flex flex-wrap items-center justify-between gap-2 border-b border-border py-1 text-xs">
-            <span>{{ event.eventId }} · {{ event.status }} · attempts {{ event.attempts ?? 0 }} <span v-if="event.lastError" class="text-love">{{ event.lastError }}</span></span>
-            <Button variant="outline" size="sm" :disabled="busy" @click="replay(event)">Replay</Button>
-          </div>
-        </div>
-
-        <div class="space-y-2 border-t border-border pt-3">
-          <p class="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Permission grants (explicit only)</p>
-          <p class="text-xs text-muted-foreground">No plugin permission or UI page is auto-visible, even to admins, until granted.</p>
-          <ErrorAlert v-if="grantError" :error="grantError" title="Grant action failed" />
-          <div v-for="grant in grants" :key="grant.uuid" class="flex flex-wrap items-center justify-between gap-2 border-b border-border py-1 text-xs">
-            <span>{{ grant.permission }} · user {{ grant.userUuid }} <span v-if="grant.boardUuid"> · board {{ grant.boardUuid }}</span><span v-if="grant.moduleUuid"> · module {{ grant.moduleUuid }}</span></span>
-            <Button variant="destructive" size="sm" @click="revokeGrant(grant)">Revoke</Button>
-          </div>
-          <form class="grid gap-2 sm:grid-cols-3" @submit.prevent="createGrant">
-            <FormField label="User UUID" for-id="grant-user"><Input id="grant-user" v-model="grantForm.userUuid" /></FormField>
-            <FormField label="Declared permission" for-id="grant-permission">
-              <Select v-model="grantForm.permission">
-                <SelectTrigger id="grant-permission"><SelectValue placeholder="Choose permission" /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem v-for="permission in permissionOptions" :key="permission" :value="permission">{{ permission }}</SelectItem>
-                </SelectContent>
-              </Select>
-            </FormField>
-            <FormField label="Board UUID (if scoped)" for-id="grant-board"><Input id="grant-board" v-model="grantForm.boardUuid" /></FormField>
-            <FormField label="Module UUID (if scoped)" for-id="grant-module"><Input id="grant-module" v-model="grantForm.moduleUuid" /></FormField>
-            <FormField label="Expiry (optional)" for-id="grant-expiry"><Input id="grant-expiry" v-model="grantForm.expiresAt" type="datetime-local" /></FormField>
-            <Button type="submit" :disabled="grantPending">{{ grantPending ? 'Granting…' : 'Grant' }}</Button>
-          </form>
-        </div>
-      </div>
+      <PluginDetailPanel
+        v-if="selected"
+        :plugin="selected"
+        :logs="logs"
+        :events="events"
+        :grants="grants"
+        :permission-options="permissionOptions"
+        :action-error="actionError"
+        :busy="busy"
+        :grant-error="grantError"
+        :grant-pending="grantPending"
+        :grant-form="grantForm"
+        :search-users="searchUsers"
+        @close="closeSelection"
+        @enable="enable"
+        @disable="disable"
+        @upgrade="upgradeOpen = true"
+        @remove="removeOpen = true"
+        @replay="replay"
+        @revoke="revokeTarget = $event"
+        @create-grant="createGrant"
+      />
     </template>
 
-    <ConfirmDialog v-model:open="removeOpen" title="Remove plugin" description="Removal is explicit. Disabling preserves plugin data; the backend governs removal retention. This cannot be undone from the UI." confirm-label="Remove plugin" destructive :pending="busy" @confirm="remove" />
-    <ConfirmDialog v-model:open="upgradeOpen" title="Upgrade plugin" description="Provide a server-side package path. Installation/upgrade never runs package code before validation." confirm-label="Upgrade" :pending="busy" @confirm="upgrade">
-      <Input v-model="upgradePath" placeholder="hello" class="mt-2" />
-      <label class="mt-2 flex items-start gap-2 text-xs text-love">
-        <Checkbox :model-value="upgradeTrustedJS" @update:model-value="upgradeTrustedJS = $event === true" />
-        <span>Approve trusted-js risk for this upgrade (only valid when the new manifest requests it).</span>
-      </label>
-    </ConfirmDialog>
+    <Dialog v-model:open="installOpen">
+      <DialogContent class="max-h-[90dvh] overflow-y-auto rounded-none border-border bg-background sm:max-w-xl">
+        <DialogHeader>
+          <DialogTitle>Install a local package</DialogTitle>
+          <DialogDescription>
+            Validation is server-side. Install never enables the plugin and never runs package code in this page.
+          </DialogDescription>
+        </DialogHeader>
+        <PluginInstallPanel
+          :package-path="packagePath"
+          :busy="validating"
+          :installing="installing"
+          :error="installError"
+          :validation="validation"
+          :approved-capabilities="approvedCapabilities"
+          :approved-permissions="approvedPermissions"
+          :approve-trusted-js="approveTrustedJS"
+          @update:package-path="packagePath = $event"
+          @update:approve-trusted-js="approveTrustedJS = $event"
+          @validate="validatePackage"
+          @toggle-capability="toggleCapability"
+          @toggle-permission="togglePermission"
+          @install="install"
+        />
+        <DialogFooter>
+          <Button type="button" variant="ghost" :disabled="installing" @click="installOpen = false">Close</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+
+    <Dialog v-model:open="upgradeOpen">
+      <DialogContent class="rounded-none border-border bg-background sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Upgrade {{ selected?.name }}</DialogTitle>
+          <DialogDescription>
+            Provide a server-side package path. Upgrade validates before running; installation never executes
+            package code from this page.
+          </DialogDescription>
+        </DialogHeader>
+        <form class="space-y-3" novalidate @submit.prevent="upgrade">
+          <label class="space-y-1">
+            <span class="block text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+              Package path
+            </span>
+            <Input v-model="upgradePath" placeholder="hello" autocomplete="off" spellcheck="false" />
+          </label>
+          <label class="flex items-start gap-2 text-xs">
+            <Checkbox :model-value="upgradeTrustedJS" @update:model-value="upgradeTrustedJS = $event === true" />
+            <span>Approve trusted-js risk for this upgrade (only valid when the new manifest requests it).</span>
+          </label>
+          <DialogFooter>
+            <Button type="button" variant="ghost" :disabled="busy" @click="upgradeOpen = false">Cancel</Button>
+            <Button type="submit" :disabled="busy || !upgradePath.trim()">
+              {{ busy ? 'Upgrading…' : 'Upgrade' }}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+
+    <ConfirmDialog
+      v-model:open="removeOpen"
+      title="Remove plugin"
+      description="Removal is explicit. Disabling preserves plugin data; the backend governs removal retention. This cannot be undone from the UI."
+      confirm-label="Remove plugin"
+      destructive
+      :pending="busy"
+      @confirm="remove"
+    />
+
+    <ConfirmDialog
+      :open="Boolean(revokeTarget)"
+      title="Revoke permission grant"
+      :description="`Revoke ${revokeTarget?.permission ?? 'this permission'} for ${revokeTarget?.userUuid ?? 'this user'}? The plugin loses the capability immediately.`"
+      confirm-label="Revoke grant"
+      destructive
+      :pending="grantPending"
+      @update:open="(open) => { if (!open) revokeTarget = null }"
+      @confirm="revokeGrant"
+    />
   </PageContainer>
 </template>

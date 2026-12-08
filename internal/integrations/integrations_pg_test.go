@@ -198,6 +198,46 @@ func TestIntegrationFailedTestMarksError(t *testing.T) {
 	}
 }
 
+func TestIntegrationCredentiallessDockerCanBeTested(t *testing.T) {
+	db, cleanup := testIntegrationDB(t)
+	defer cleanup()
+	admin := seedAdmin(t, db)
+	tester := &fakeTester{ok: true}
+	service := newIntegrationService(t, db, authorization.NewAuthorizer(db), tester)
+	actor := authorization.Principal{UserID: admin}
+
+	// A socket-local container daemon legitimately has no credentials: it is
+	// reached through the trusted worker's local socket. Its connection test must
+	// still run, and it must still be reported honestly by the worker result.
+	created, err := service.Create(context.Background(), actor, CreateInput{
+		Type: TypeDocker, Kind: string(deployment.KindContainer), Driver: string(deployment.DriverDocker),
+		Name: "local-docker", Settings: json.RawMessage(`{}`),
+	})
+	if err != nil {
+		t.Fatalf("create credential-less docker: %v", err)
+	}
+	if created.CredentialsConfigured {
+		t.Fatal("a socket-local docker integration must not claim configured credentials")
+	}
+	result, err := service.TestConnection(context.Background(), actor, created.UUID)
+	if err != nil || !result.OK || tester.called != 1 || tester.lastID != created.UUID {
+		t.Fatalf("test connection must reach the trusted worker: %v %+v", err, result)
+	}
+	after, _ := service.Get(context.Background(), actor, created.UUID)
+	if after.Status != StatusConnected {
+		t.Fatalf("status = %s", after.Status)
+	}
+
+	// A remote provider without credentials stays a validation error: the guard is
+	// about credential-less local daemons only.
+	if _, err := service.Create(context.Background(), actor, CreateInput{
+		Type: TypeKubernetes, Name: "k8s-no-creds", BaseURL: "https://pve.example.com",
+		Settings: json.RawMessage(`{"namespace":"actfb","podPidsLimitVerified":true}`),
+	}); err == nil {
+		t.Fatal("a remote provider must still require credentials")
+	}
+}
+
 func TestIntegrationNoTesterIsDependencyFailure(t *testing.T) {
 	db, cleanup := testIntegrationDB(t)
 	defer cleanup()

@@ -65,15 +65,15 @@ describe('AdminTemplatesPage catalog states', () => {
 
     expect(wrapper.text()).toContain('No deployment templates yet')
     expect(wrapper.text()).not.toContain('Could not load deployment templates')
-    expect(wrapper.findAll('button').some((button) => button.text().includes('Create template'))).toBe(true)
+    expect(wrapper.findAll('button').some((button) => button.text().includes('New template'))).toBe(true)
     wrapper.unmount()
   })
 
-  it('keeps a real 403 as an error with a retry action', async () => {
+  it('keeps a real 403 as a forbidden error with a retry action', async () => {
     list.mockRejectedValue(apiError(403, 'FORBIDDEN', 'Access denied'))
     const wrapper = await mountPage()
 
-    expect(wrapper.text()).toContain('Could not load deployment templates')
+    expect(wrapper.text()).toContain('Not permitted to manage deployment templates')
     expect(wrapper.text()).toContain('Access denied')
     expect(wrapper.text()).not.toContain('No deployment templates yet')
     expect(wrapper.findAll('button').some((button) => button.text().includes('Retry'))).toBe(true)
@@ -127,7 +127,7 @@ describe('AdminTemplatesPage catalog states', () => {
     wrapper.unmount()
   })
 
-  it('keeps catalog order inside the shared admin card grid', async () => {
+  it('keeps catalog order in the compact list instead of a card wall', async () => {
     const second: DeploymentTemplate = {
       ...sample,
       uuid: '22222222-2222-4222-8222-222222222222',
@@ -137,11 +137,21 @@ describe('AdminTemplatesPage catalog states', () => {
     list.mockResolvedValue({ items: [sample, second], limit: 100, offset: 0, total: 2 })
     const wrapper = await mountPage()
 
-    const scope = wrapper.get('[data-slot="admin-cards"]')
-    const text = scope.text()
+    expect(wrapper.find('[data-slot="admin-cards"]').exists()).toBe(false)
+    const headings = wrapper.findAll('h2').map((heading) => heading.text())
+    expect(headings).toEqual([sample.name, second.name])
+    expect(wrapper.text()).toContain(sample.slug)
+    wrapper.unmount()
+  })
 
-    expect(scope.findAll('a')).toHaveLength(2)
-    expect(text.indexOf(sample.name)).toBeLessThan(text.indexOf(second.name))
+  it('searches the catalog through the real paged list contract', async () => {
+    list.mockResolvedValue({ items: [sample], limit: 100, offset: 0, total: 1 })
+    const wrapper = await mountPage()
+    await wrapper.get('input[aria-label="Search deployment templates"]').setValue(' lab ')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+
+    expect(list).toHaveBeenLastCalledWith(100, 0, 'lab')
     wrapper.unmount()
   })
 })

@@ -1,12 +1,15 @@
 import { flushPromises, mount } from '@vue/test-utils'
+import { useRoute } from 'vue-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import TaskPage from '@/features/boards/pages/TaskPage.vue'
 import { boardsApi } from '@/features/boards/api/boards'
 import type { Board, BoardPermissionsResponse, Module, Task } from '@/shared/types/api'
 
-vi.mock('vue-router', () => ({
-  useRoute: () => ({ params: { boardUuid: 'board-1', moduleUuid: 'module-1', taskUuid: 'task-1' }, fullPath: '/x' }),
-}))
+vi.mock('vue-router', async () => {
+  const { reactive } = await import('vue')
+  const route = reactive({ params: { boardUuid: 'board-1', moduleUuid: 'module-1', taskUuid: 'task-1' }, fullPath: '/x' })
+  return { useRoute: () => route }
+})
 
 vi.mock('@/features/boards/api/boards', () => ({
   boardsApi: {
@@ -89,7 +92,7 @@ async function mountPage() {
     global: {
       stubs: {
         RouterLink: { props: ['to'], template: '<a><slot /></a>' },
-        FlagSubmitForm: { template: '<form data-test="flag-form" />' },
+        FlagSubmitForm: { name: 'FlagSubmitForm', template: '<form data-test="flag-form" />' },
         ManualSubmissionForm: { template: '<form data-test="manual-form" />' },
         InstancePanel: { template: '<div data-test="instance-panel" />' },
       },
@@ -100,6 +103,7 @@ async function mountPage() {
 }
 
 beforeEach(() => {
+  useRoute().params.taskUuid = 'task-1'
   getBoard.mockReset()
   getModule.mockReset()
   getTask.mockReset()
@@ -113,6 +117,44 @@ beforeEach(() => {
 })
 
 describe('TaskPage staff preview', () => {
+  it('gives a manual answer the main writing surface rather than a narrow settings rail', async () => {
+    getTask.mockResolvedValue({
+      ...task, type: 'MANUAL', preview: false, canParticipate: true,
+      submission: { mode: 'TEXT', checker: 'MANUAL' },
+    })
+    const wrapper = await mountPage()
+    expect(wrapper.get('[data-slot="workspace-main"]').find('[data-test="manual-form"]').exists()).toBe(true)
+    expect(wrapper.find('[data-slot="workspace-aside"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('reports the authorized task type only after the task read succeeds', async () => {
+    const wrapper = await mountPage()
+    expect(wrapper.emitted('loaded')).toHaveLength(1)
+    expect(wrapper.emitted('loaded')?.at(-1)).toEqual([task])
+    wrapper.unmount()
+  })
+
+  it('clears the previous private task immediately on a task URL change', async () => {
+    const wrapper = await mountPage()
+    getTask.mockImplementationOnce(() => new Promise(() => {}))
+    useRoute().params.taskUuid = 'task-2'
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('Preview description')
+    expect(getTask).toHaveBeenLastCalledWith('board-1', 'module-1', 'task-2')
+    wrapper.unmount()
+  })
+
+  it('clears participation content if reauthorization fails after a submission', async () => {
+    getTask.mockResolvedValue({ ...task, preview: false, canParticipate: true })
+    const wrapper = await mountPage()
+    getTask.mockRejectedValueOnce(new Error('access revoked'))
+    wrapper.findComponent({ name: 'FlagSubmitForm' }).vm.$emit('submitted', { status: 'ACCEPTED' })
+    await flushPromises()
+    expect(wrapper.text()).toContain('Could not load task')
+    expect(wrapper.find('[data-test="flag-form"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
   it('reads the task as staff preview without calling own history or showing fake attempts', async () => {
     const wrapper = await mountPage()
 

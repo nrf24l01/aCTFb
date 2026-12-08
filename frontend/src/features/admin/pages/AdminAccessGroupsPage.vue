@@ -12,21 +12,26 @@ import PageContainer from '@/components/layout/PageContainer.vue'
 import PageHeader from '@/components/layout/PageHeader.vue'
 import ConfirmDialog from '@/components/layout/ConfirmDialog.vue'
 import UserPicker from '@/features/access/components/UserPicker.vue'
+import OperatorLoadFailure from '@/features/admin/platform/OperatorLoadFailure.vue'
 import { accessApi } from '@/features/access/api'
 import { useSession } from '@/features/auth/session'
+import { plural } from '@/shared/lib/format'
 import type { AccessGroup, UserDirectoryEntry } from '@/shared/types/api'
 
 const { state } = useSession()
 const isAdmin = computed(() => state.user?.roles.includes('admin') ?? false)
 
 const items = ref<AccessGroup[]>([])
+const query = ref('')
 const loading = ref(false)
 const error = ref<unknown>(null)
 const editOpen = ref(false)
 const editing = ref<AccessGroup | null>(null)
 const name = ref('')
 const formProblem = ref<string | undefined>()
+const formError = ref<unknown>(null)
 const pending = ref(false)
+const actionsTarget = ref<AccessGroup | null>(null)
 const deleteTarget = ref<AccessGroup | null>(null)
 const deleting = ref(false)
 const deleteError = ref<unknown>(null)
@@ -38,13 +43,14 @@ const membersLoading = ref(false)
 const membersError = ref<unknown>(null)
 const memberActionError = ref<unknown>(null)
 const memberPending = ref(false)
+const memberToRemove = ref<UserDirectoryEntry | null>(null)
 
 async function load() {
   if (!isAdmin.value) return
   loading.value = true
   error.value = null
   try {
-    const page = await accessApi.listGroups(100, 0)
+    const page = await accessApi.listGroups(100, 0, query.value.trim())
     items.value = page.items
   } catch (caught) {
     error.value = caught
@@ -57,13 +63,16 @@ function openCreate() {
   editing.value = null
   name.value = ''
   formProblem.value = undefined
+  formError.value = null
   editOpen.value = true
 }
 
 function openEdit(group: AccessGroup) {
+  actionsTarget.value = null
   editing.value = group
   name.value = group.name
   formProblem.value = undefined
+  formError.value = null
   editOpen.value = true
 }
 
@@ -78,10 +87,16 @@ async function save() {
     await load()
   } catch (caught) {
     formProblem.value = undefined
-    error.value = caught
+    formError.value = caught
   } finally {
     pending.value = false
   }
+}
+
+function requestDelete() {
+  deleteError.value = null
+  deleteTarget.value = actionsTarget.value
+  actionsTarget.value = null
 }
 
 async function remove() {
@@ -120,8 +135,8 @@ async function loadMembers() {
   }
 }
 
-async function searchMembers(query: string): Promise<UserDirectoryEntry[]> {
-  const page = await accessApi.searchUsers(query, 20, 0)
+async function searchMembers(searchQuery: string): Promise<UserDirectoryEntry[]> {
+  const page = await accessApi.searchUsers(searchQuery, 20, 0)
   return page.items
 }
 
@@ -140,12 +155,14 @@ async function addMember(user: UserDirectoryEntry) {
   }
 }
 
-async function removeMember(user: UserDirectoryEntry) {
-  if (!membersGroup.value) return
+async function removeMember() {
+  const user = memberToRemove.value
+  if (!membersGroup.value || !user) return
   memberPending.value = true
   memberActionError.value = null
   try {
     await accessApi.removeGroupMember(membersGroup.value.uuid, user.uuid)
+    memberToRemove.value = null
     await loadMembers()
     await load()
   } catch (caught) {
@@ -160,54 +177,88 @@ void load()
 
 <template>
   <PageContainer>
-    <PageHeader title="Access groups" description="Global-admin-managed user sets used to gate PRIVATE boards.">
+    <PageHeader title="Access groups">
       <template #actions>
-        <Button v-if="isAdmin" @click="openCreate">Create group</Button>
-        <Button v-if="isAdmin" variant="outline" :disabled="loading" @click="load">Refresh</Button>
+        <Button v-if="isAdmin" @click="openCreate">New group</Button>
       </template>
     </PageHeader>
+
     <EmptyState
       v-if="!isAdmin"
       title="Administrator access required"
       description="Access groups are global-admin managed. Board owners can only use groups already assigned to their board."
     />
+
     <template v-else>
+      <form class="mb-4 flex flex-wrap items-center gap-2" @submit.prevent="load">
+        <Input
+          v-model="query"
+          type="search"
+          aria-label="Search access groups"
+          placeholder="Search groups"
+          :maxlength="128"
+          class="max-w-sm"
+        />
+        <Button type="submit" variant="outline" :disabled="loading">Search</Button>
+        <span v-if="!loading && !error" class="text-xs text-muted-foreground">{{ plural(items.length, 'group') }}</span>
+      </form>
+
       <LoadingState v-if="loading && items.length === 0" />
-      <ErrorAlert v-else-if="error" :error="error" title="Could not load access groups" />
-      <EmptyState v-else-if="items.length === 0" title="No access groups" description="Create a group, then assign users from Admin → Users." />
-      <div v-else class="overflow-x-auto border border-border">
+      <OperatorLoadFailure
+        v-else-if="error"
+        :error="error"
+        feature="access groups"
+        title="Could not load access groups"
+        disabled-title="Access groups are disabled"
+      >
+        <Button variant="ghost" class="mt-2" @click="load">Retry</Button>
+      </OperatorLoadFailure>
+      <EmptyState
+        v-else-if="items.length === 0"
+        title="No access groups"
+        :description="query.trim() ? 'No group matches this search.' : 'Create a group, then add members from its member list.'"
+      />
+      <div v-else class="border border-border">
         <Table>
           <TableHeader>
             <TableRow class="border-border hover:bg-transparent">
-              <TableHead>Name</TableHead>
-              <TableHead>Users</TableHead>
+              <TableHead>Group</TableHead>
+              <TableHead>Members</TableHead>
               <TableHead class="text-right">Actions</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
-            <TableRow v-for="group in items" :key="group.uuid">
-              <TableCell>{{ group.name }}</TableCell>
-              <TableCell>{{ group.usersCount }}</TableCell>
+            <TableRow v-for="group in items" :key="group.uuid" class="border-border">
+              <TableCell class="font-medium">{{ group.name }}</TableCell>
+              <TableCell class="tabular-nums">{{ group.usersCount }}</TableCell>
               <TableCell class="text-right">
-                <div class="flex justify-end gap-1">
-                  <Button variant="outline" size="sm" @click="openMembers(group)">Members</Button>
-                  <Button variant="outline" size="sm" @click="openEdit(group)">Rename</Button>
-                  <Button variant="destructive" size="sm" @click="deleteTarget = group; deleteError = null">Delete</Button>
+                <div class="flex flex-wrap justify-end gap-1">
+                  <Button variant="outline" size="sm" :aria-label="`Members of ${group.name}`" @click="openMembers(group)">Members</Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    :aria-label="`More actions for ${group.name}`"
+                    @click="actionsTarget = group"
+                  >
+                    More
+                  </Button>
                 </div>
               </TableCell>
             </TableRow>
           </TableBody>
         </Table>
       </div>
+      <ErrorAlert v-if="deleteError" :error="deleteError" title="Could not delete access group" class="mt-4" />
     </template>
 
     <Dialog v-model:open="editOpen">
-      <DialogContent class="rounded-none border-border bg-black">
+      <DialogContent class="rounded-none border-border bg-background">
         <DialogHeader>
-          <DialogTitle>{{ editing ? 'Rename access group' : 'Create access group' }}</DialogTitle>
-          <DialogDescription>Group names are unique. Membership is assigned on the user record.</DialogDescription>
+          <DialogTitle>{{ editing ? 'Rename access group' : 'New access group' }}</DialogTitle>
+          <DialogDescription>Group names are unique. Membership is managed from the member list.</DialogDescription>
         </DialogHeader>
         <form class="space-y-4" novalidate @submit.prevent="save">
+          <ErrorAlert v-if="formError" :error="formError" title="Could not save access group" />
           <FormField label="Name" for-id="group-name" :error="formProblem">
             <Input id="group-name" v-model="name" />
           </FormField>
@@ -219,15 +270,35 @@ void load()
       </DialogContent>
     </Dialog>
 
+    <Dialog :open="Boolean(actionsTarget)" @update:open="(open) => { if (!open) actionsTarget = null }">
+      <DialogContent class="rounded-none border-border bg-background sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>{{ actionsTarget?.name }}</DialogTitle>
+          <DialogDescription>Renaming and deletion are separate from membership.</DialogDescription>
+        </DialogHeader>
+        <div class="space-y-2">
+          <Button v-if="actionsTarget" variant="outline" class="w-full justify-start" @click="openEdit(actionsTarget)">
+            Rename group…
+          </Button>
+          <Button variant="ghost" class="w-full justify-start text-destructive" @click="requestDelete">
+            Delete group…
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+
     <Dialog v-model:open="membersOpen">
-      <DialogContent class="max-h-[90dvh] overflow-y-auto rounded-none border-border bg-black sm:max-w-lg">
+      <DialogContent class="max-h-[90dvh] overflow-y-auto rounded-none border-border bg-background sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>Members · {{ membersGroup?.name }}</DialogTitle>
-          <DialogDescription>Add or remove users. Membership takes effect immediately for boards using this group.</DialogDescription>
+          <DialogDescription>
+            Membership takes effect immediately for boards using this group. Search the account directory; raw
+            UUIDs are not typed by hand.
+          </DialogDescription>
         </DialogHeader>
         <div class="space-y-4">
           <UserPicker
-            label="Add a user"
+            label="Add a member"
             :search="searchMembers"
             :exclude="members.map((member) => member.uuid)"
             :placeholder="memberPending ? 'Working…' : 'Search by username, email or UUID'"
@@ -238,15 +309,30 @@ void load()
           <ErrorAlert v-else-if="membersError" :error="membersError" title="Could not load members">
             <Button variant="ghost" class="mt-2" @click="loadMembers">Retry</Button>
           </ErrorAlert>
-          <div v-else class="border border-border">
-            <p v-if="members.length === 0" class="px-3 py-3 text-sm text-muted-foreground">No members yet.</p>
-            <ul v-else class="divide-y divide-border">
-              <li v-for="member in members" :key="member.uuid" class="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm">
-                <span>
+          <div v-else>
+            <p class="mb-2 text-xs text-muted-foreground">{{ plural(members.length, 'member') }}</p>
+            <p v-if="members.length === 0" class="border border-border px-3 py-3 text-sm text-muted-foreground">
+              No members yet. Search above to add the first account.
+            </p>
+            <ul v-else class="divide-y divide-border border border-border">
+              <li
+                v-for="member in members"
+                :key="member.uuid"
+                class="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm"
+              >
+                <span class="min-w-0">
                   <span class="font-medium">{{ member.username }}</span>
-                  <span class="ml-2 text-xs text-muted-foreground">{{ member.email }}</span>
+                  <span class="ml-2 break-words text-xs text-muted-foreground">{{ member.email }}</span>
                 </span>
-                <Button variant="ghost" size="sm" :disabled="memberPending" @click="removeMember(member)">Remove</Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  :disabled="memberPending"
+                  :aria-label="`Remove ${member.username}`"
+                  @click="memberToRemove = member"
+                >
+                  Remove
+                </Button>
               </li>
             </ul>
           </div>
@@ -267,6 +353,16 @@ void load()
       @update:open="(open) => { if (!open) deleteTarget = null }"
       @confirm="remove"
     />
-    <ErrorAlert v-if="deleteError" :error="deleteError" title="Could not delete access group" class="mt-4" />
+
+    <ConfirmDialog
+      :open="Boolean(memberToRemove)"
+      title="Remove member"
+      :description="`Remove ${memberToRemove?.username ?? 'this user'} from ${membersGroup?.name ?? 'the group'}? Boards using this group lose access for that account immediately.`"
+      confirm-label="Remove member"
+      destructive
+      :pending="memberPending"
+      @update:open="(open) => { if (!open) memberToRemove = null }"
+      @confirm="removeMember"
+    />
   </PageContainer>
 </template>

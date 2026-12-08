@@ -1,33 +1,30 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import EmptyState from '@/components/layout/EmptyState.vue'
 import ErrorAlert from '@/components/layout/ErrorAlert.vue'
 import LoadingState from '@/components/layout/LoadingState.vue'
 import PageContainer from '@/components/layout/PageContainer.vue'
 import PageHeader from '@/components/layout/PageHeader.vue'
+import OperatorLoadFailure from '@/features/admin/platform/OperatorLoadFailure.vue'
 import { templatesApi } from '@/features/templates/api'
 import { useSession } from '@/features/auth/session'
-import { isApiError } from '@/shared/api/errors'
-import { formatDateTime } from '@/shared/lib/format'
+import { formatDateTime, plural } from '@/shared/lib/format'
 import type { DeploymentTemplate } from '@/shared/types/api'
 
 const { state } = useSession()
 const router = useRouter()
 const isAdmin = computed(() => state.user?.roles.includes('admin') ?? false)
 const items = ref<DeploymentTemplate[]>([])
+const total = ref(0)
+const query = ref('')
 const loading = ref(false)
 const creating = ref(false)
 const error = ref<unknown>(null)
 const createError = ref<unknown>(null)
 
-// An explicit FEATURE_DISABLED answer is an operator state, not a load failure:
-// the catalog itself is unavailable on this deployment. Anything else (403,
-// 404 for a wrong route, 500) is a real error and must not be shown as an empty
-// catalog.
-const featureDisabled = computed(() => isApiError(error.value) && error.value.code === 'FEATURE_DISABLED')
 const canCreate = computed(() => isAdmin.value && error.value === null)
 
 async function load() {
@@ -35,9 +32,12 @@ async function load() {
   loading.value = true
   error.value = null
   try {
-    items.value = (await templatesApi.list(100, 0)).items
+    const page = await templatesApi.list(100, 0, query.value.trim())
+    items.value = page.items
+    total.value = page.total
   } catch (caught) {
     items.value = []
+    total.value = 0
     error.value = caught
   } finally {
     loading.value = false
@@ -62,55 +62,85 @@ void load()
 
 <template>
   <PageContainer>
-    <PageHeader title="Deployment templates" description="YAML manifests and bounded package files. Published versions are immutable.">
+    <PageHeader title="Deployment templates">
       <template #actions>
-        <Button v-if="canCreate && items.length > 0" variant="outline" :disabled="creating" @click="createTemplate">
-          {{ creating ? 'Creating…' : 'Create template' }}
+        <Button v-if="canCreate && items.length > 0" :disabled="creating" @click="createTemplate">
+          {{ creating ? 'Creating…' : 'New template' }}
         </Button>
-        <Button variant="outline" :disabled="loading" @click="load">Refresh</Button>
       </template>
     </PageHeader>
-    <EmptyState v-if="!isAdmin" title="Administrator access required" description="Only a global admin can publish template versions and manage allowlists." />
+
+    <EmptyState
+      v-if="!isAdmin"
+      title="Administrator access required"
+      description="Only a global admin can author manifests and publish immutable template versions."
+    />
+
     <template v-else>
       <ErrorAlert v-if="createError" :error="createError" title="Could not create deployment template" class="mb-4" />
       <LoadingState v-if="loading && items.length === 0" />
-      <Alert v-else-if="featureDisabled" class="rounded-none border-border bg-black">
-        <AlertTitle>Template management is disabled</AlertTitle>
-        <AlertDescription>
-          <p>This deployment does not expose the deployment template catalog. An operator can enable it in the
-            deployment settings; runtime instances stay a separate switch.</p>
-          <RouterLink to="/admin" class="mt-2 inline-block underline underline-offset-4">Back to administration</RouterLink>
-        </AlertDescription>
-      </Alert>
-      <ErrorAlert v-else-if="error" :error="error" title="Could not load deployment templates">
-        <Button variant="ghost" class="mt-2" @click="load">Retry</Button>
-      </ErrorAlert>
-      <EmptyState
-        v-else-if="items.length === 0"
-        title="No deployment templates yet"
-        description="Create a template to start a draft, then edit its manifest and publish an immutable version."
+      <OperatorLoadFailure
+        v-else-if="error"
+        :error="error"
+        feature="deployment templates"
+        title="Could not load deployment templates"
+        disabled-title="Template management is disabled"
       >
-        <Button variant="outline" :disabled="creating" @click="createTemplate">
-          {{ creating ? 'Creating…' : 'Create template' }}
-        </Button>
-      </EmptyState>
-      <div v-else class="workspace-cards workspace-cards--admin" data-slot="admin-cards">
-        <div class="workspace-card-grid gap-2">
+        <Button variant="ghost" class="mt-2" @click="load">Retry</Button>
+      </OperatorLoadFailure>
+
+      <template v-else>
+        <form class="mb-4 flex flex-wrap items-center gap-2" @submit.prevent="load">
+          <Input
+            v-model="query"
+            type="search"
+            aria-label="Search deployment templates"
+            placeholder="Search templates"
+            :maxlength="128"
+            class="max-w-sm"
+          />
+          <Button type="submit" variant="outline" :disabled="loading">Search</Button>
+          <span v-if="!loading" class="text-xs text-muted-foreground">{{ plural(total, 'template') }}</span>
+        </form>
+
+        <EmptyState
+          v-if="items.length === 0"
+          title="No deployment templates yet"
+          :description="query.trim()
+            ? 'No template matches this search.'
+            : 'Create a template to start a draft, then edit its manifest and publish an immutable version.'"
+        >
+          <Button variant="outline" :disabled="creating" @click="createTemplate">
+            {{ creating ? 'Creating…' : 'New template' }}
+          </Button>
+        </EmptyState>
+
+        <div v-else>
+          <div
+            class="hidden grid-cols-[minmax(0,1.1fr)_minmax(0,2fr)_10rem] gap-4 border-b border-border px-3 py-2 text-sm text-muted-foreground lg:grid"
+            aria-hidden="true"
+          >
+            <span>Template</span><span>Description</span><span>Updated</span>
+          </div>
           <RouterLink
             v-for="template in items"
             :key="template.uuid"
             :to="`/admin/templates/${template.uuid}`"
-            class="block border border-border bg-black px-4 py-3 hover:border-muted-foreground"
+            class="grid min-w-0 gap-2 border-b border-border px-3 py-3 hover:bg-muted focus-visible:outline-offset-2 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,2fr)_10rem] lg:items-baseline lg:gap-4"
           >
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <h2 class="font-semibold">{{ template.name }}</h2>
-              <span class="text-xs text-muted-foreground">{{ template.slug }}</span>
+            <div class="min-w-0">
+              <h2 class="break-words text-base font-semibold">{{ template.name }}</h2>
+              <p class="break-words font-mono text-xs text-muted-foreground">{{ template.slug }}</p>
             </div>
-            <p class="text-sm text-muted-foreground">{{ template.description || 'No description' }}</p>
-            <p class="mt-1 text-xs text-muted-foreground">Updated {{ formatDateTime(template.updatedAt) }}</p>
+            <p class="min-w-0 break-words text-sm text-muted-foreground">
+              {{ template.description || 'No description' }}
+            </p>
+            <p class="text-xs text-muted-foreground">
+              <span class="lg:hidden">Updated </span>{{ formatDateTime(template.updatedAt) }}
+            </p>
           </RouterLink>
         </div>
-      </div>
+      </template>
     </template>
   </PageContainer>
 </template>

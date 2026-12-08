@@ -59,13 +59,15 @@ const router = createRouter({
         },
         {
           path: 'boards/:boardUuid/modules/:moduleUuid',
-          name: 'module',
-          component: () => import('@/features/boards/pages/ModulePage.vue'),
-        },
-        {
-          path: 'boards/:boardUuid/modules/:moduleUuid/tasks/:taskUuid',
-          name: 'task',
-          component: () => import('@/features/boards/pages/TaskPage.vue'),
+          component: () => import('@/features/boards/pages/ModuleWorkspace.vue'),
+          children: [
+            { path: '', name: 'module', component: { render: () => null } },
+            {
+              path: 'tasks/:taskUuid',
+              name: 'task',
+              component: () => import('@/features/boards/pages/TaskPage.vue'),
+            },
+          ],
         },
         {
           path: 'boards/:boardUuid/modules/:moduleUuid/pentest',
@@ -90,7 +92,7 @@ const router = createRouter({
         {
           path: 'admin',
           name: 'admin',
-          component: () => import('@/features/admin/pages/AdminHubPage.vue'),
+          redirect: '/admin/boards',
         },
         {
           path: 'admin/boards',
@@ -153,19 +155,58 @@ const router = createRouter({
           component: () => import('@/features/admin/pages/AdminBoardPage.vue'),
         },
         {
+          path: 'admin/boards/new',
+          name: 'admin-board-new',
+          component: () => import('@/features/admin/pages/AdminBoardEditorPage.vue'),
+        },
+        {
+          path: 'admin/boards/:boardUuid/settings',
+          name: 'admin-board-settings',
+          component: () => import('@/features/admin/pages/AdminBoardEditorPage.vue'),
+        },
+        {
+          path: 'admin/boards/:boardUuid/modules/new',
+          name: 'admin-module-new',
+          component: () => import('@/features/admin/pages/AdminModuleEditorPage.vue'),
+        },
+        {
+          path: 'admin/boards/:boardUuid/modules/:moduleUuid/edit',
+          name: 'admin-module-edit',
+          component: () => import('@/features/admin/pages/AdminModuleEditorPage.vue'),
+        },
+        {
+          path: 'admin/boards/:boardUuid/modules/:moduleUuid/tasks/new',
+          name: 'admin-task-new',
+          component: () => import('@/features/admin/pages/AdminTaskEditorPage.vue'),
+        },
+        {
+          path: 'admin/boards/:boardUuid/modules/:moduleUuid/tasks/:taskUuid/edit',
+          name: 'admin-task-edit',
+          component: () => import('@/features/admin/pages/AdminTaskEditorPage.vue'),
+        },
+        {
           path: 'forbidden',
           name: 'forbidden',
           component: () => import('@/features/auth/pages/ForbiddenPage.vue'),
+          meta: { public: true },
         },
         {
           path: ':pathMatch(.*)*',
           name: 'not-found',
           component: () => import('@/features/auth/pages/NotFoundPage.vue'),
+          meta: { public: true },
         },
       ],
     },
   ],
-  scrollBehavior: () => ({ top: 0 }),
+  scrollBehavior(to, from, savedPosition) {
+    if (savedPosition) return savedPosition
+    const workspace = (name: unknown) => name === 'module' || name === 'task'
+    if (workspace(to.name) && workspace(from.name) &&
+      to.params.boardUuid === from.params.boardUuid &&
+      to.params.moduleUuid === from.params.moduleUuid) return false
+    return { top: 0 }
+  },
 })
 
 let bootstrapped = false

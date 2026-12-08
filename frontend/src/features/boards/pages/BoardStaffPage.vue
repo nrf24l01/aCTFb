@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { ChevronLeftIcon } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import EmptyState from '@/components/layout/EmptyState.vue'
 import ErrorAlert from '@/components/layout/ErrorAlert.vue'
 import LoadingState from '@/components/layout/LoadingState.vue'
@@ -34,13 +35,16 @@ const permissions = ref<BoardPermissionsResponse | null>(null)
 const modules = ref<ModuleListItem[]>([])
 const loading = ref(true)
 const error = ref<unknown>(null)
+const area = ref(typeof route.query.area === 'string' ? route.query.area : '')
+let requestId = 0
+onBeforeUnmount(() => { requestId += 1 })
 
 const staffAllowed = computed(
   () =>
     canManageStaff(permissions.value) ||
     canManageParticipants(permissions.value) ||
     canReadAudit(permissions.value) ||
-    hasBoardPermission(permissions.value, 'module.submissions.read') ||
+    canReadAnySubmissions.value ||
     globalAdmin.value ||
     hasBoardPermission(permissions.value, 'board.audiences.manage'),
 )
@@ -60,27 +64,54 @@ const canReviewAnySubmissions = computed(
     hasBoardPermission(permissions.value, 'module.submissions.review') ||
     Boolean(permissions.value?.modules.some((entry) => entry.permissions.includes('module.submissions.review'))),
 )
+const areas = computed(() => [
+  ...(canManageStaff(permissions.value) ? [{ id: 'staff', label: 'Staff' }] : []),
+  ...(canManageParticipants(permissions.value) ? [{ id: 'participants', label: 'Participants' }] : []),
+  ...(canManageParticipants(permissions.value) && board.value?.participationMode === 'TEAM' ? [{ id: 'teams', label: 'Teams' }] : []),
+  ...(canReadAnySubmissions.value ? [{ id: 'reviews', label: 'Reviews' }] : []),
+  ...(canManageAudiences.value ? [{ id: 'audiences', label: 'Audiences' }] : []),
+  ...(canReadAudit(permissions.value) ? [{ id: 'audit', label: 'Audit' }] : []),
+])
+const selectedArea = computed(() => areas.value.some((entry) => entry.id === area.value) ? area.value : areas.value[0]?.id ?? '')
 
 async function load() {
+  const id = ++requestId
   loading.value = true
   error.value = null
+  board.value = null
+  permissions.value = null
+  modules.value = []
   try {
     const [loadedBoard, loadedPermissions, modulePage] = await Promise.all([
       boardsApi.getBoard(boardUuid.value),
       boardsApi.getMyPermissions(boardUuid.value),
       boardsApi.listModules(boardUuid.value, { limit: 100 }),
     ])
+    if (id !== requestId) return
     board.value = loadedBoard
     permissions.value = loadedPermissions
     modules.value = modulePage.items
+    let offset = modulePage.offset + modulePage.items.length
+    while (offset < modulePage.total) {
+      const page = await boardsApi.listModules(boardUuid.value, { limit: 100, offset })
+      if (id !== requestId) return
+      modules.value.push(...page.items)
+      if (page.items.length === 0) break
+      offset = page.offset + page.items.length
+    }
   } catch (caught) {
-    error.value = caught
+    if (id === requestId) {
+      board.value = null
+      permissions.value = null
+      modules.value = []
+      error.value = caught
+    }
   } finally {
-    loading.value = false
+    if (id === requestId) loading.value = false
   }
 }
 
-void load()
+watch([boardUuid, () => state.user?.uuid], () => void load(), { immediate: true })
 </script>
 
 <template>
@@ -95,11 +126,7 @@ void load()
       </RouterLink>
     </div>
 
-    <PageHeader title="Staff & access" description="Scoped roles, participants and audit for this board.">
-      <template #actions>
-        <Button variant="outline" :disabled="loading" @click="load">Refresh</Button>
-      </template>
-    </PageHeader>
+    <PageHeader title="Staff & access" :description="board?.name" />
 
     <LoadingState v-if="loading" :rows="5" />
     <ErrorAlert v-else-if="error" :error="error" title="Could not load staff context">
@@ -110,43 +137,45 @@ void load()
       title="No staff access"
       description="Your effective scoped permissions do not include staff management for this board."
     />
-    <div v-else class="space-y-6">
-      <p class="text-sm text-muted-foreground">
-        Effective roles: {{ permissions?.roles.join(', ') || 'module-scoped only' }}. These controls call the real
-        board/admin routes and the backend re-checks every request.
-      </p>
-
-      <RoleBindingsPanel
-        v-if="canManageStaff(permissions)"
+    <Tabs v-else :model-value="selectedArea" @update:model-value="area = String($event)">
+      <TabsList class="mb-6 h-auto! max-w-full flex-wrap justify-start gap-1">
+        <TabsTrigger v-for="entry in areas" :key="entry.id" :value="entry.id" class="min-h-11">{{ entry.label }}</TabsTrigger>
+      </TabsList>
+      <TabsContent v-if="selectedArea === 'staff'" value="staff">
+        <RoleBindingsPanel
+        :key="boardUuid"
         :board-uuid="boardUuid"
         :permissions="permissions"
         :modules="modules"
         :global-admin="globalAdmin"
         @changed="load"
-      />
-      <ParticipantsPanel v-if="canManageParticipants(permissions)" :board-uuid="boardUuid" @changed="load" />
-      <AdminTeamsPanel
-        v-if="canManageParticipants(permissions) && board?.participationMode === 'TEAM'"
-        :board-uuid="boardUuid"
-      />
-      <ReviewSubmissionsPanel
-        v-if="canReadAnySubmissions"
+        />
+      </TabsContent>
+      <TabsContent v-if="selectedArea === 'participants'" value="participants">
+        <ParticipantsPanel :key="boardUuid" :board-uuid="boardUuid" @changed="load" />
+      </TabsContent>
+      <TabsContent v-if="selectedArea === 'teams'" value="teams">
+        <AdminTeamsPanel :key="boardUuid" :board-uuid="boardUuid" />
+      </TabsContent>
+      <TabsContent v-if="selectedArea === 'reviews'" value="reviews">
+        <ReviewSubmissionsPanel
+        :key="boardUuid"
         :board-uuid="boardUuid"
         :modules="modules"
         :permissions="permissions"
         :can-review="canReviewAnySubmissions"
-      />
-      <AudiencePanel
-        v-if="canManageAudiences && board"
+        />
+      </TabsContent>
+      <TabsContent v-if="selectedArea === 'audiences' && board" value="audiences">
+        <AudiencePanel
+        :key="boardUuid"
         :board-uuid="boardUuid"
         :participation-mode="board.participationMode"
-      />
-      <AuditPanel v-if="canReadAudit(permissions)" :board-uuid="boardUuid" />
-      <EmptyState
-        v-if="!canManageStaff(permissions) && !canManageParticipants(permissions) && !canReadAudit(permissions) && !canManageAudiences"
-        title="Scoped read access"
-        description="You can read submissions only within your assigned scope. Ask a board owner for review or participant permissions if you need them."
-      />
-    </div>
+        />
+      </TabsContent>
+      <TabsContent v-if="selectedArea === 'audit'" value="audit">
+        <AuditPanel :key="boardUuid" :board-uuid="boardUuid" />
+      </TabsContent>
+    </Tabs>
   </PageContainer>
 </template>

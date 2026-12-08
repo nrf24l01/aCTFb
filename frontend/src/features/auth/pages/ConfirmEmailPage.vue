@@ -39,14 +39,14 @@ onMounted(() => {
 
 <template>
   <div class="space-y-6">
-    <div>
-      <h1 class="text-2xl font-semibold">Confirm email</h1>
+    <header>
+      <h1 class="text-2xl font-semibold tracking-tight">Confirm email</h1>
       <p class="mt-1 text-sm text-muted-foreground">Open the link from your verification email, or paste the token.</p>
-    </div>
+    </header>
 
-    <Alert v-if="done" class="rounded-none border-pine/60 bg-black">
+    <Alert v-if="done" class="rounded-none border-status-success-border bg-status-success-surface">
       <AlertTitle>Email verified</AlertTitle>
-      <AlertDescription>Your address is confirmed.</AlertDescription>
+      <AlertDescription class="text-status-success-ink">Your address is confirmed.</AlertDescription>
     </Alert>
 
     <ErrorAlert v-if="error" :error="error" title="Could not verify email" />

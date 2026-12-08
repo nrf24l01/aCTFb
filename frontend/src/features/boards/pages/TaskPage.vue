@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
@@ -22,6 +22,8 @@ import { useSession } from '@/features/auth/session'
 import type { Board, BoardPermissionsResponse, FileRef, Module, Submission, Task } from '@/shared/types/api'
 
 const route = useRoute()
+const props = defineProps<{ embedded?: boolean }>()
+const emit = defineEmits<{ submitted: []; loaded: [task: Task | null] }>()
 const { state } = useSession()
 const boardUuid = computed(() => String(route.params.boardUuid))
 const moduleUuid = computed(() => String(route.params.moduleUuid))
@@ -36,6 +38,10 @@ const loading = ref(true)
 const historyLoading = ref(false)
 const error = ref<unknown>(null)
 const historyError = ref<unknown>(null)
+let loadId = 0
+let alive = true
+const heading = ref<HTMLElement | null>(null)
+onBeforeUnmount(() => { alive = false; loadId += 1 })
 
 const isAuthenticated = computed(() => state.status === 'authenticated')
 // The backend's read scope is authoritative. `preview` means this read is a
@@ -51,42 +57,56 @@ const canEdit = computed(
 )
 const description = computed(() => renderMarkdown(task.value?.description ?? ''))
 const isManualReview = computed(() => task.value?.type === 'MANUAL' || task.value?.type === 'INSTANCE')
+const hasRuntime = computed(() => task.value?.type === 'INSTANCE' || task.value?.instance.required === true)
+const hasAside = computed(() => task.value?.type === 'FLAG' || hasRuntime.value)
 
-async function loadHistory() {
+async function loadHistory(id = loadId) {
   historyLoading.value = true
   historyError.value = null
   try {
     const page = await boardsApi.listMySubmissions(boardUuid.value, moduleUuid.value, taskUuid.value, {
       limit: 100,
     })
+    if (id !== loadId) return
     submissions.value = page.items
   } catch (caught) {
-    historyError.value = caught
+    if (id === loadId) historyError.value = caught
   } finally {
-    historyLoading.value = false
+    if (id === loadId) historyLoading.value = false
   }
 }
 
 async function load() {
+  const id = ++loadId
   loading.value = true
   error.value = null
   historyError.value = null
+  task.value = null
+  board.value = null
+  module.value = null
+  permissions.value = null
+  submissions.value = []
   try {
     const [loadedBoard, loadedModule, loadedTask] = await Promise.all([
       boardsApi.getBoard(boardUuid.value),
       boardsApi.getModule(boardUuid.value, moduleUuid.value),
       boardsApi.getTask(boardUuid.value, moduleUuid.value, taskUuid.value),
     ])
+    if (id !== loadId) return
     board.value = loadedBoard
     module.value = loadedModule
     task.value = loadedTask
+    emit('loaded', loadedTask)
     try {
-      permissions.value = await boardsApi.getMyPermissions(boardUuid.value)
+      const loaded = await boardsApi.getMyPermissions(boardUuid.value)
+      if (id !== loadId) return
+      permissions.value = loaded
     } catch {
+      if (id !== loadId) return
       permissions.value = null
     }
     if (loadedTask.canParticipate === true && loadedTask.preview !== true) {
-      await loadHistory()
+      await loadHistory(id)
     } else {
       // A preview (or an ineligible reader) must not call own-history at all:
       // that endpoint is participation-gated and would surface a false error.
@@ -94,9 +114,15 @@ async function load() {
       historyLoading.value = false
     }
   } catch (caught) {
+    if (id !== loadId) return
     error.value = caught
+    emit('loaded', null)
   } finally {
-    loading.value = false
+    if (id === loadId) {
+      loading.value = false
+      await nextTick()
+      if (props.embedded && id === loadId) heading.value?.focus({ preventScroll: true })
+    }
   }
 }
 
@@ -132,23 +158,31 @@ async function downloadOwnFile(submissionUuid: string, file: FileRef) {
 }
 
 async function onSubmitted() {
-  await Promise.all([
-    boardsApi
-      .getTask(boardUuid.value, moduleUuid.value, taskUuid.value)
-      .then((fresh) => {
-        task.value = fresh
-      })
-      .catch(() => undefined),
-    isParticipant.value ? loadHistory() : Promise.resolve(),
-  ])
+  if (!alive) return
+  const id = loadId
+  try {
+    const fresh = await boardsApi.getTask(boardUuid.value, moduleUuid.value, taskUuid.value)
+    if (id !== loadId) return
+    task.value = fresh
+    emit('loaded', fresh)
+    if (fresh.canParticipate && !fresh.preview) await loadHistory(id)
+    else submissions.value = []
+  } catch (caught) {
+    if (id !== loadId) return
+    task.value = null
+    emit('loaded', null)
+    submissions.value = []
+    error.value = caught
+  }
+  if (id === loadId) emit('submitted')
 }
 
-void load()
+watch([boardUuid, moduleUuid, taskUuid], () => void load(), { immediate: true })
 </script>
 
 <template>
   <PageContainer>
-    <nav class="mb-4 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm" aria-label="Breadcrumb">
+    <nav class="mb-4 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm" aria-label="Task navigation">
       <RouterLink :to="`/boards/${boardUuid}`" class="text-muted-foreground underline decoration-border underline-offset-4">
         Board
       </RouterLink>
@@ -160,7 +194,17 @@ void load()
         {{ module?.name ?? 'Module' }}
       </RouterLink>
       <span class="text-muted-foreground">/</span>
-      <span>{{ task?.title ?? 'Task' }}</span>
+      <span v-if="!embedded">{{ task?.title ?? 'Task' }}</span>
+      <template v-if="embedded">
+        <Button as-child variant="ghost" size="sm" class="hidden min-[1200px]:inline-flex">
+          <RouterLink :to="{ path: route.path, query: { ...route.query, view: route.query.view === 'expanded' ? undefined : 'expanded' } }">
+            {{ route.query.view === 'expanded' ? 'Show grid' : 'Expand task' }}
+          </RouterLink>
+        </Button>
+        <Button as-child variant="outline" size="sm">
+          <RouterLink :to="`/boards/${boardUuid}/modules/${moduleUuid}`">Close task</RouterLink>
+        </Button>
+      </template>
     </nav>
 
     <LoadingState v-if="loading" :rows="6" />
@@ -173,7 +217,7 @@ void load()
       <header class="mb-4 border-b border-border pb-4">
         <div class="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h1 class="text-2xl font-semibold tracking-tight">{{ task.title }}</h1>
+            <h1 ref="heading" data-task-heading tabindex="-1" class="text-2xl font-semibold tracking-tight break-words">{{ task.title }}</h1>
             <p class="mt-1 text-sm text-muted-foreground">
               {{ task.category }} · {{ task.points }} points
             </p>
@@ -182,9 +226,8 @@ void load()
             <StatusPill :status="task.status" />
             <Badge variant="outline" class="rounded-none">{{ taskTypeLabel(task.type) }}</Badge>
             <Button v-if="canEdit" as-child variant="outline" size="sm">
-              <RouterLink :to="`/admin/boards/${boardUuid}`">Edit task</RouterLink>
+              <RouterLink :to="`/admin/boards/${boardUuid}/modules/${moduleUuid}/tasks/${taskUuid}/edit`">Edit task</RouterLink>
             </Button>
-            <Button variant="outline" size="sm" :disabled="loading" @click="load">Refresh</Button>
           </div>
         </div>
       </header>
@@ -208,11 +251,11 @@ void load()
         <AlertDescription>The board, module or schedule does not allow submissions right now.</AlertDescription>
       </Alert>
 
-      <div class="workspace-layout workspace-layout--task" data-slot="workspace">
+      <div :class="embedded || !hasAside ? 'space-y-6' : 'workspace-layout workspace-layout--task'" data-slot="workspace">
         <div class="workspace-main space-y-6" data-slot="workspace-main">
           <section aria-label="Task description">
             <!-- Sanitised by renderMarkdown. -->
-            <article class="markdown-body workspace-prose space-y-3 text-sm" v-html="description" />
+            <article class="markdown-body workspace-prose space-y-3 text-base" v-html="description" />
             <p v-if="!task.description" class="text-sm text-muted-foreground">No description.</p>
           </section>
 
@@ -230,29 +273,32 @@ void load()
               </li>
             </ul>
           </section>
+          <ManualSubmissionForm
+            v-if="isParticipant && isManualReview"
+            :key="task.uuid"
+            :board-uuid="boardUuid"
+            :module-uuid="moduleUuid"
+            :task="task"
+            class="max-w-4xl"
+            @submitted="onSubmitted"
+          />
         </div>
 
-        <div class="workspace-aside space-y-4" data-slot="workspace-aside">
+        <div v-if="hasAside" class="workspace-aside space-y-4" data-slot="workspace-aside">
           <template v-if="isParticipant">
             <FlagSubmitForm
               v-if="task.type === 'FLAG'"
+              :key="task.uuid"
               :board-uuid="boardUuid"
               :module-uuid="moduleUuid"
               :task="task"
               @submitted="onSubmitted"
             />
-            <ManualSubmissionForm
-              v-else-if="isManualReview"
-              :board-uuid="boardUuid"
-              :module-uuid="moduleUuid"
-              :task="task"
-              @submitted="onSubmitted"
-            />
-            <p v-else class="text-sm text-muted-foreground">
+            <p v-else-if="!isManualReview" class="text-sm text-muted-foreground">
               Use the module-specific workflow for this task.
             </p>
             <InstancePanel
-              v-if="task.type === 'INSTANCE' || task.instance.required"
+              v-if="hasRuntime"
               :board-uuid="boardUuid"
               :module-uuid="moduleUuid"
               :task="task"

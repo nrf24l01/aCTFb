@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { flushPromises, mount } from '@vue/test-utils'
+import { DOMWrapper, flushPromises, mount } from '@vue/test-utils'
 import { SITE_INTRO_MAX_CHARACTERS } from '@/shared/lib/text'
 import AdminSitePage from './AdminSitePage.vue'
 
@@ -58,6 +58,20 @@ describe('AdminSitePage Markdown authoring', () => {
     expect(update).toHaveBeenCalledTimes(1)
     const [body] = update.mock.calls[0] as [{ introMarkdown: string }]
     expect(body.introMarkdown).toBe('**bold**')
+    wrapper.unmount()
+  })
+
+  it('does not keep the saved notice after the next edit', async () => {
+    const wrapper = mount(AdminSitePage, { attachTo: document.body })
+    await waitForEditor()
+
+    document.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }))
+    await flushPromises()
+    expect(document.body.textContent).toContain('Saved.')
+
+    await new DOMWrapper(document.getElementById('site-title')!).setValue('Renamed site')
+    await flushPromises()
+    expect(document.body.textContent).not.toContain('Saved.')
     wrapper.unmount()
   })
 

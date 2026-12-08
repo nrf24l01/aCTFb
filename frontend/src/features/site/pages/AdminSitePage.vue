@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
@@ -32,6 +32,16 @@ const saved = ref(false)
 // an over-limit save is never a silent no-op in either editor mode.
 const descriptionError = computed(() =>
   validateDescriptionLength(form.introMarkdown, SITE_INTRO_MAX_CHARACTERS),
+)
+
+// A "Saved." notice must not survive the next edit; it describes the last save,
+// not the current unsaved form.
+watch(
+  () => [form.title, form.introMarkdown, form.published],
+  () => {
+    if (!loading.value) saved.value = false
+  },
+  { flush: 'sync' },
 )
 
 async function load() {
@@ -136,6 +146,7 @@ void load()
           </div>
 
           <div class="authoring-settings space-y-4" data-slot="authoring-settings">
+            <p class="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Publication</p>
             <label class="flex min-h-11 items-center gap-2 text-sm">
               <Checkbox v-model="form.published" />
               Published on the public landing page
@@ -143,7 +154,7 @@ void load()
 
             <div class="flex flex-wrap items-center gap-3">
               <Button type="submit" :disabled="pending">{{ pending ? 'Saving…' : 'Save changes' }}</Button>
-              <span v-if="saved" class="text-xs text-muted-foreground">Saved.</span>
+              <span v-if="saved" role="status" aria-live="polite" class="text-xs text-muted-foreground">Saved.</span>
             </div>
           </div>
         </div>

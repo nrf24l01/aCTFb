@@ -26,7 +26,13 @@ a compatible migration; don't silently override working APIs.
 ## Source of truth
 
 The CURRENT repository and `docs/swagger.yaml` have priority over the old archived audit.
-The `proxier/docs/` folder included with this setup is a **reference only** for visual language and template/deployment UX. Never copy Proxier domain models or proxy features into aCTFb.
+The owner-approved visual direction is now `docs/redesign/README.md` and the complete redesign pack:
+module-first participant workspace, category-grouped tasks, shared training/competition UX, replaceable
+Industrial semantic themes, CTFd challenge density and rCTF scoreboard reference. Earlier Proxier
+palette/mono-only/sidebar guidance is **superseded**, not a requirement for new screens. The task split-pane
+and seed tokens remain working defaults pending reference-screen review; passing tests do not imply visual
+approval. `proxier/docs/` remains a reference for template/deployment UX only. Never copy Proxier domain
+models, proxy features or infrastructure into aCTFb. All non-visual contract/security/work instructions remain.
 
 ## Work practices
 
@@ -43,4 +49,4 @@ The `proxier/docs/` folder included with this setup is a **reference only** for 
 2. Repair broken boot/auth flow and health/readiness.
 3. Implement stable core contracts and an end-to-end board/task path.
 4. Add plugin and runtime extension points without hardcoding providers.
-5. Grow the UI using Proxier reference styles, and implement deployment/workers and the remaining features in dependency order.
+5. Grow the UI in the gated slices in `docs/redesign/`, and implement deployment/workers and the remaining features in dependency order. Do not broadly restyle before the P1 reference screens are reviewed.

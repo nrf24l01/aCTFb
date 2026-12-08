@@ -233,6 +233,20 @@ func (s *Service) Delete(ctx context.Context, actor authorization.Principal, id 
 	return nil
 }
 
+// credentiallessProvider reports whether a provider type legitimately has no
+// stored credentials. A socket-local container daemon (docker/podman) is reached
+// through the trusted worker's local socket, so requiring a credential row would
+// make its connection test permanently unreachable. Remote providers always
+// require credentials at creation and therefore always have a record.
+func credentiallessProvider(typ Type) bool {
+	switch typ {
+	case TypeDocker, TypePodman, TypeContainer:
+		return true
+	default:
+		return false
+	}
+}
+
 // TestConnection asks the trusted worker to perform a real provider check. The
 // backend never decrypts compute credentials and never fabricates success.
 func (s *Service) TestConnection(ctx context.Context, actor authorization.Principal, id uuid.UUID) (TestResult, error) {
@@ -243,7 +257,7 @@ func (s *Service) TestConnection(ctx context.Context, actor authorization.Princi
 	if err != nil {
 		return TestResult{}, mapStoreError(err)
 	}
-	if record == nil {
+	if record == nil && !credentiallessProvider(item.Type) {
 		return TestResult{}, validationError("credentials", "credentials are not configured")
 	}
 	if s.tester == nil {

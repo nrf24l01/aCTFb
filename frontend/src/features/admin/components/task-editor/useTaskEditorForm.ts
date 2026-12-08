@@ -1,0 +1,531 @@
+import { computed, reactive, ref, watch } from 'vue'
+import { boardsApi } from '@/features/boards/api/boards'
+import { instancesApi, type ApprovedInstanceTemplate } from '@/features/instances/api'
+import {
+  parseAcceptedAnswers,
+  validateCategory,
+  validatePoints,
+  validateTaskTitle,
+} from '@/features/admin/validation'
+import { buildCreateTaskRequest, buildSubmissionPolicy, buildUpdateTaskRequest } from '@/features/admin/taskPayload'
+import {
+  fromTemplateParameters,
+  hasUnsupportedPolicy,
+  initialParameterValues,
+  parseParameterPolicy,
+  type TemplateParameterField,
+} from '@/features/admin/taskParameters'
+import { isApiError } from '@/shared/api/errors'
+import { DESCRIPTION_MAX_CHARACTERS, validateDescriptionLength } from '@/shared/lib/text'
+import type {
+  AdminTask,
+  SubmissionMode,
+  TaskInstanceConfig,
+  TaskInstanceModuleSettings,
+  TaskType,
+} from '@/shared/types/api'
+
+/**
+ * Single source of truth for the task authoring form.
+ *
+ * Both surfaces render it: the legacy `TaskEditorDialog` (kept for entry-point
+ * compatibility) and the dedicated `AdminTaskEditorPage`. The state, the
+ * validation, the accepted-answer parsing and the request builders live here
+ * exactly once, so a change to the wire contract cannot drift between them.
+ *
+ * Invariants preserved from the dialog implementation:
+ * - accepted answers are write-only: they are never pre-filled from a task and
+ *   an empty field keeps the stored answers;
+ * - the FLAG policy stays the backend default (mode/checker only);
+ * - the instance template binding is immutable after creation and an edit sends
+ *   only the lifetime policy;
+ * - nothing is persisted or auto-saved, and secrets are part of the dirty check
+ *   without ever leaving memory.
+ */
+
+export type SubmissionChoice = 'TEXT' | 'FILES' | 'BOTH' | 'EITHER'
+
+export const choiceToMode: Record<SubmissionChoice, SubmissionMode> = {
+  TEXT: 'TEXT',
+  FILES: 'FILES',
+  BOTH: 'TEXT_AND_FILES',
+  EITHER: 'TEXT_OR_FILES',
+}
+
+export const modeToChoice: Partial<Record<SubmissionMode, SubmissionChoice>> = {
+  TEXT: 'TEXT',
+  FILES: 'FILES',
+  TEXT_AND_FILES: 'BOTH',
+  TEXT_OR_FILES: 'EITHER',
+}
+
+const nativeTaskTypes: TaskType[] = ['FLAG', 'MANUAL', 'INSTANCE']
+
+export interface TaskEditorContext {
+  /** Current board/module. Getters so a route-driven page can change scope. */
+  boardUuid: () => string
+  moduleUuid: () => string
+  /** The persisted task when editing, null when creating. */
+  task: () => AdminTask | null
+  /** Module policy: which native task formats are allowed here. */
+  allowedTaskTypes?: () => TaskType[] | undefined
+  /** Persisted module instance policy; never a guessed global default. */
+  instanceSettings?: () => TaskInstanceModuleSettings | null | undefined
+}
+
+export type TaskEditor = ReturnType<typeof useTaskEditorForm>
+
+export function useTaskEditorForm(context: TaskEditorContext) {
+  const availableTypes = computed(() => {
+    const allowed = context.allowedTaskTypes?.()
+    const permitted = allowed?.length ? allowed : nativeTaskTypes
+    return nativeTaskTypes.filter((type) => permitted.includes(type))
+  })
+  const isLegacyChoice = computed(() => availableTypes.value.length > 1)
+  const isEdit = computed(() => Boolean(context.task()))
+  /** The persisted task in the current context (null when creating). */
+  const task = computed(() => context.task())
+
+  const form = reactive({
+    title: '',
+    category: '',
+    description: '',
+    points: 100,
+    visible: false,
+    type: 'FLAG' as TaskType,
+    choice: 'TEXT' as SubmissionChoice,
+    textRequired: true,
+    textMinLength: 1,
+    textMaxLength: 1_000_000,
+    filesRequired: true,
+    filesMinCount: 1,
+    filesMaxCount: 5,
+    filesMaxSizeMiB: 25,
+    filesAllowedContentTypes: 'application/pdf,text/plain',
+    acceptedAnswers: '',
+    deploymentTemplateUuid: '',
+    templateVersion: 1,
+    parameters: {} as Record<string, string>,
+    secretParameters: {} as Record<string, string>,
+    lifetimeMode: 'INHERIT' as 'INHERIT' | 'CUSTOM',
+    lifetimeUnit: 'minutes' as 'minutes' | 'hours',
+    lifetimeInitial: 30,
+    lifetimeMaxTotal: 120,
+    extendEnabled: true,
+    extendStep: 15,
+    extendMaxCount: 6,
+  })
+
+  const problems = ref<Record<string, string | undefined>>({})
+  const error = ref<unknown>(null)
+  const pending = ref(false)
+  const active = ref(false)
+  /** Dirty-check baseline; replaced on load and after a successful write. */
+  const baseline = ref('')
+
+  // One live message, owned by the form and rendered outside the editor, so an
+  // over-limit save is never a silent no-op in either editor mode.
+  const descriptionError = computed(() =>
+    validateDescriptionLength(form.description, DESCRIPTION_MAX_CHARACTERS),
+  )
+
+  const approvedTemplates = ref<ApprovedInstanceTemplate[]>([])
+  const templatesLoading = ref(false)
+  const templatesError = ref<unknown>(null)
+  const parameterFields = ref<TemplateParameterField[]>([])
+  // Set when the approved template's allowlist carries a restriction the server
+  // does not support yet, so the surface shows an actionable operator error
+  // rather than an empty (and misleading) "no parameters" state.
+  const unsupportedPolicy = ref(false)
+  const templateHasNoParameters = ref(false)
+
+  // The inherited values come from the persisted module policy, never from a
+  // guessed global, so the helper text cannot promise a lifetime the server
+  // would reject.
+  const modulePolicy = computed(() => context.instanceSettings?.() ?? null)
+  const moduleDefaultSeconds = computed(() => modulePolicy.value?.defaultTtlSeconds ?? 3600)
+  const moduleMaxSeconds = computed(() => modulePolicy.value?.maxTtlSeconds ?? 604800)
+  const moduleExtension = computed(
+    () => modulePolicy.value?.extension ?? { enabled: true, seconds: 1800, maxCount: 3 },
+  )
+
+  /** Converts the visible values when the unit changes so the duration is stable. */
+  function setLifetimeUnit(next: 'minutes' | 'hours') {
+    if (next === form.lifetimeUnit) return
+    const factor = next === 'hours' ? 1 / 60 : 60
+    form.lifetimeInitial = Math.round(form.lifetimeInitial * factor * 100) / 100
+    form.lifetimeMaxTotal = Math.round(form.lifetimeMaxTotal * factor * 100) / 100
+    form.extendStep = Math.round(form.extendStep * factor * 100) / 100
+    form.lifetimeUnit = next
+  }
+
+  function unitSeconds(): number {
+    return form.lifetimeUnit === 'hours' ? 3600 : 60
+  }
+
+  function secondsToInput(seconds: number): number {
+    return Math.round((seconds / unitSeconds()) * 100) / 100
+  }
+
+  function inputToSeconds(value: number): number {
+    return Math.round(value * unitSeconds())
+  }
+
+  /** Human duration for helper text, e.g. "30 min", "1 h 30 min". */
+  function formatDuration(seconds: number): string {
+    const safe = Math.max(0, Math.round(seconds))
+    const hours = Math.floor(safe / 3600)
+    const minutes = Math.round((safe % 3600) / 60)
+    if (hours > 0 && minutes > 0) return `${hours} h ${minutes} min`
+    if (hours > 0) return `${hours} h`
+    return `${minutes} min`
+  }
+
+  const inheritedSummary = computed(
+    () =>
+      `Module defaults: ${formatDuration(moduleDefaultSeconds.value)} initial, ` +
+      `${formatDuration(moduleMaxSeconds.value)} maximum total, ` +
+      (moduleExtension.value.enabled
+        ? `+${formatDuration(moduleExtension.value.seconds)} × ${moduleExtension.value.maxCount} extensions.`
+        : 'extensions disabled.'),
+  )
+
+  /** Dirty-check snapshot. Includes secrets; never persisted or logged. */
+  function snapshot() {
+    return { ...form, parameterFields: parameterFields.value }
+  }
+
+  function isDirty(): boolean {
+    return JSON.stringify(snapshot()) !== baseline.value
+  }
+
+  /**
+   * Loads the form from the current context. Called when a dialog opens or a
+   * page finishes loading its task/module; it is the only initialiser, so both
+   * surfaces start from identical values.
+   */
+  function reset() {
+    const task = context.task()
+    active.value = true
+    form.title = task?.title ?? ''
+    form.category = task?.category ?? ''
+    form.description = task?.description ?? ''
+    form.points = task?.points ?? 100
+    form.visible = task?.visible ?? false
+    form.type = task?.type ?? availableTypes.value[0] ?? 'FLAG'
+    form.choice = modeToChoice[task?.submission.mode ?? 'TEXT'] ?? 'TEXT'
+    form.textRequired = task?.submission.text?.required ?? true
+    form.textMinLength = task?.submission.text?.minLength ?? 1
+    form.textMaxLength = task?.submission.text?.maxLength ?? 1_000_000
+    form.filesRequired = task?.submission.files?.required ?? true
+    form.filesMinCount = task?.submission.files?.minCount ?? 1
+    form.filesMaxCount = task?.submission.files?.maxCount ?? 5
+    form.filesMaxSizeMiB = Math.max(1, Math.round((task?.submission.files?.maxSizeBytes ?? 25 * 1024 * 1024) / (1024 * 1024)))
+    form.filesAllowedContentTypes = task?.submission.files?.allowedContentTypes.join(', ') ?? 'application/pdf,text/plain'
+    form.acceptedAnswers = ''
+    form.deploymentTemplateUuid = task?.instanceConfig?.deploymentTemplateUuid ?? ''
+    form.templateVersion = task?.instanceConfig?.templateVersion ?? 1
+    form.parameters = {}
+    form.secretParameters = {}
+    const config = task?.instanceConfig
+    const hasOverride =
+      config?.ttlSeconds != null || config?.maxTtlSeconds != null || config?.extension != null
+    form.lifetimeMode = hasOverride ? 'CUSTOM' : 'INHERIT'
+    form.lifetimeUnit = 'minutes'
+    form.lifetimeInitial = secondsToInput(config?.ttlSeconds ?? moduleDefaultSeconds.value)
+    form.lifetimeMaxTotal = secondsToInput(config?.maxTtlSeconds ?? moduleMaxSeconds.value)
+    const extension = config?.extension ?? moduleExtension.value
+    form.extendEnabled = extension.enabled
+    form.extendStep = secondsToInput(extension.seconds)
+    form.extendMaxCount = extension.maxCount
+    parameterFields.value = []
+    unsupportedPolicy.value = false
+    templateHasNoParameters.value = false
+    problems.value = {}
+    error.value = null
+    templatesError.value = null
+    if (form.type === 'INSTANCE' && !task) void loadApprovedTemplates()
+    markSaved()
+  }
+
+  /** Called when the surface is unmounted/closed so the type watcher is inert. */
+  function deactivate() {
+    active.value = false
+  }
+
+  /** Re-baselines the dirty check after a successful server write. */
+  function markSaved() {
+    baseline.value = JSON.stringify(snapshot())
+  }
+
+  watch(
+    () => form.type,
+    (type) => {
+      if (active.value && type === 'INSTANCE' && !isEdit.value && approvedTemplates.value.length === 0) {
+        void loadApprovedTemplates()
+      }
+    },
+  )
+
+  function validatePolicy(): string | undefined {
+    if (form.type === 'FLAG') return undefined
+    if (form.choice === 'TEXT' || form.choice === 'BOTH' || form.choice === 'EITHER') {
+      if (form.textMinLength < 0 || form.textMaxLength < 1 || form.textMaxLength > 1_000_000) {
+        return 'Text bounds must be within 0..1000000 and max must be at least 1.'
+      }
+      if (form.textMaxLength < form.textMinLength) return 'Text max length must be at least the minimum.'
+    }
+    if (form.choice === 'FILES' || form.choice === 'BOTH' || form.choice === 'EITHER') {
+      if (form.filesMinCount < 0 || form.filesMaxCount < 1 || form.filesMaxCount < form.filesMinCount) {
+        return 'File count bounds must be valid (max >= min >= 0).'
+      }
+      if (form.filesMaxSizeMiB < 1 || form.filesMaxSizeMiB > 1024) {
+        return 'File size limit must be between 1 and 1024 MiB.'
+      }
+      if (parseContentTypes().length === 0) return 'Add at least one allowed content type.'
+    }
+    return undefined
+  }
+
+  function parseContentTypes(): string[] {
+    return form.filesAllowedContentTypes.split(',').map((value) => value.trim()).filter(Boolean)
+  }
+
+  async function loadApprovedTemplates() {
+    templatesLoading.value = true
+    templatesError.value = null
+    try {
+      approvedTemplates.value = (
+        await instancesApi.listApprovedTemplates(context.boardUuid(), context.moduleUuid())
+      ).items
+    } catch (caught) {
+      approvedTemplates.value = []
+      templatesError.value = caught
+    } finally {
+      templatesLoading.value = false
+    }
+  }
+
+  function selectApprovedTemplate(value: unknown) {
+    if (value === null || value === undefined || value === '') return
+    const selected = String(value)
+    const template = approvedTemplates.value.find(
+      (item) => `${item.templateUuid}:${item.version}` === selected,
+    )
+    if (!template) return
+    form.deploymentTemplateUuid = template.templateUuid
+    form.templateVersion = template.version
+    unsupportedPolicy.value = hasUnsupportedPolicy(template.parametersPolicy)
+    // The published manifest projection is the source of truth. The operator
+    // allowlist policy is a restriction, never a field schema.
+    const declared = template.parameters ?? []
+    parameterFields.value = declared.length > 0
+      ? fromTemplateParameters(declared)
+      : parseParameterPolicy(template.parametersPolicy)
+    templateHasNoParameters.value = parameterFields.value.length === 0
+    form.parameters = initialParameterValues(parameterFields.value.filter((field) => !field.secret))
+    // Secret inputs always start blank: a stored secret is write-only.
+    form.secretParameters = {}
+  }
+
+  /**
+   * The wire contract types every template parameter value as a string. A
+   * `type="number"` input is auto-cast to a number by Vue, and a checkbox can
+   * yield a boolean, so coerce here instead of sending a value the server rejects
+   * as a type error.
+   */
+  function toStringMap(values: Record<string, string>): Record<string, string> {
+    const result: Record<string, string> = {}
+    for (const [key, value] of Object.entries(values)) {
+      result[key] = String(value ?? '')
+    }
+    return result
+  }
+
+  function instanceProblem(): string | undefined {
+    if (form.type !== 'INSTANCE') return undefined
+    if (!isEdit.value) {
+      if (!form.deploymentTemplateUuid) return 'Choose an approved template version.'
+      if (!Number.isInteger(form.templateVersion) || form.templateVersion < 1) return 'Choose a valid template version.'
+      for (const field of parameterFields.value) {
+        const value = field.secret ? form.secretParameters[field.key] : form.parameters[field.key]
+        if (field.required && !String(value ?? '').trim()) {
+          return `${field.label} is required.`
+        }
+      }
+    }
+    if (form.lifetimeMode !== 'CUSTOM') return undefined
+    const initial = inputToSeconds(form.lifetimeInitial)
+    const maxTotal = inputToSeconds(form.lifetimeMaxTotal)
+    const step = inputToSeconds(form.extendStep)
+    if (!Number.isFinite(initial) || initial < 60) return 'Initial lifetime must be at least 1 minute.'
+    if (!Number.isFinite(maxTotal) || maxTotal < 60) return 'Maximum total lifetime must be at least 1 minute.'
+    if (maxTotal < initial) return 'Maximum total lifetime must be at least the initial lifetime.'
+    if (maxTotal > moduleMaxSeconds.value) {
+      return `Maximum total lifetime must not exceed the module maximum of ${formatDuration(moduleMaxSeconds.value)}.`
+    }
+    if (!form.extendEnabled) return undefined
+    if (!moduleExtension.value.enabled) {
+      return 'This module disables student extensions; remove the extension override.'
+    }
+    if (!Number.isFinite(step) || step < 60 || step > 86400) {
+      return 'One extension step must be between 1 minute and 24 hours.'
+    }
+    if (!Number.isInteger(form.extendMaxCount) || form.extendMaxCount < 0 || form.extendMaxCount > 100) {
+      return 'Max extensions must be a whole number between 0 and 100.'
+    }
+    if (form.extendMaxCount > moduleExtension.value.maxCount) {
+      return `Max extensions must not exceed the module maximum of ${moduleExtension.value.maxCount}.`
+    }
+    return undefined
+  }
+
+  /**
+   * Lifetime overrides for the wire. Inherit sends explicit nulls so a PATCH
+   * really clears the override instead of leaving a stale value behind.
+   */
+  function lifetimePayload(): Pick<TaskInstanceConfig, 'ttlSeconds' | 'maxTtlSeconds' | 'extension'> {
+    if (form.lifetimeMode !== 'CUSTOM') {
+      return { ttlSeconds: null, maxTtlSeconds: null, extension: null }
+    }
+    return {
+      ttlSeconds: inputToSeconds(form.lifetimeInitial),
+      maxTtlSeconds: inputToSeconds(form.lifetimeMaxTotal),
+      extension: {
+        enabled: form.extendEnabled,
+        seconds: inputToSeconds(form.extendStep),
+        maxCount: form.extendMaxCount,
+      },
+    }
+  }
+
+  /**
+   * Validates and writes the task. Returns the saved task, or null when a
+   * client-side check failed or the server rejected the write (the failure is
+   * kept in `error`/`problems`, and nothing is discarded).
+   */
+  async function submit(): Promise<AdminTask | null> {
+    error.value = null
+    const task = context.task()
+    const answers = form.type === 'FLAG'
+      ? (form.acceptedAnswers.trim()
+          ? parseAcceptedAnswers(form.acceptedAnswers)
+          : { answers: [], problem: task ? undefined : 'Add at least one accepted answer for a flag task.' })
+      : { answers: [], problem: undefined }
+
+    problems.value = {
+      title: validateTaskTitle(form.title.trim()),
+      category: validateCategory(form.category.trim()),
+      description: validateDescriptionLength(form.description, DESCRIPTION_MAX_CHARACTERS),
+      points: validatePoints(form.points),
+      answers: answers.problem,
+      policy: validatePolicy(),
+      instance: instanceProblem(),
+    }
+    if (Object.values(problems.value).some(Boolean)) return null
+
+    pending.value = true
+    try {
+      const policy = buildSubmissionPolicy({
+        type: form.type,
+        mode: form.type === 'FLAG' ? 'TEXT' : choiceToMode[form.choice],
+        textRequired: form.textRequired,
+        textMinLength: form.textMinLength,
+        textMaxLength: form.textMaxLength,
+        filesRequired: form.filesRequired,
+        filesMinCount: form.filesMinCount,
+        filesMaxCount: form.filesMaxCount,
+        filesMaxSizeBytes: form.filesMaxSizeMiB * 1024 * 1024,
+        filesAllowedContentTypes: parseContentTypes(),
+      })
+      const values = {
+        title: form.title.trim(),
+        category: form.category.trim(),
+        description: form.description,
+        points: form.points,
+        visible: form.visible,
+        type: form.type,
+        submission: policy,
+      }
+      // The template binding is immutable after creation, so an edit sends only
+      // the lifetime policy and never touches the binding or its parameters.
+      const instance: TaskInstanceConfig = form.type === 'INSTANCE'
+        ? (task
+            ? { enabled: true, ...lifetimePayload() }
+            : {
+                enabled: true,
+                deploymentTemplateUuid: form.deploymentTemplateUuid,
+                templateVersion: form.templateVersion,
+                ...(Object.keys(form.parameters).length > 0 ? { parameters: toStringMap(form.parameters) } : {}),
+                ...(Object.keys(form.secretParameters).length > 0 ? { secretParameters: toStringMap(form.secretParameters) } : {}),
+                ...lifetimePayload(),
+              })
+        : { enabled: false }
+      if (task) {
+        const saved = await boardsApi.updateTask(
+          context.boardUuid(),
+          context.moduleUuid(),
+          task.uuid,
+          buildUpdateTaskRequest(values, answers.answers, instance),
+        )
+        markSaved()
+        return saved
+      }
+      const created = await boardsApi.createTask(
+        context.boardUuid(),
+        context.moduleUuid(),
+        buildCreateTaskRequest(values, answers.answers, instance),
+      )
+      return created
+    } catch (caught) {
+      if (isApiError(caught)) {
+        problems.value = {
+          title: caught.fieldIssue('title'),
+          category: caught.fieldIssue('category'),
+          points: caught.fieldIssue('points'),
+          answers: caught.fieldIssue('acceptedAnswers'),
+          instance: caught.fieldIssue('instance'),
+        }
+      }
+      error.value = caught
+      return null
+    } finally {
+      pending.value = false
+    }
+  }
+
+  return {
+    // state
+    form,
+    problems,
+    error,
+    pending,
+    isEdit,
+    task,
+    availableTypes,
+    isLegacyChoice,
+    descriptionError,
+    descriptionMaxCharacters: DESCRIPTION_MAX_CHARACTERS,
+    // approved instance templates
+    approvedTemplates,
+    templatesLoading,
+    templatesError,
+    parameterFields,
+    unsupportedPolicy,
+    templateHasNoParameters,
+    moduleMaxSeconds,
+    moduleExtension,
+    inheritedSummary,
+    // actions
+    reset,
+    deactivate,
+    markSaved,
+    isDirty,
+    snapshot,
+    submit,
+    loadApprovedTemplates,
+    selectApprovedTemplate,
+    setLifetimeUnit,
+    formatDuration,
+  }
+}

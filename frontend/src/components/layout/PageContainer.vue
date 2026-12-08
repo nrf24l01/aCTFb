@@ -6,6 +6,8 @@ const props = defineProps<{
   class?: HTMLAttributes['class']
   /** Keep a simple purpose-specific form on the previous bounded width. */
   bounded?: boolean
+  /** Dense collections may use the available workspace instead of a prose cap. */
+  fluid?: boolean
 }>()
 </script>
 
@@ -14,7 +16,7 @@ const props = defineProps<{
     data-slot="page-container"
     :class="cn(
       'page-workspace mx-auto w-full px-4 py-6 sm:px-6',
-      props.bounded ? 'max-w-6xl' : 'max-w-[1600px]',
+      props.fluid ? 'max-w-none' : props.bounded ? 'max-w-6xl' : 'max-w-[1600px]',
       props.class,
     )"
   >

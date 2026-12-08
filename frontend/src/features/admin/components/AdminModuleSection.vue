@@ -3,12 +3,11 @@ import { computed, ref } from 'vue'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import EmptyState from '@/components/layout/EmptyState.vue'
 import ErrorAlert from '@/components/layout/ErrorAlert.vue'
 import LoadingState from '@/components/layout/LoadingState.vue'
 import ConfirmDialog from '@/components/layout/ConfirmDialog.vue'
-import TaskEditorDialog from '@/features/admin/components/TaskEditorDialog.vue'
 import { moduleFormatLabel, taskTypeLabel } from '@/features/boards/format'
 import TaskAttachmentsPanel from '@/features/admin/components/TaskAttachmentsPanel.vue'
 import ADAdminPanel from '@/features/admin/components/ADAdminPanel.vue'
@@ -16,6 +15,14 @@ import PentestAdminPanel from '@/features/admin/components/PentestAdminPanel.vue
 import { boardsApi } from '@/features/boards/api/boards'
 import type { AdminModule, AdminTask } from '@/shared/types/api'
 
+/**
+ * Detail pane for the module selected in the Studio content master-detail.
+ *
+ * One module, one task table in server order. The row primary action opens the
+ * dedicated editor route; publishing, attachments and deletion are explicit,
+ * separate actions (deletion lives in a contextual menu, never as a permanent
+ * destructive row button). Task authoring itself is not duplicated here.
+ */
 const props = defineProps<{
   boardUuid: string
   module: AdminModule
@@ -39,14 +46,21 @@ const canCreateNativeTask = computed(() =>
 )
 const loading = ref(true)
 const error = ref<unknown>(null)
-const createOpen = ref(false)
-const editTarget = ref<AdminTask | null>(null)
+const actionsTarget = ref<AdminTask | null>(null)
 const filesTarget = ref<AdminTask | null>(null)
 const deleteTarget = ref<AdminTask | null>(null)
 const deleting = ref(false)
 const deleteError = ref<unknown>(null)
 const visibilityPending = ref<string | null>(null)
 const visibilityError = ref<unknown>(null)
+const moduleActionsOpen = ref(false)
+
+const newTaskPath = computed(
+  () => `/admin/boards/${props.boardUuid}/modules/${props.module.uuid}/tasks/new`,
+)
+function editTaskPath(task: AdminTask): string {
+  return `/admin/boards/${props.boardUuid}/modules/${props.module.uuid}/tasks/${task.uuid}/edit`
+}
 
 async function load() {
   loading.value = true
@@ -96,30 +110,46 @@ async function setVisible(task: AdminTask, visible: boolean) {
   }
 }
 
-function onSaved() {
-  void load()
-  emit('changed')
+function openFiles() {
+  filesTarget.value = actionsTarget.value
+  actionsTarget.value = null
+}
+
+function requestDelete() {
+  deleteError.value = null
+  deleteTarget.value = actionsTarget.value
+  actionsTarget.value = null
 }
 
 void load()
 </script>
 
 <template>
-  <section class="border border-border" :aria-labelledby="`module-${module.uuid}-heading`">
-    <div class="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3">
-      <div>
+  <section class="min-w-0 border border-border" :aria-labelledby="`module-${module.uuid}-heading`">
+    <div class="flex flex-wrap items-start justify-between gap-3 border-b border-border px-4 py-3">
+      <div class="min-w-0">
         <h2 :id="`module-${module.uuid}-heading`" class="font-semibold">{{ module.name }}</h2>
         <div class="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
           <Badge variant="outline" class="rounded-none">{{ moduleFormatLabel(module.type, module.allowedTaskTypes) }}</Badge>
           <Badge variant="outline" class="rounded-none">{{ module.enabled ? 'enabled' : 'disabled' }}</Badge>
           <span>order {{ module.order }}</span>
-          <span>{{ module.description || 'No description' }}</span>
+          <span class="min-w-0 break-words">{{ module.description || 'No description' }}</span>
         </div>
       </div>
-      <div class="flex flex-wrap gap-1">
-        <Button v-if="canManageTasks && canCreateNativeTask" size="sm" @click="createOpen = true">Create task</Button>
+      <div class="flex flex-wrap items-center gap-1">
+        <Button v-if="canManageTasks && canCreateNativeTask" as-child size="sm">
+          <RouterLink :to="newTaskPath">New task</RouterLink>
+        </Button>
         <Button v-if="canEditModule" variant="outline" size="sm" @click="emit('edit-module')">Edit module</Button>
-        <Button v-if="canDeleteModule" variant="destructive" size="sm" @click="emit('delete-module')">Delete module</Button>
+        <Button
+          v-if="canDeleteModule"
+          variant="ghost"
+          size="sm"
+          aria-label="Module actions"
+          @click="moduleActionsOpen = true"
+        >
+          More
+        </Button>
       </div>
     </div>
 
@@ -143,92 +173,118 @@ void load()
         v-else-if="tasks.length === 0"
         title="No tasks in this module"
         description="Add a task to this module. Participants only see it once the task and module are available."
-      />
-      <ErrorAlert v-if="visibilityError" :error="visibilityError" title="Could not change task visibility" class="mb-3" />
-      <div v-else class="overflow-x-auto">
-        <Table>
-          <TableHeader>
-            <TableRow class="border-border hover:bg-transparent">
-              <TableHead>Title</TableHead>
-              <TableHead>Category</TableHead>
-              <TableHead>Points</TableHead>
-              <TableHead>Visible</TableHead>
-              <TableHead>Answers</TableHead>
-              <TableHead class="text-right">Actions</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            <TableRow v-for="task in tasks" :key="task.uuid" class="border-border">
-              <TableCell>
-                <span class="font-medium">{{ task.title }}</span>
-                <span class="block text-xs text-muted-foreground">{{ taskTypeLabel(task.type) }}</span>
-              </TableCell>
-              <TableCell>{{ task.category }}</TableCell>
-              <TableCell>{{ task.points }}</TableCell>
-              <TableCell>{{ task.visible ? 'Yes' : 'No' }}</TableCell>
-              <TableCell class="text-xs text-muted-foreground">
-                {{ task.answerConfiguration.configured ? `${task.answerConfiguration.acceptedAnswersCount} configured` : 'Not configured' }}
-              </TableCell>
-              <TableCell class="text-right">
-                <div v-if="canManageTasks" class="flex justify-end gap-1">
-                  <Button
-                    v-if="!task.visible"
-                    size="sm"
-                    :disabled="visibilityPending === task.uuid"
-                    @click="setVisible(task, true)"
-                  >
-                    {{ visibilityPending === task.uuid ? 'Publishing…' : 'Publish' }}
-                  </Button>
-                  <Button
-                    v-else
-                    variant="outline"
-                    size="sm"
-                    :disabled="visibilityPending === task.uuid"
-                    @click="setVisible(task, false)"
-                  >
-                    {{ visibilityPending === task.uuid ? 'Hiding…' : 'Unpublish' }}
-                  </Button>
-                  <Button variant="outline" size="sm" @click="filesTarget = task">Files</Button>
-                  <Button variant="outline" size="sm" @click="editTarget = task">Edit</Button>
-                  <Button variant="destructive" size="sm" @click="deleteTarget = task; deleteError = null">Delete</Button>
-                </div>
-              </TableCell>
-            </TableRow>
-          </TableBody>
-        </Table>
-      </div>
+      >
+        <Button v-if="canManageTasks && canCreateNativeTask" as-child variant="outline" size="sm">
+          <RouterLink :to="newTaskPath">New task</RouterLink>
+        </Button>
+      </EmptyState>
+      <template v-else>
+        <ErrorAlert v-if="visibilityError" :error="visibilityError" title="Could not change task visibility" class="mb-3" />
+        <ErrorAlert v-if="deleteError" :error="deleteError" title="Could not delete task" class="mb-3" />
+        <div class="overflow-x-auto">
+          <Table>
+            <TableHeader>
+              <TableRow class="border-border hover:bg-transparent">
+                <TableHead>Title</TableHead>
+                <TableHead>Category</TableHead>
+                <TableHead>Points</TableHead>
+                <TableHead>State</TableHead>
+                <TableHead>Answers</TableHead>
+                <TableHead class="text-right">Actions</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              <TableRow v-for="task in tasks" :key="task.uuid" class="border-border">
+                <TableCell class="min-w-0">
+                  <span class="font-medium">{{ task.title }}</span>
+                  <span class="block text-xs text-muted-foreground">{{ taskTypeLabel(task.type) }}</span>
+                </TableCell>
+                <TableCell class="whitespace-normal">{{ task.category }}</TableCell>
+                <TableCell>{{ task.points }}</TableCell>
+                <TableCell>{{ task.visible ? 'Live' : 'Draft' }}</TableCell>
+                <TableCell class="text-xs text-muted-foreground">
+                  {{ task.answerConfiguration.configured ? `${task.answerConfiguration.acceptedAnswersCount} configured` : 'Not configured' }}
+                </TableCell>
+                <TableCell class="text-right">
+                  <div class="flex flex-wrap justify-end gap-1">
+                    <Button as-child variant="outline" size="sm">
+                      <RouterLink :to="editTaskPath(task)" :aria-label="`Edit ${task.title}`">Open</RouterLink>
+                    </Button>
+                    <Button
+                      v-if="canManageTasks"
+                      size="sm"
+                      :variant="task.visible ? 'outline' : 'default'"
+                      :disabled="visibilityPending === task.uuid"
+                      @click="setVisible(task, !task.visible)"
+                    >
+                      {{
+                        visibilityPending === task.uuid
+                          ? 'Working…'
+                          : task.visible
+                            ? 'Unpublish'
+                            : 'Publish'
+                      }}
+                    </Button>
+                    <Button
+                      v-if="canManageTasks"
+                      variant="ghost"
+                      size="sm"
+                      :aria-label="`More actions for ${task.title}`"
+                      @click="actionsTarget = task"
+                    >
+                      More
+                    </Button>
+                  </div>
+                </TableCell>
+              </TableRow>
+            </TableBody>
+          </Table>
+        </div>
+      </template>
     </div>
 
-    <TaskEditorDialog
-      v-model:open="createOpen"
-      :board-uuid="boardUuid"
-      :module-uuid="module.uuid"
-      :allowed-task-types="module.allowedTaskTypes"
-      :instance-settings="module.taskInstanceSettings"
-      @saved="onSaved"
-    />
-    <TaskEditorDialog
-      :open="Boolean(editTarget)"
-      :board-uuid="boardUuid"
-      :module-uuid="module.uuid"
-      :task="editTarget"
-      :allowed-task-types="module.allowedTaskTypes"
-      :instance-settings="module.taskInstanceSettings"
-      @update:open="(open) => { if (!open) editTarget = null }"
-      @saved="onSaved"
-    />
+    <Dialog :open="Boolean(actionsTarget)" @update:open="(open) => { if (!open) actionsTarget = null }">
+      <DialogContent class="rounded-none border-border bg-background sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>{{ actionsTarget?.title }}</DialogTitle>
+          <DialogDescription>Task attachments and deletion are separate from editing the task.</DialogDescription>
+        </DialogHeader>
+        <div class="space-y-2">
+          <Button variant="outline" class="w-full justify-start" @click="openFiles">Attachments…</Button>
+          <Button variant="outline" class="w-full justify-start" @click="requestDelete">Delete task…</Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+
+    <Dialog :open="Boolean(moduleActionsOpen)" @update:open="(open) => { if (!open) moduleActionsOpen = false }">
+      <DialogContent class="rounded-none border-border bg-background sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Module actions</DialogTitle>
+          <DialogDescription>Deleting a module is refused while submissions or resources require it.</DialogDescription>
+        </DialogHeader>
+        <div class="space-y-2">
+          <Button
+            variant="outline"
+            class="w-full justify-start"
+            @click="moduleActionsOpen = false; emit('delete-module')"
+          >
+            Delete module…
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
 
     <Dialog :open="Boolean(filesTarget)" @update:open="(open) => { if (!open) filesTarget = null }">
-      <DialogContent class="max-h-[90dvh] overflow-y-auto rounded-none border-border bg-black sm:max-w-xl">
+      <DialogContent class="max-h-[90dvh] overflow-y-auto rounded-none border-border bg-background sm:max-w-xl">
         <DialogHeader>
-          <DialogTitle>{{ filesTarget?.title }} files</DialogTitle>
+          <DialogTitle>{{ filesTarget?.title }} attachments</DialogTitle>
         </DialogHeader>
         <TaskAttachmentsPanel
           v-if="filesTarget"
           :board-uuid="boardUuid"
           :module-uuid="module.uuid"
           :task="filesTarget"
-          @changed="onSaved"
+          @changed="emit('changed')"
         />
       </DialogContent>
     </Dialog>
@@ -243,6 +299,5 @@ void load()
       @update:open="(open) => { if (!open) deleteTarget = null }"
       @confirm="removeTask"
     />
-    <ErrorAlert v-if="deleteError" :error="deleteError" title="Could not delete task" class="m-4" />
   </section>
 </template>

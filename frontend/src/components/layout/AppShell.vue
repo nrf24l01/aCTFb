@@ -1,13 +1,18 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { LogOutIcon, MenuIcon } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
-import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { useSession } from '@/features/auth/session'
 import { pluginsApi } from '@/features/plugins/api'
 import { isSafeVisiblePluginPath } from '@/features/plugins/bridge'
+import ParticipantHeader from './ParticipantHeader.vue'
+import { boardsApi } from '@/features/boards/api/boards'
+import { buildShellNavigation, isShellEntryActive, type ShellEntry } from './shellNavigation'
+import { routedViewKey } from '@/app/router/viewKey'
+import type { Board, BoardPermissionsResponse } from '@/shared/types/api'
 
 const route = useRoute()
 const router = useRouter()
@@ -16,6 +21,27 @@ const mobileOpen = ref(false)
 const warning = ref<string | null>(null)
 
 const isAdmin = computed(() => state.user?.roles.includes('admin') ?? false)
+const participant = computed(() =>
+  ['landing', 'boards', 'board', 'module', 'task', 'scoreboard', 'pentest', 'attack-defense', 'profile', 'forbidden', 'not-found'].includes(String(route.name)),
+)
+const participantBoard = ref<Board | null>(null)
+const studio = computed(() => ['admin-board', 'admin-board-settings', 'admin-module-new', 'admin-module-edit', 'admin-task-new', 'admin-task-edit', 'board-staff'].includes(String(route.name)))
+const shellPermissions = ref<BoardPermissionsResponse | null>(null)
+let permissionRequest = 0
+let pluginRequest = 0
+onBeforeUnmount(() => { permissionRequest += 1; pluginRequest += 1 })
+
+watch([() => route.params.boardUuid, studio, () => state.status, () => state.user?.uuid], async ([board, scoped, status]) => {
+  const id = ++permissionRequest
+  shellPermissions.value = null
+  if (!scoped || typeof board !== 'string' || status !== 'authenticated') return
+  try {
+    const permissions = await boardsApi.getMyPermissions(board)
+    if (id === permissionRequest) shellPermissions.value = permissions
+  } catch {
+    // The destination owns the error/denied UI; unknown permissions grant no navigation.
+  }
+}, { immediate: true })
 
 watch(
   () => state.sessionLost,
@@ -25,49 +51,42 @@ watch(
     }
   },
 )
-const nav = computed(() => {
-  if (state.status !== 'authenticated') {
-    return [
-      { label: 'Home', to: '/', matches: ['/'] },
-      { label: 'Boards', to: '/boards', matches: ['/boards'] },
-      { label: 'Sign in', to: '/sign-in', matches: ['/sign-in', '/register'] },
-    ]
-  }
-  return [
-    { label: 'Boards', to: '/boards', matches: ['/boards'] },
-    ...(isAdmin.value ? [{ label: 'Admin', to: '/admin', matches: ['/admin'] }] : []),
-    { label: 'Profile', to: '/profile', matches: ['/profile'] },
-  ]
-})
+const nav = computed(() => buildShellNavigation({
+  mode: studio.value ? 'studio' : participant.value ? 'participant' : 'platform',
+  authenticated: state.status === 'authenticated',
+  isAdmin: isAdmin.value,
+  boardUuid: typeof route.params.boardUuid === 'string' ? route.params.boardUuid : undefined,
+  permissions: shellPermissions.value,
+}))
 
 const pluginMenu = ref<Array<{ label: string; to: string }>>([])
 
 watch(
-  () => state.status,
-  async (status) => {
+  [() => state.status, () => state.user?.uuid],
+  async ([status]) => {
+    const id = ++pluginRequest
+    pluginMenu.value = []
     if (status !== 'authenticated') {
       pluginMenu.value = []
       return
     }
     try {
       const response = await pluginsApi.visible()
+      if (id !== pluginRequest) return
       pluginMenu.value = response.items.flatMap((plugin) =>
         plugin.menu
           .filter((item) => isSafeVisiblePluginPath(plugin.id, item.path))
           .map((item) => ({ label: item.label, to: item.path })),
       )
     } catch {
-      pluginMenu.value = []
+      if (id === pluginRequest) pluginMenu.value = []
     }
   },
   { immediate: true },
 )
 
-function isActive(entry: { matches: string[] }): boolean {
-  if (entry.matches.includes('/')) {
-    return route.path === '/'
-  }
-  return entry.matches.some((prefix) => route.path === prefix || route.path.startsWith(`${prefix}/`))
+function isActive(entry: ShellEntry): boolean {
+  return isShellEntryActive(entry, route.path, route.query.section)
 }
 
 async function handleSignOut() {
@@ -80,7 +99,7 @@ async function handleSignOut() {
 <template>
   <div v-if="route.meta.bare" class="min-h-dvh bg-black">
     <header class="flex h-12 items-center border-b border-border px-4">
-      <RouterLink to="/sign-in" class="font-bold tracking-wider">aCTFb</RouterLink>
+      <RouterLink to="/" class="font-bold tracking-wider">aCTFb</RouterLink>
     </header>
     <main class="mx-auto w-full max-w-md px-4 py-10">
       <Alert v-if="warning" class="mb-6 rounded-none border-gold/60 bg-black">
@@ -92,16 +111,17 @@ async function handleSignOut() {
   </div>
 
   <div v-else class="min-h-dvh bg-black">
-    <header class="sticky top-0 z-30 flex h-12 items-stretch border-b border-border bg-black max-md:h-14">
+    <header class="sticky top-0 z-30 flex items-stretch border-b border-border bg-background" :class="participant ? 'h-14' : 'h-12 max-md:h-14'">
       <Sheet v-model:open="mobileOpen">
         <SheetTrigger as-child>
-          <Button variant="ghost" class="h-full w-14 shrink-0 rounded-none border-r border-border md:hidden" aria-label="Open navigation">
+          <Button variant="ghost" class="h-full w-12 shrink-0 rounded-none border-r border-border" :class="{ 'md:hidden': !participant }" aria-label="Open navigation">
             <MenuIcon class="size-5" />
           </Button>
         </SheetTrigger>
         <SheetContent side="left" class="w-72 rounded-none border-border bg-black p-0">
           <SheetHeader class="border-b border-border px-4 py-3 text-left">
             <SheetTitle>aCTFb</SheetTitle>
+            <SheetDescription class="sr-only">Navigate your boards, account and authorized management areas.</SheetDescription>
           </SheetHeader>
           <nav class="flex flex-col p-2" aria-label="Main navigation">
             <RouterLink
@@ -114,6 +134,12 @@ async function handleSignOut() {
             >
               {{ entry.label }}
             </RouterLink>
+            <RouterLink
+              v-if="participant && participantBoard?.rating.visibility === 'PUBLIC'"
+              :to="`/boards/${participantBoard.uuid}/scoreboard`"
+              class="flex min-h-11 items-center px-3 text-sm text-muted-foreground hover:bg-muted hover:text-foreground"
+              @click="mobileOpen = false"
+            >Scoreboard</RouterLink>
             <div v-if="pluginMenu.length > 0" class="mt-2 border-t border-border pt-2">
               <p class="px-3 py-1 text-[11px] uppercase tracking-[0.08em] text-muted-foreground">Plugins</p>
               <RouterLink
@@ -126,15 +152,17 @@ async function handleSignOut() {
                 {{ entry.label }}
               </RouterLink>
             </div>
+            <Button v-if="state.status === 'authenticated'" variant="ghost" class="mt-3 justify-start" @click="handleSignOut">Sign out</Button>
           </nav>
         </SheetContent>
       </Sheet>
 
-      <RouterLink to="/" class="flex w-[212px] shrink-0 items-center border-r border-border px-4 font-bold tracking-wider max-md:w-auto max-md:border-r-0">
+      <RouterLink :to="participant ? '/boards' : '/'" class="flex shrink-0 items-center px-4 font-bold tracking-wider" :class="participant ? 'w-auto' : 'w-[212px] border-r border-border max-md:w-auto max-md:border-r-0'">
         aCTFb
       </RouterLink>
+      <ParticipantHeader v-if="participant" :authenticated="state.status === 'authenticated'" @context="participantBoard = $event" />
 
-      <div class="flex min-w-0 flex-1 items-center justify-end gap-2 px-3">
+      <div class="flex min-w-0 items-center justify-end gap-2 px-3" :class="participant ? 'hidden sm:flex' : 'flex-1'">
         <span class="hidden truncate text-xs text-muted-foreground sm:block">{{ state.user?.username }}</span>
         <Button v-if="state.status === 'authenticated'" variant="ghost" class="h-10 rounded-none max-md:h-11" @click="handleSignOut">
           <LogOutIcon class="size-4" />
@@ -148,7 +176,7 @@ async function handleSignOut() {
     </header>
 
     <div class="flex">
-      <aside class="sticky top-12 hidden h-[calc(100dvh-3rem)] w-[212px] shrink-0 border-r border-border md:block">
+      <aside v-if="!participant" class="sticky top-12 hidden h-[calc(100dvh-3rem)] w-[212px] shrink-0 border-r border-border md:block">
         <nav class="flex flex-col p-2" aria-label="Main navigation">
           <RouterLink
             v-for="entry in nav"
@@ -171,11 +199,11 @@ async function handleSignOut() {
             </RouterLink>
           </div>
         </nav>
-        <p class="mt-auto px-4 py-4 text-xs text-muted-foreground">Challenge board</p>
+        <p class="mt-auto px-4 py-4 text-xs text-muted-foreground">{{ studio ? 'Board Studio' : 'Platform administration' }}</p>
       </aside>
 
       <main class="min-w-0 flex-1">
-        <div class="mx-auto w-full max-w-[1600px] px-4 pt-4 sm:px-6">
+        <div v-if="state.sessionLost || warning" class="mx-auto w-full max-w-[1600px] px-4 pt-4 sm:px-6">
           <Alert v-if="state.sessionLost" class="rounded-none border-love/60 bg-black">
             <AlertTitle>Session ended</AlertTitle>
             <AlertDescription>Your session expired. Sign in again to continue.</AlertDescription>
@@ -185,7 +213,9 @@ async function handleSignOut() {
             <AlertDescription>{{ warning }}</AlertDescription>
           </Alert>
         </div>
-        <RouterView />
+        <RouterView v-slot="{ Component }">
+          <component :is="Component" :key="routedViewKey(route)" />
+        </RouterView>
       </main>
     </div>
   </div>
