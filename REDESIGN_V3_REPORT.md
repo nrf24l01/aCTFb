@@ -201,10 +201,14 @@ P0 feedback is running. Module/modal, shell and dense Studio implementations pas
   invalid save), create proven by route + single POST + re-read bytes, editor lazy chunk, paste
   sanitization and participant read-only rendering. Full file **2 passed** (chromium + phone), re-run by
   main with a fresh participant account.
-- **PARTIAL (after-state screenshot pack):** real captured evidence exists for the implemented journeys
-  (specimen in both themes at 320/768/1440, module/studio/matrix journeys, matrix stress) in local
-  `artifacts/quality-v3/`. A complete before/after mirror of the original 242-PNG pack across all
-  screens, themes and reference viewports has **not** been produced yet and is not committed material.
+- **PASS (after-state screenshot pack):** `artifacts/quality-v3-screen-after-2026-12-08/` plus the local
+  ZIP `actfb-after-screens-phones-13-16-32-2026-12-08.zip` — 288 verified PNGs at DPR 1: phone-320 ×57,
+  phone-390 ×55, laptop-13/16 and 32″ QHD/4K ×44 each, with real fixtures (real accepted FLAG +50, real
+  PENDING_REVIEW manual submission, working runtime inventory, labelled plugin 404). Main packaging
+  pass: every PNG PIL-verified (integrity, exact preset dimensions, non-blank), 0 overflow, 0 capture
+  exceptions, 0 runtime errors, secret scan clean, `screenshots-sha256.txt`, `source-sha256.txt`,
+  `verified-index.json`, 12 contact sheets, ZIP integrity-tested with 288 PNGs inside. Capture only —
+  not visual approval.
 - Remaining full lifecycle/error journeys, dense solved-cell stress, screen-reader/IME/zoom, secondary
   surfaces and final visual approval are unverified.
 

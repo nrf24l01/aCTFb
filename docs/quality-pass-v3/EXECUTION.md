@@ -91,7 +91,13 @@ Any scoreboard extension is additive and server-authorized; no client-manufactur
 ### Integration / main + independent reviewer
 - [ ] Fresh full frontend and Go checks after integration, relevant database tests, scoped independent review.
 - [ ] Before/after native-size evidence, every fix ID + Q01–25 status in `REDESIGN_V3_REPORT.md`.
-- [ ] Deliver local screenshot/report ZIP, not committed. Stop short of unsupported completion claims.
+- [x] Deliver local screenshot/report ZIP, not committed. **Done:** after-state pack
+  `artifacts/quality-v3-screen-after-2026-12-08/` — 288 PNGs (phone-320 ×57, phone-390 ×55,
+  laptop-13/16 + 32″ QHD/4K ×44 each), all PIL-verified by main (integrity, exact preset dimensions,
+  non-blank), 0 overflow / 0 capture exceptions / 0 runtime errors, secret scan clean,
+  `screenshots-sha256.txt` + `source-sha256.txt` + `verified-index.json` + 12 contact sheets, local ZIP
+  `actfb-after-screens-phones-13-16-32-2026-12-08.zip` integrity-tested (288 PNGs). Nothing committed;
+  claims stay within evidence.
 
 ## Execution ledger
 
