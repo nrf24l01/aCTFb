@@ -94,8 +94,10 @@ describe('TaskCard compact tile', () => {
   it('defines semantic solved and selected surfaces in its scoped CSS', () => {
     const source = readFileSync(resolve(process.cwd(), 'src/features/boards/components/TaskCard.vue'), 'utf8')
 
-    expect(source).toContain('color-mix(in srgb, var(--status-success-ink) 8%, var(--card))')
-    expect(source).toContain('color-mix(in srgb, var(--status-success-ink) 12%, var(--card))')
+    // Solved is border-only: the success border marks the state, the tile keeps
+    // the plain card surface (no green fill) in both themes.
+    expect(source).toContain('.task-tile--solved {\n  border-color: var(--status-success-border);\n}')
+    expect(source).not.toContain('color-mix(in srgb, var(--status-success-ink)')
     expect(source).toContain('--secondary')
     expect(source).toContain(':hover')
     expect(source).not.toMatch(/#[0-9a-fA-F]{3,6}/)

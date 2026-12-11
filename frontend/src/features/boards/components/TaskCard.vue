@@ -50,9 +50,10 @@ const target = computed(() => ({
 <style scoped>
 /*
  * Tiles are quiet surfaces: 76–92px tall, 12–14px padding, a wrapping title and
- * one 16px semibold points value with a secondary unit. Solved cards get the
- * semantic success mix, selected cards get only the neutral selected surface
- * plus an inset ring, and the label/icon remains the non-colour status cue.
+ * one 16px semibold points value with a secondary unit. Solved cards keep the
+ * plain card surface and mark the state with the success border only — no
+ * background fill. Selected cards get only the neutral selected surface plus
+ * an inset ring, and the label/icon remains the non-colour status cue.
  */
 .task-tile {
   display: flex;
@@ -77,11 +78,7 @@ const target = computed(() => ({
 }
 
 .task-tile--solved {
-  background-color: color-mix(in srgb, var(--status-success-ink) 8%, var(--card));
-}
-
-.task-tile--solved:hover {
-  background-color: color-mix(in srgb, var(--status-success-ink) 12%, var(--card));
+  border-color: var(--status-success-border);
 }
 
 .task-tile--selected {
