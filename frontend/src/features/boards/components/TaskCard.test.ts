@@ -98,6 +98,10 @@ describe('TaskCard compact tile', () => {
     // the plain card surface (no green fill) in both themes.
     expect(source).toContain('.task-tile--solved {\n  border-color: var(--status-success-border);\n}')
     expect(source).not.toContain('color-mix(in srgb, var(--status-success-ink)')
+    // Tiles are transparent surfaces on the page background: no card fill.
+    expect(source).toContain('.task-tile {\n  display: flex;\n  min-height: 5.25rem;')
+    expect(source).toMatch(/\.task-tile \{[^}]*background-color: transparent;/)
+    expect(source).not.toContain('background-color: var(--card)')
     expect(source).toContain('--secondary')
     expect(source).toContain(':hover')
     expect(source).not.toMatch(/#[0-9a-fA-F]{3,6}/)
