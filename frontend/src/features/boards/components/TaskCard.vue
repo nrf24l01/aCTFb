@@ -50,12 +50,12 @@ const target = computed(() => ({
 <style scoped>
 /*
  * Tiles are quiet surfaces: 76–92px tall, 12–14px padding, a wrapping title and
- * one 16px semibold points value with a secondary unit. Tiles are transparent
- * so the page background shows through — the border is the tile, not a fill.
- * Solved cards keep that transparent surface and mark the state with the
- * success border only. Selected cards get the neutral selected surface plus an
- * inset ring, hover stays the transient muted feedback, and the label/icon
- * remains the non-colour status cue.
+ * one 16px semibold points value with a secondary unit. Unsolved tiles keep the
+ * normal card surface; solved tiles drop the fill entirely so the page
+ * background shows through and the success border alone marks the state.
+ * Selected cards get the neutral selected surface plus an inset ring, hover
+ * stays the transient muted feedback, and the label/icon remains the
+ * non-colour status cue.
  */
 .task-tile {
   display: flex;
@@ -66,8 +66,8 @@ const target = computed(() => ({
   padding: 0.75rem 0.875rem;
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  background-color: transparent;
-  color: var(--foreground);
+  background-color: var(--card);
+  color: var(--card-foreground);
 }
 
 .task-tile:hover {
@@ -81,6 +81,7 @@ const target = computed(() => ({
 
 .task-tile--solved {
   border-color: var(--status-success-border);
+  background-color: transparent;
 }
 
 .task-tile--selected {
