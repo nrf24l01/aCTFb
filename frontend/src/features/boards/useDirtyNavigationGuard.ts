@@ -1,6 +1,7 @@
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import type { Ref } from 'vue'
 import { useRouter } from 'vue-router'
+import { registerDirtyState } from '@/shared/lib/dirtyState'
 
 /**
  * Unsaved-work navigation guard for a route component.
@@ -61,6 +62,7 @@ export interface DirtyNavigationGuard {
 }
 
 export function useDirtyNavigationGuard(options: { isDirty: () => boolean }): DirtyNavigationGuard {
+  const unregisterDirtyState = registerDirtyState(options.isDirty)
   const router = useRouter()
   const confirmOpen = ref(false)
   let pending: (RecordedNavigation & { fallback: 'push' | 'replace' }) | null = null
@@ -144,6 +146,7 @@ export function useDirtyNavigationGuard(options: { isDirty: () => boolean }): Di
   function dispose() {
     if (disposed) return
     disposed = true
+    unregisterDirtyState()
     stopListening()
     stopAfterEach()
     if (typeof window !== 'undefined') window.removeEventListener('beforeunload', warnBeforeUnload)

@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
+import { loginRequest, signInWithCooldown } from './lib/signIn'
 
 test.skip(process.env.ACTFB_REDESIGN_E2E !== '1', 'Requires the disposable real-backend v3 reference fixture')
 test.use({ trace: 'off', video: 'off' })
@@ -10,9 +11,8 @@ test('real matrix preserves canonical scores, two-axis pages and pinned keyboard
   const evidence = resolve(process.env.E2E_V3_EVIDENCE || '../artifacts/quality-v3')
   const { fixture: boardUuid } = JSON.parse(await readFile(`${evidence}/reference-measurements.json`, 'utf8'))
   const api = process.env.E2E_API_URL!
-  const login = await request.post(`${api}/auth/login`, {
-    data: { username: process.env.E2E_ADMIN_USERNAME, password: process.env.E2E_ADMIN_PASSWORD },
-  })
+  const login = await loginRequest(request, `${api}/auth/login`,
+    { username: process.env.E2E_ADMIN_USERNAME, password: process.env.E2E_ADMIN_PASSWORD })
   expect(login.ok()).toBe(true)
   const admin = await login.json()
   const headers = { Authorization: `Bearer ${admin.accessToken}` }
@@ -30,11 +30,7 @@ test('real matrix preserves canonical scores, two-axis pages and pinned keyboard
   expect(canonical.columnsTotal).toBe(231)
   expect(canonical.items.some((row: { score: number }) => row.score === 100)).toBe(true)
   await page.setViewportSize({ width: 1440, height: 900 })
-  await page.goto('/sign-in')
-  await page.getByLabel('Username').fill(process.env.E2E_ADMIN_USERNAME!)
-  await page.getByLabel('Password').fill(process.env.E2E_ADMIN_PASSWORD!)
-  await page.getByRole('button', { name: 'Sign in', exact: true }).click()
-  await expect(page).toHaveURL(/\/boards$/)
+  await signInWithCooldown(page, process.env.E2E_ADMIN_USERNAME!, process.env.E2E_ADMIN_PASSWORD!)
   await page.goto(`/boards/${boardUuid}/scoreboard`)
   const scroll = page.getByRole('region', { name: 'Scoreboard matrix, scrollable in both directions' })
   await expect(scroll).toBeVisible()

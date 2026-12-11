@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, reactive, ref } from 'vue'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
@@ -31,6 +31,10 @@ const error = ref<unknown>(null)
 const groups = ref<AccessGroup[]>([])
 const groupQuery = ref('')
 const groupsError = ref<unknown>(null)
+const offset = ref(0)
+const appliedQuery = ref('')
+let loadToken = 0
+onBeforeUnmount(() => { loadToken += 1 })
 
 const dialogOpen = ref(false)
 const editTarget = ref<AdminUser | null>(null)
@@ -52,18 +56,29 @@ function roleLabel(roles: GlobalRole[]): string {
   return roles.includes('admin') ? 'Global admin' : 'User'
 }
 
-async function load() {
+function load() { return loadUsers(false) }
+function loadMore() {
+  if (loading.value || offset.value >= total.value) return
+  return loadUsers(true)
+}
+async function loadUsers(append: boolean) {
   if (!isAdmin.value) return
+  const token = ++loadToken
+  const search = query.value.trim()
+  if (appliedQuery.value !== search) append = false
+  appliedQuery.value = search
   loading.value = true
   error.value = null
   try {
-    const page = await accessApi.listUsers(100, 0, query.value.trim())
-    items.value = page.items
+    const page = await accessApi.listUsers(100, append ? offset.value : 0, search)
+    if (token !== loadToken) return
+    items.value = append ? [...items.value, ...page.items] : page.items
+    offset.value = page.offset + page.items.length
     total.value = page.total
   } catch (caught) {
-    error.value = caught
+    if (token === loadToken) error.value = caught
   } finally {
-    loading.value = false
+    if (token === loadToken) loading.value = false
   }
 }
 
@@ -213,6 +228,26 @@ void loadGroups()
         :description="query.trim() ? 'No account matches this search.' : 'Create the first account or wait for registration.'"
       />
       <div v-else class="border border-border">
+        <ul data-slot="users-compact" class="divide-y divide-border md:hidden">
+          <li v-for="user in items" :key="user.uuid" class="flex min-w-0 items-start gap-3 p-3">
+            <div class="min-w-0 flex-1">
+              <p class="break-words text-sm font-medium">{{ user.username }}</p>
+              <p class="break-all text-xs text-muted-foreground">{{ user.email }}</p>
+              <div class="mt-2 flex flex-wrap items-center gap-2 text-xs">
+                <span>{{ roleLabel(user.roles) }}</span>
+                <StatusBadge :label="user.disabled ? 'Disabled' : 'Active'" :tone="user.disabled ? 'muted' : 'success'" />
+                <span>{{ user.emailVerified ? 'Email verified' : 'Email unverified' }}</span>
+              </div>
+              <details class="mt-2 text-xs">
+                <summary class="cursor-pointer py-2">Account details</summary>
+                <p class="break-words">Access groups: {{ user.accessGroups.map((group) => group.name).join(', ') || 'None' }}</p>
+                <p class="mt-1">Created {{ formatDateTime(user.createdAt) }}</p>
+              </details>
+            </div>
+            <Button variant="outline" size="sm" :aria-label="`Edit ${user.username}`" @click="openEdit(user)">Edit</Button>
+          </li>
+        </ul>
+        <div class="hidden md:block">
         <Table>
           <TableHeader>
             <TableRow class="border-border hover:bg-transparent">
@@ -252,7 +287,9 @@ void loadGroups()
             </TableRow>
           </TableBody>
         </Table>
+        </div>
       </div>
+      <Button v-if="!error && offset < total" variant="outline" class="mt-3" :disabled="loading" @click="loadMore">Load more users</Button>
     </template>
 
     <Dialog v-model:open="dialogOpen">

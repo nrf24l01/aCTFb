@@ -7,6 +7,8 @@ import type { FileRef, Submission } from '@/shared/types/api'
 defineProps<{
   submissions: Submission[]
   loading?: boolean
+  /** Opt-in only for an authorized manual-report reader, never FLAG history. */
+  showSubmittedText?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -66,5 +68,13 @@ const emit = defineEmits<{
         </TableRow>
       </TableBody>
     </Table>
+    <template v-if="showSubmittedText">
+      <details v-for="submission in submissions.filter((item) => item.text)" :key="`${submission.uuid}-text`" class="mt-3">
+        <summary class="cursor-pointer py-2 text-sm focus-visible:outline-2 focus-visible:outline-ring">
+          Your submitted response · {{ formatDateTime(submission.createdAt) }}
+        </summary>
+        <p data-slot="submitted-response" class="mt-2 max-w-[80ch] whitespace-pre-wrap break-words text-base leading-[25px]">{{ submission.text }}</p>
+      </details>
+    </template>
   </div>
 </template>

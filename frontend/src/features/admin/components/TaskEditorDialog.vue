@@ -86,8 +86,8 @@ watch(
   { immediate: true },
 )
 
-async function save() {
-  const saved = await editor.submit()
+async function save(replacementConfirmed = false) {
+  const saved = await editor.submit(replacementConfirmed)
   if (!saved) return
   emit('saved')
   emit('update:open', false)
@@ -104,7 +104,7 @@ async function save() {
         </DialogDescription>
       </DialogHeader>
 
-      <form class="flex min-h-0 flex-1 flex-col" novalidate @submit.prevent="save">
+      <form class="flex min-h-0 flex-1 flex-col" novalidate @submit.prevent="save()">
         <div class="authoring-body min-h-0 flex-1 overflow-y-auto md:pr-1" data-slot="authoring-scroll">
           <ErrorAlert v-if="editor.error.value" :error="editor.error.value" title="Could not save task" class="mb-3" />
 
@@ -145,6 +145,16 @@ async function save() {
     </DialogContent>
   </Dialog>
 
+  <ConfirmDialog
+    :open="editor.replacementConfirmOpen.value"
+    title="Replace accepted answers?"
+    description="This replaces all configured accepted answers for this task."
+    confirm-label="Replace answers"
+    destructive
+    :pending="editor.pending.value"
+    @update:open="(open) => { editor.replacementConfirmOpen.value = open }"
+    @confirm="save(true)"
+  />
   <ConfirmDialog
     :open="discardConfirmOpen"
     title="Discard task changes?"

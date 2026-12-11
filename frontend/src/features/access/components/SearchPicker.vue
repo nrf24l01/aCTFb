@@ -133,6 +133,7 @@ function choose(option: SearchPickerOption) {
 }
 
 function onKeydown(event: KeyboardEvent) {
+  if (event.isComposing || event.keyCode === 229) return
   if (event.key === 'Escape') {
     open.value = false
     focusInput()

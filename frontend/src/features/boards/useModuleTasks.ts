@@ -355,7 +355,33 @@ export function useModuleTasks({ boardUuid, moduleUuid }: ModuleTasksSource) {
     void loadTasks(false, false)
   }
 
-  watch([boardUuid, moduleUuid], () => void load(), { immediate: true })
+  // Route alone is not the query identity. Invalidate synchronously before a
+  // prior principal's response can commit (including pagination/refresh work).
+  const accountKey = computed(() =>
+    session.status === 'authenticated' ? `user:${session.user?.uuid ?? 'unknown'}` : session.status,
+  )
+  watch([boardUuid, moduleUuid, accountKey], (_next, previous) => {
+    loadId += 1
+    taskRequestId += 1
+    refreshId += 1
+    taskController?.abort()
+    taskController = null
+    board.value = null
+    module.value = null
+    tasks.value = []
+    tasksTotal.value = 0
+    tasksOffset.value = 0
+    tasksLoading.value = false
+    tasksUnavailable.value = false
+    error.value = null
+    tasksError.value = null
+    searchQuery.value = ''
+    completion.value = 'ALL'
+    loading.value = false
+    // Public initial/direct reads remain supported. Logout alone clears private
+    // state without immediately repopulating it through an anonymous fetch.
+    if (!previous?.length || previous[2] === accountKey.value || session.status === 'authenticated') void load()
+  }, { immediate: true, flush: 'sync' })
 
   onBeforeUnmount(() => {
     // Drop every in-flight response after the persistent workspace unmounts.

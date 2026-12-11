@@ -29,7 +29,7 @@ const ALLOWED_TAGS = [
   'div',
 ]
 
-const ALLOWED_ATTR = ['href', 'title', 'alt', 'src', 'colspan', 'rowspan', 'class', 'align']
+const ALLOWED_ATTR = ['href', 'title', 'alt', 'src', 'colspan', 'rowspan', 'class', 'align', 'start', 'tabindex', 'role', 'aria-label']
 
 const SAFE_PROTOCOLS = new Set(['http:', 'https:', 'mailto:'])
 
@@ -47,6 +47,19 @@ function createMarkdownSanitizer(doc: WindowLike): DOMPurifyInstance {
   const instance = DOMPurify(doc)
   instance.addHook('uponSanitizeAttribute', (node, data) => {
     const tagName = node.nodeName.toLowerCase()
+    if (['tabindex', 'role', 'aria-label'].includes(data.attrName)) {
+      const codeRegion = tagName === 'pre'
+      const tableRegion = tagName === 'div' && node.getAttribute('class') === TABLE_SCROLL_CLASS
+      const expected = data.attrName === 'tabindex' ? '0'
+        : data.attrName === 'role' ? 'region' : codeRegion ? 'Code block' : 'Table'
+      if ((!codeRegion && !tableRegion) || data.attrValue !== expected) data.keepAttr = false
+      return
+    }
+    if (data.attrName === 'start') {
+      // Preserve authored ordered-list numbering, not arbitrary attributes.
+      if (tagName !== 'ol' || !/^-?\d+$/.test(data.attrValue)) data.keepAttr = false
+      return
+    }
     if (data.attrName === 'align') {
       // GFM table alignment is rendered semantics, not styling. Allow only the
       // three values marked emits, only on table cells. `style` stays forbidden,
@@ -141,12 +154,12 @@ marked.use({
       const language = normalizeCodeLanguage(token.lang)
       const highlighted = highlightCode(token.text, token.lang)
       const body = highlighted ?? escapeHtml(token.text)
-      return `<pre><code class="language-${language}">${body}</code></pre>\n`
+      return `<pre tabindex="0" role="region" aria-label="Code block"><code class="language-${language}">${body}</code></pre>\n`
     },
     table(this: Renderer, token: Tokens.Table): string {
       // A wide GFM table must scroll inside its own box instead of widening the
       // page. The class is the only one the sanitiser keeps on a `div`.
-      return `<div class="${TABLE_SCROLL_CLASS}">${renderTable.call(this, token)}</div>\n`
+      return `<div class="${TABLE_SCROLL_CLASS}" tabindex="0" role="region" aria-label="Table">${renderTable.call(this, token)}</div>\n`
     },
   },
 })

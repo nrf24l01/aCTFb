@@ -15,6 +15,7 @@ vi.mock('@/features/boards/api/boards', () => ({
     listAdminSubmissions: vi.fn(),
     getSubmission: vi.fn(),
     reviewSubmission: vi.fn(),
+    getTask: vi.fn(),
   },
 }))
 
@@ -144,6 +145,7 @@ async function openFirstSubmission() {
 beforeEach(() => {
   listAdminSubmissions.mockReset()
   getSubmission.mockReset()
+  vi.mocked(boardsApi.getTask).mockReset().mockResolvedValue({ title: 'Authorized report task' } as Awaited<ReturnType<typeof boardsApi.getTask>>)
   reviewSubmission.mockReset()
   adminDownloadSubmissionFile.mockReset()
 
@@ -162,6 +164,51 @@ beforeEach(() => {
     expiresAt: '2026-01-02T04:05:00Z',
   })
   vi.spyOn(window, 'open').mockImplementation(() => null)
+})
+
+it('does not claim the whole queue is empty when one submission source failed', async () => {
+  listAdminSubmissions.mockImplementation(async (_board, query) => {
+    if (query?.resourceType === 'PENTEST') throw new ApiError(503, {
+      code: 'DEPENDENCY_UNAVAILABLE', message: '', timestamp: '', path: '', traceId: '',
+    })
+    return { items: [], total: 0, limit: 100, offset: 0 }
+  })
+  const wrapper = await mountLoaded()
+  expect(wrapper.text()).toContain('Some submissions could not be loaded')
+  expect(wrapper.text()).not.toContain('Nothing in this queue')
+  expect(wrapper.text()).toContain('Retry')
+  wrapper.unmount()
+})
+
+it('presents written evidence as prose without internal architecture copy', async () => {
+  const wrapper = await mountLoaded()
+  await openFirstSubmission()
+  const evidence = wrapper.findAll('div').find((node) =>
+    node.element.textContent?.trim() === 'The full written answer.',
+  )
+  expect(evidence).toBeDefined()
+  expect(evidence!.classes()).not.toContain('font-mono')
+  expect(wrapper.text()).not.toContain('panel never sends a score')
+  expect(wrapper.text()).not.toContain('never proxies or caches')
+  expect(wrapper.text()).toContain('Authorized report task')
+  expect(wrapper.text()).not.toContain('task 66666666')
+  wrapper.unmount()
+})
+
+it('offers bounded load-more reads for each real submission source', async () => {
+  listAdminSubmissions.mockImplementation(async (_board, query) => {
+    if (query?.resourceType === 'PENTEST') return { items: [], total: 0, limit: 100, offset: 0 }
+    if (query?.offset) return { items: [submission({ uuid: 'last-submission', subject: { type: 'USER', uuid: 'last-user', name: 'last-learner' } })], total: 101, limit: 100, offset: 100 }
+    return { items: Array.from({ length: 100 }, (_, i) => submission({ uuid: `s-${i}` })), total: 101, limit: 100, offset: 0 }
+  })
+  const wrapper = await mountLoaded()
+  expect(wrapper.text()).toContain('Load more submissions')
+  buttonByText('Load more submissions')!.click()
+  await flushPromises()
+  expect(wrapper.text()).toContain('last-learner')
+  expect(listAdminSubmissions).toHaveBeenCalledWith(boardUuid, expect.objectContaining({ resourceType: 'TASK', limit: 100, offset: 100 }))
+  expect(wrapper.text()).not.toContain('Load more submissions')
+  wrapper.unmount()
 })
 
 afterEach(() => {

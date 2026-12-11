@@ -181,12 +181,12 @@ async function focusFirstProblem() {
   document.getElementById(first.field)?.focus()
 }
 
-async function save() {
+async function save(replacementConfirmed = false) {
   saved.value = false
   // Capture the scope this draft belongs to before the write.
   const boardId = boardUuid.value
   const moduleId = moduleUuid.value
-  const result = await editor.submit()
+  const result = await editor.submit(replacementConfirmed)
   if (!result) {
     // A client-side rejection has no API error; a server rejection keeps its
     // message and the entire draft, including untouched sections.
@@ -210,6 +210,16 @@ onMounted(() => {
 
 <template>
   <PageContainer>
+    <ConfirmDialog
+      :open="editor.replacementConfirmOpen.value"
+      title="Replace accepted answers?"
+      description="This replaces all configured accepted answers for this task. Existing answers cannot be recovered from this editor."
+      confirm-label="Replace answers"
+      destructive
+      :pending="editor.pending.value"
+      @update:open="(open) => { editor.replacementConfirmOpen.value = open }"
+      @confirm="save(true)"
+    />
     <div class="mb-4 text-sm">
       <RouterLink
         :to="backToBoard"
@@ -266,7 +276,7 @@ onMounted(() => {
       </Alert>
       <ErrorAlert v-if="editor.error.value" :error="editor.error.value" title="Could not save task" class="mb-4" />
 
-      <form novalidate @submit.prevent="save">
+      <form novalidate @submit.prevent="save()">
         <Tabs v-model="activeTab" class="gap-4">
           <TabsList variant="line" class="h-auto! flex-wrap justify-start gap-1">
             <TabsTrigger v-for="tab in tabs" :key="tab.value" :value="tab.value">

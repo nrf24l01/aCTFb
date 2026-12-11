@@ -12,6 +12,7 @@ import {
   parseRetryAfter,
 } from './errors'
 import { isIdempotencyKey } from './idempotency'
+import { withSessionLock } from './sessionCoordination'
 
 /**
  * Access JWT lives only in this module variable. It is never written to
@@ -26,17 +27,24 @@ let authLostHandler: ((error?: unknown) => void) | null = null
  * handler must run once per session loss, not once per waiting request.
  */
 let authLostNotified = false
+let identityGeneration = 0
+let refreshGeneration = 0
+let autoRefreshAllowed = true
 
 export function getAccessToken(): string | null {
   return accessToken
 }
 
 export function setAccessToken(token: string | null): void {
+  identityGeneration += 1
+  autoRefreshAllowed = Boolean(token)
   accessToken = token
   if (token) authLostNotified = false
 }
 
 export function clearAccessToken(): void {
+  identityGeneration += 1
+  autoRefreshAllowed = false
   accessToken = null
 }
 
@@ -121,9 +129,12 @@ async function readError(response: Response): Promise<ApiError> {
  * never goes through `apiRequest`, so it cannot recurse into another refresh.
  */
 export function refreshAccessToken(): Promise<TokenResponse | null> {
-  if (refreshInFlight) return refreshInFlight
+  const generation = identityGeneration
+  if (refreshInFlight && refreshGeneration === generation) return refreshInFlight
+  refreshGeneration = generation
 
-  refreshInFlight = (async () => {
+  const flight = withSessionLock(async () => {
+    if (generation !== identityGeneration) return null
     let response: Response
     try {
       response = await fetch(`${apiV2BaseUrl}/auth/refresh`, {
@@ -135,6 +146,7 @@ export function refreshAccessToken(): Promise<TokenResponse | null> {
       throw transportFailure(error)
     }
 
+    if (generation !== identityGeneration) return null
     if (response.status === 401 || response.status === 403) {
       // Surface the real refresh failure (missing/invalid/expired token,
       // disabled account, origin policy) instead of a generic request error.
@@ -144,19 +156,21 @@ export function refreshAccessToken(): Promise<TokenResponse | null> {
       throw await readError(response)
     }
     const raw = await readSuccessBody(response)
+    if (generation !== identityGeneration) return null
     if (!raw.trim()) throw new MalformedResponseError()
     const token = parseJsonBody(raw) as Partial<TokenResponse> | null
     if (!token || typeof token.accessToken !== 'string' || !token.accessToken) {
       throw new MalformedResponseError()
     }
     accessToken = token.accessToken
+    autoRefreshAllowed = true
     authLostNotified = false
     return token as TokenResponse
-  })().finally(() => {
-    refreshInFlight = null
+  }).finally(() => {
+    if (refreshInFlight === flight) refreshInFlight = null
   })
-
-  return refreshInFlight
+  refreshInFlight = flight
+  return flight
 }
 
 export interface RequestOptions {
@@ -210,6 +224,7 @@ function requiresUserAction(error: ApiError): ApiError {
 }
 
 export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  const generation = identityGeneration
   const {
     method = 'GET',
     body,
@@ -240,6 +255,10 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
   }
 
   if (response.status === 401 && auth) {
+    if (generation !== identityGeneration) throw requiresUserAction(await readError(response))
+    // Logout/remote identity change requires explicit session initialization or
+    // sign-in. An unrelated public read must not silently adopt a new cookie.
+    if (!autoRefreshAllowed) throw requiresUserAction(await readError(response))
     if (retryOn401) {
       let refreshFailure: unknown = null
       try {
@@ -247,6 +266,7 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
       } catch (error) {
         refreshFailure = error
       }
+      if (generation !== identityGeneration) throw requiresUserAction(await readError(response))
       if (refreshFailure) {
         // A network/timeout failure during refresh is not proof the session
         // ended; only an authorization answer is terminal.
@@ -269,6 +289,7 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
   if (!response.ok) {
     throw await readError(response)
   }
+  if (auth && generation !== identityGeneration) throw new DOMException('Session changed', 'AbortError')
 
   if (response.status === 204) return undefined as T
   // A successful response is allowed to have no body (for example 201 Created

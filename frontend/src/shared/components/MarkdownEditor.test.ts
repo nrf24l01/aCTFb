@@ -332,6 +332,25 @@ describe('length validation', () => {
 })
 
 describe('link editing', () => {
+  it('does not apply a URL while Enter commits IME composition', async () => {
+    const wrapper = mountEditor('some text')
+    await flushPromises()
+    wrapper.get('.markdown-editor-shell').element.dispatchEvent(new KeyboardEvent('keydown', {
+      key: 'k', ctrlKey: true, bubbles: true, cancelable: true,
+    }))
+    await flushPromises()
+    const input = document.querySelector<HTMLInputElement>('[aria-label="Link URL"]')!
+    input.value = 'https://example.test'
+    input.dispatchEvent(new Event('input'))
+    const commit = new KeyboardEvent('keydown', {
+      key: 'Enter', isComposing: true, bubbles: true, cancelable: true,
+    })
+    input.dispatchEvent(commit)
+    await flushPromises()
+    expect(commit.defaultPrevented).toBe(false)
+    expect(document.querySelector('[aria-label="Link URL"]')).not.toBeNull()
+    wrapper.unmount()
+  })
   it('opens an inline URL row on Mod-K without invoking the browser default', async () => {
     const wrapper = mountEditor('some text')
     await flushPromises()

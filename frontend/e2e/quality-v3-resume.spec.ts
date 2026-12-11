@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
+import { loginRequest } from './lib/signIn'
 
 /**
  * Real-backend resume/arrival journeys (quality-pass-v3, participant arrival):
@@ -25,7 +26,7 @@ async function call<T>(
   data?: unknown,
   method: 'GET' | 'POST' | 'DELETE' = 'GET',
 ): Promise<T> {
-  const response = await request.fetch(api + path, {
+  const response = path === '/auth/login' ? await loginRequest(request, api + path, data) : await request.fetch(api + path, {
     method,
     headers: token ? { Authorization: `Bearer ${token}` } : {},
     data,

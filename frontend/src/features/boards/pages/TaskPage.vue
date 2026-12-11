@@ -19,7 +19,8 @@ import { boardsApi } from '@/features/boards/api/boards'
 import { filesApi } from '@/features/files/api'
 import { canManageModuleTasks } from '@/features/boards/permissions'
 import { taskTypeLabel } from '@/features/boards/format'
-import { announceTaskChanged } from '@/features/boards/taskInvalidation'
+import { announceTaskChanged, useTaskRevalidation } from '@/features/boards/taskInvalidation'
+import { isApiError } from '@/shared/api/errors'
 import { useDirtyNavigationGuard } from '@/features/boards/useDirtyNavigationGuard'
 import { renderMarkdown } from '@/shared/lib/markdown'
 import { formatBytes } from '@/shared/lib/format'
@@ -66,6 +67,7 @@ const historyLoading = ref(false)
 const error = ref<unknown>(null)
 const historyError = ref<unknown>(null)
 let loadId = 0
+let refreshId = 0
 let alive = true
 const heading = ref<HTMLElement | null>(null)
 const manualForm = ref<{ dirty?: boolean; isDirty?: () => boolean } | null>(null)
@@ -208,33 +210,77 @@ async function downloadOwnFile(submissionUuid: string, file: FileRef) {
   }
 }
 
+async function refreshTask() {
+  if (!alive || !isAuthenticated.value || !task.value || loading.value) return
+  const id = loadId
+  const request = ++refreshId
+  try {
+    const fresh = await boardsApi.getTask(boardUuid.value, moduleUuid.value, taskUuid.value)
+    if (id !== loadId || request !== refreshId) return
+    task.value = fresh
+    error.value = null
+    if (fresh.canParticipate && !fresh.preview) await loadHistory(id)
+    else submissions.value = []
+  } catch (caught) {
+    if (id !== loadId || request !== refreshId) return
+    if (isApiError(caught) && [401, 403, 404].includes(caught.status)) {
+      task.value = null
+      board.value = null
+      module.value = null
+      permissions.value = null
+      submissions.value = []
+      error.value = caught
+    } else {
+      // Transport failures are not revocation: retain permitted content/draft.
+      historyError.value = caught
+    }
+  }
+}
+
 async function onSubmitted() {
   if (!alive) return
-  // Other tabs only receive scoped identifiers and revalidate themselves.
   announceTaskChanged(state.user?.uuid ?? null, {
     boardUuid: boardUuid.value,
     moduleUuid: moduleUuid.value,
     taskUuid: taskUuid.value,
   })
   const id = loadId
-  try {
-    const fresh = await boardsApi.getTask(boardUuid.value, moduleUuid.value, taskUuid.value)
-    if (id !== loadId) return
-    task.value = fresh
-    if (fresh.canParticipate && !fresh.preview) await loadHistory(id)
-    else submissions.value = []
-  } catch (caught) {
-    if (id !== loadId) return
-    task.value = null
-    submissions.value = []
-    error.value = caught
-  }
+  await refreshTask()
   // The canonical response is the only source of the new score: the parent
   // revalidates the affected module/progress without an optimistic update.
   if (id === loadId) emit('submitted')
 }
 
-watch([boardUuid, moduleUuid, taskUuid], () => void load(), { immediate: true })
+const accountKey = computed(() =>
+  isAuthenticated.value ? `user:${state.user?.uuid ?? 'unknown'}` : state.status,
+)
+let revalidation: ReturnType<typeof useTaskRevalidation> | undefined
+watch(accountKey, () => {
+  revalidation?.dispose()
+  revalidation = useTaskRevalidation({
+    accountId: () => isAuthenticated.value ? state.user?.uuid ?? null : null,
+    currentScope: () => ({ boardUuid: boardUuid.value, moduleUuid: moduleUuid.value }),
+    revalidate: (ids) => {
+      if (!ids.taskUuid || ids.taskUuid === taskUuid.value) void refreshTask()
+    },
+  })
+}, { immediate: true, flush: 'sync' })
+onBeforeUnmount(() => revalidation?.dispose())
+
+watch([boardUuid, moduleUuid, taskUuid, accountKey], (_next, previous) => {
+  loadId += 1
+  refreshId += 1
+  task.value = null
+  board.value = null
+  module.value = null
+  permissions.value = null
+  submissions.value = []
+  error.value = null
+  historyError.value = null
+  historyLoading.value = false
+  loading.value = false
+  if (!previous?.length || previous[3] === accountKey.value || isAuthenticated.value) void load()
+}, { immediate: true, flush: 'sync' })
 </script>
 
 <template>
@@ -422,7 +468,12 @@ watch([boardUuid, moduleUuid, taskUuid], () => void load(), { immediate: true })
           <h2 id="history-heading" class="mb-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
             Your submissions
           </h2>
-          <SubmissionHistory :submissions="submissions" :loading="historyLoading" @download="downloadOwnFile" />
+          <SubmissionHistory
+            :submissions="submissions"
+            :loading="historyLoading"
+            :show-submitted-text="isManualReview && task.submission.checker === 'MANUAL'"
+            @download="downloadOwnFile"
+          />
           <ErrorAlert v-if="historyError" :error="historyError" title="Could not load submission history" class="mt-3" />
         </section>
       </template>

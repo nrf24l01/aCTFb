@@ -59,7 +59,6 @@ export function buildShellNavigation(context: NavigationContext): ShellEntry[] {
       ...(canBoard('board.publish') || canBoard('board.delete') ? [section('Lifecycle', 'settings')] : []),
       ...(canBoard('board.staff.manage') || canBoard('board.participants.manage') || canBoard('board.audit.read')
         ? [link('Staff & access', `/boards/${board}/staff`)] : []),
-      ...(canBoard('board.read') ? [link('Open board', `/boards/${board}`)] : []),
       link('Boards', '/boards'),
       ...(context.isAdmin ? [{ ...link('Platform administration', '/admin/boards'), exact: true }] : []),
     ]

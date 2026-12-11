@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { MenuIcon } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { useSession } from '@/features/auth/session'
+import ConfirmDialog from './ConfirmDialog.vue'
+import { hasUnsavedChanges } from '@/shared/lib/dirtyState'
 import { pluginsApi } from '@/features/plugins/api'
 import { isSafeVisiblePluginPath } from '@/features/plugins/bridge'
 import ParticipantHeader from './ParticipantHeader.vue'
@@ -24,6 +26,8 @@ const { state, signOut } = useSession()
 useRecentModuleLifecycle()
 const mobileOpen = ref(false)
 const warning = ref<string | null>(null)
+const signOutConfirmOpen = ref(false)
+const signingOut = ref(false)
 
 const isAdmin = computed(() => state.user?.roles.includes('admin') ?? false)
 const participant = computed(() =>
@@ -61,9 +65,13 @@ const studioPath = computed(() => {
 
 watch(
   () => state.sessionLost,
-  (lost) => {
+  async (lost) => {
     if (lost && !route.meta.public) {
-      void router.replace({ name: 'sign-in', query: { redirect: route.fullPath } })
+      const redirect = route.fullPath
+      // Unmount private editors before navigation so a dirty guard cannot keep
+      // a revoked principal's page alive or block the session-ended route.
+      await nextTick()
+      if (state.sessionLost) void router.replace({ name: 'sign-in', query: { redirect } })
     }
   },
 )
@@ -106,13 +114,35 @@ function isActive(entry: ShellEntry): boolean {
 }
 
 async function handleSignOut() {
+  if (hasUnsavedChanges()) {
+    signOutConfirmOpen.value = true
+    return
+  }
+  await completeSignOut()
+}
+
+async function completeSignOut() {
+  if (signingOut.value) return
+  signingOut.value = true
   warning.value = await signOut()
+  signOutConfirmOpen.value = false
   mobileOpen.value = false
   await router.push('/sign-in')
+  signingOut.value = false
 }
 </script>
 
 <template>
+  <ConfirmDialog
+    :open="signOutConfirmOpen"
+    title="Discard changes and sign out?"
+    description="Your unsaved edits will be lost. They are not saved on this device."
+    confirm-label="Discard and sign out"
+    destructive
+    :pending="signingOut"
+    @update:open="signOutConfirmOpen = $event"
+    @confirm="completeSignOut"
+  />
   <div v-if="route.meta.bare" class="min-h-dvh bg-black">
     <header class="flex h-12 items-center border-b border-border px-4">
       <RouterLink to="/" class="font-bold tracking-wider">aCTFb</RouterLink>
@@ -231,7 +261,11 @@ async function handleSignOut() {
           </Alert>
         </div>
         <RouterView v-slot="{ Component }">
-          <component :is="Component" :key="routedViewKey(route)" />
+          <component
+            :is="Component"
+            v-if="route.meta.public || state.status === 'authenticated'"
+            :key="`${state.user?.uuid ?? 'public'}:${routedViewKey(route)}`"
+          />
         </RouterView>
       </main>
     </div>

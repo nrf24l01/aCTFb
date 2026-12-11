@@ -102,7 +102,7 @@ function selectModule(value: unknown) {
     <RouterLink
       v-if="board?.rating.visibility === 'PUBLIC'"
       :to="`/boards/${board.uuid}/scoreboard`"
-      class="hidden shrink-0 text-sm hover:underline lg:block"
+      class="hidden shrink-0 text-sm hover:underline md:block"
     >Scoreboard</RouterLink>
   </nav>
 </template>

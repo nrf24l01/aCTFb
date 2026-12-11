@@ -17,8 +17,12 @@ import ErrorAlert from '@/components/layout/ErrorAlert.vue'
 import { ApiError } from '@/shared/api/errors'
 import { renderMarkdown } from '@/shared/lib/markdown'
 import type { TaskListItem } from '@/shared/types/api'
+import ParticipantHeader from '@/components/layout/ParticipantHeader.vue'
+import MarkdownEditor from '@/shared/components/MarkdownEditor.vue'
 
 const checked = ref(false)
+const compliance = new URLSearchParams(location.search).has('compliance')
+const editorText = ref('A real production editor.')
 const choice = ref('first')
 const task: TaskListItem = {
   uuid: 'example', moduleUuid: 'specimen', title: 'Unicode boundary — Проверка доступа',
@@ -38,6 +42,12 @@ const markdown = renderMarkdown('## Authored content\n\nReadable **prose**, `cod
       <h1 class="text-2xl font-semibold">Production-component specimen</h1>
       <p class="mt-2 text-sm text-muted-foreground">Isolated test fixture. Synthetic state, not backend integration evidence.</p>
     </header>
+    <section v-if="compliance" aria-label="UI compliance specimens" class="space-y-6">
+      <header class="flex h-14 min-w-0 items-center gap-3">
+        <ParticipantHeader authenticated principal-uuid="specimen" />
+      </header>
+      <MarkdownEditor v-model="editorText" id="compliance-editor" label="Authored content" />
+    </section>
     <section class="space-y-4" aria-labelledby="controls">
       <h2 id="controls" class="text-lg font-semibold">Actions and controls</h2>
       <div class="flex flex-wrap gap-3">
@@ -62,7 +72,7 @@ const markdown = renderMarkdown('## Authored content\n\nReadable **prose**, `cod
       <Alert class="border-status-attention-border bg-status-attention-surface text-status-attention-ink"><AlertTitle>Could not refresh results</AlertTitle><AlertDescription>The previously loaded results remain visible.</AlertDescription></Alert>
       <ErrorAlert :error="error" title="Could not load challenges"><Button variant="outline">Retry</Button></ErrorAlert>
       <EmptyState title="No challenges match your filters" description="Try a different title or category." />
-      <div aria-label="Initial loading specimen" class="space-y-2"><Skeleton class="h-5 w-48" /><Skeleton class="h-12 w-full" /></div>
+      <div role="status" aria-label="Initial loading specimen" class="space-y-2"><Skeleton class="h-5 w-48" /><Skeleton class="h-12 w-full" /></div>
     </section>
     <section class="space-y-4" aria-labelledby="challenges">
       <h2 id="challenges" class="text-lg font-semibold">Challenge states</h2>

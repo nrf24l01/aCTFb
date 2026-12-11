@@ -62,9 +62,18 @@ async function json<T>(
  * login (the production login limiter is 10/minute per IP).
  */
 async function accessToken(page: Page): Promise<string> {
-  const response = await page.request.post('/api/v2/auth/refresh', { headers: { Origin: baseUrl } })
-  if (!response.ok()) throw new Error(`token refresh failed: ${response.status()} ${await response.text()}`)
-  return ((await response.json()) as { accessToken: string }).accessToken
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const response = await page.request.post('/api/v2/auth/refresh', { headers: { Origin: baseUrl } })
+    if (response.status() === 429 && attempt === 0) {
+      const after = response.headers()['retry-after'] ?? ''
+      const delay = /^\d+$/.test(after) ? Number(after) * 1000 : Date.parse(after) - Date.now()
+      await page.waitForTimeout(Number.isFinite(delay) ? Math.max(1000, delay) : 61_000)
+      continue
+    }
+    if (!response.ok()) throw new Error(`token refresh failed (HTTP ${response.status()})`)
+    return ((await response.json()) as { accessToken: string }).accessToken
+  }
+  throw new Error('Token refresh remained rate limited')
 }
 async function ensureParticipant(request: APIRequestContext): Promise<{ username: string; password: string }> {
   const username = process.env.E2E_PARTICIPANT_USERNAME
@@ -99,6 +108,7 @@ async function ensureParticipant(request: APIRequestContext): Promise<{ username
 async function navigate(page: Page, path: string): Promise<void> {
   for (let attempt = 0; attempt < 4; attempt += 1) {
     await page.goto(path)
+    await page.locator('main').waitFor({ state: 'visible' })
     if (!new URL(page.url()).pathname.startsWith('/sign-in')) return
     if (await page.getByText(/Too many attempts/).count() === 0) return
     await page.waitForTimeout(16_000)

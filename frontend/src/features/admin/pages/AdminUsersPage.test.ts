@@ -97,6 +97,30 @@ afterEach(() => {
 })
 
 describe('AdminUsersPage operator list', () => {
+  it('provides a real mobile list with account metadata and reachable edit actions', async () => {
+    const wrapper = await mountPage()
+    const list = wrapper.get('[data-slot="users-compact"]')
+    expect(list.findAll('li')).toHaveLength(2)
+    expect(list.text()).toContain('admin@example.test')
+    expect(list.text()).toContain('Global admin')
+    expect(list.text()).toContain('Disabled')
+    await list.get('button[aria-label="Edit sam"]').trigger('click')
+    await flushPromises()
+    expect((document.getElementById('admin-user-username') as HTMLInputElement).value).toBe('sam')
+    wrapper.unmount()
+  })
+
+  it('loads later users through the bounded offset contract', async () => {
+    listUsers.mockImplementation(async (_limit, offset) => offset
+      ? { items: [plainUser], total: 101, limit: 100, offset: 100 }
+      : { items: Array.from({ length: 100 }, (_, i) => ({ ...adminUser, uuid: `u-${i}` })), total: 101, limit: 100, offset: 0 })
+    const wrapper = await mountPage()
+    clickButton('Load more users')
+    await flushPromises()
+    expect(listUsers).toHaveBeenLastCalledWith(100, 100, '')
+    expect(wrapper.text()).toContain('student@example.test')
+    wrapper.unmount()
+  })
   it('keeps account identity, human role labels and status in one compact table', async () => {
     const wrapper = await mountPage()
 

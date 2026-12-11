@@ -23,6 +23,42 @@ beforeEach(() => {
 })
 
 describe('api client token handling', () => {
+  it('does not silently refresh into another tab account after explicit session invalidation', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 401 }))
+    vi.stubGlobal('fetch', fetchMock)
+    const client = await loadClient()
+    client.clearAccessToken()
+    await expect(client.apiRequest('/private-board')).rejects.toMatchObject({ status: 401 })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+  it('does not resurrect a session from an in-flight refresh after logout', async () => {
+    let finish!: (value: Response) => void
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((resolve) => { finish = resolve })))
+    const client = await loadClient()
+    const pending = client.refreshAccessToken()
+    await vi.waitFor(() => expect(finish).toBeDefined())
+    client.clearAccessToken()
+    finish(tokenResponse('prior-account-token'))
+    await pending
+    expect(client.getAccessToken()).toBeNull()
+  })
+
+  it('never retries a prior-account keyed write after the identity changes', async () => {
+    let finish!: (value: Response) => void
+    const fetchMock = vi.fn()
+      .mockImplementationOnce(() => new Promise<Response>((resolve) => { finish = resolve }))
+      .mockResolvedValue(tokenResponse('account-b'))
+    vi.stubGlobal('fetch', fetchMock)
+    const client = await loadClient()
+    client.setAccessToken('account-a')
+    const pending = client.apiRequest('/submissions', {
+      method: 'POST', body: { text: 'private' }, headers: { 'Idempotency-Key': '12345678-1234-4234-8234-123456789012' },
+    })
+    client.setAccessToken('account-b')
+    finish(new Response(null, { status: 401 }))
+    await expect(pending).rejects.toMatchObject({ status: 401, requiresUserAction: true })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
   it('keeps the access token out of browser storage', async () => {
     const setItem = vi.spyOn(Storage.prototype, 'setItem')
     const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ ok: true }))

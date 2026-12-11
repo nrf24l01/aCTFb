@@ -5,6 +5,12 @@ import AdminSitePage from './AdminSitePage.vue'
 
 const adminGet = vi.fn()
 const update = vi.fn()
+const navigation = vi.hoisted(() => ({ guards: [] as Array<(to: { fullPath: string }) => boolean>, push: vi.fn() }))
+vi.mock('vue-router', () => ({
+  useRouter: () => ({ push: navigation.push }),
+  onBeforeRouteLeave: (guard: typeof navigation.guards[number]) => navigation.guards.push(guard),
+  onBeforeRouteUpdate: vi.fn(),
+}))
 
 vi.mock('@/features/site/api', () => ({
   siteApi: {
@@ -24,6 +30,7 @@ async function waitForEditor() {
 }
 
 beforeEach(() => {
+  navigation.guards = []
   adminGet.mockReset()
   update.mockReset()
   adminGet.mockResolvedValue({ title: 'Site', introMarkdown: '**bold**', published: true })
@@ -31,6 +38,25 @@ beforeEach(() => {
 })
 
 describe('AdminSitePage Markdown authoring', () => {
+  it('preserves later edits and guards navigation after an earlier save resolves', async () => {
+    const wrapper = mount(AdminSitePage, { attachTo: document.body })
+    await waitForEditor()
+    const title = wrapper.get('#site-title')
+    await title.setValue('Submitted')
+    let finish!: (value: { title: string; introMarkdown: string; published: boolean }) => void
+    update.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve }))
+    await wrapper.get('form').trigger('submit')
+    await title.setValue('Later unsaved title')
+    finish({ title: 'Submitted', introMarkdown: '**bold**', published: true })
+    await flushPromises()
+    expect((title.element as HTMLInputElement).value).toBe('Later unsaved title')
+    expect(wrapper.text()).not.toContain('Saved.')
+    expect(navigation.guards.at(-1)?.({ fullPath: '/admin/boards' })).toBe(false)
+    const event = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(event)
+    expect(event.defaultPrevented).toBe(true)
+    wrapper.unmount()
+  })
   it('edits the introduction with the rich editor and keeps Markdown on save', async () => {
     const wrapper = mount(AdminSitePage, { attachTo: document.body })
     await waitForEditor()

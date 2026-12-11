@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { ChevronLeftIcon } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
@@ -23,6 +23,7 @@ import { integrationsApi } from '@/features/integrations/api'
 import { isApiError } from '@/shared/api/errors'
 import { fileToBase64 } from '@/shared/lib/base64'
 import { validateRelativePath } from '@/features/templates/validation'
+import { useEditorPageGuard } from '@/features/admin/studio/useEditorPageGuard'
 import type {
   DeploymentTemplate,
   DeploymentTemplateAllowlist,
@@ -41,6 +42,11 @@ const templateUuid = computed(() => String(route.params.templateUuid))
 const template = ref<DeploymentTemplate | null>(null)
 const draft = ref<DeploymentTemplateDraft | null>(null)
 const yaml = ref('')
+const lineNumbers = computed(() => Array.from({ length: yaml.value.split('\n').length }, (_, index) => index + 1).join('\n'))
+const lineGutter = ref<HTMLElement | null>(null)
+function syncYamlScroll(event: Event) {
+  if (lineGutter.value) lineGutter.value.scrollTop = (event.target as HTMLTextAreaElement).scrollTop
+}
 const files = ref<DeploymentTemplateFile[]>([])
 const versions = ref<DeploymentTemplateVersion[]>([])
 const allowlists = ref<DeploymentTemplateAllowlist[]>([])
@@ -76,6 +82,12 @@ let loadToken = 0
 const dirty = computed(
   () => savedSnapshot.value.yaml !== yaml.value || savedSnapshot.value.files !== JSON.stringify(files.value),
 )
+const guard = useEditorPageGuard(() => dirty.value, { identityParams: ['templateUuid'] })
+onBeforeUnmount(() => { loadToken += 1 })
+watch([yaml, () => JSON.stringify(files.value)], () => {
+  validation.value = null
+  preview.value = null
+})
 
 function takeSnapshot() {
   savedSnapshot.value = { yaml: yaml.value, files: JSON.stringify(files.value) }
@@ -158,6 +170,7 @@ async function load() {
 }
 
 async function saveDraft(): Promise<boolean> {
+  if (busy.value) return false
   actionError.value = null
   const bad = files.value.map((file) => validateRelativePath(file.path)).find(Boolean)
   if (bad) {
@@ -165,59 +178,80 @@ async function saveDraft(): Promise<boolean> {
     return false
   }
   busy.value = true
+  const token = loadToken
+  const uuid = templateUuid.value
+  const submitted = { yaml: yaml.value, files: JSON.stringify(files.value) }
   try {
-    draft.value = await templatesApi.putDraft(templateUuid.value, {
-      manifestYaml: yaml.value,
-      files: files.value,
+    const saved = await templatesApi.putDraft(uuid, {
+      manifestYaml: submitted.yaml,
+      files: JSON.parse(submitted.files) as DeploymentTemplateFile[],
     })
-    files.value = [...draft.value.files]
-    yaml.value = draft.value.manifestYaml
-    takeSnapshot()
+    if (token !== loadToken || uuid !== templateUuid.value) return false
+    const unchanged = yaml.value === submitted.yaml && JSON.stringify(files.value) === submitted.files
+    draft.value = saved
+    savedSnapshot.value = { yaml: saved.manifestYaml, files: JSON.stringify(saved.files) }
+    if (!unchanged) {
+      actionError.value = new Error('Save your latest changes before validating, previewing or publishing.')
+      return false
+    }
+    files.value = [...saved.files]
+    yaml.value = saved.manifestYaml
     return true
   } catch (caught) {
-    actionError.value = caught
+    if (token === loadToken) actionError.value = caught
     return false
   } finally {
-    busy.value = false
+    if (token === loadToken) busy.value = false
   }
 }
 
 async function validate() {
   if (!(await saveDraft())) return
+  const token = loadToken
+  const revision = savedSnapshot.value
   busy.value = true
   try {
-    validation.value = await templatesApi.validate(templateUuid.value)
+    const result = await templatesApi.validate(templateUuid.value)
+    if (token === loadToken && !dirty.value && savedSnapshot.value === revision) validation.value = result
   } catch (caught) {
-    actionError.value = caught
+    if (token === loadToken) actionError.value = caught
   } finally {
-    busy.value = false
+    if (token === loadToken) busy.value = false
   }
 }
 
 async function runPreview() {
   if (!(await saveDraft())) return
+  const token = loadToken
+  const revision = savedSnapshot.value
   busy.value = true
   try {
-    preview.value = await templatesApi.preview(templateUuid.value)
+    const result = await templatesApi.preview(templateUuid.value)
+    if (token === loadToken && !dirty.value && savedSnapshot.value === revision) preview.value = result
   } catch (caught) {
-    actionError.value = caught
+    if (token === loadToken) actionError.value = caught
   } finally {
-    busy.value = false
+    if (token === loadToken) busy.value = false
   }
 }
 
 async function publish() {
   if (!(await saveDraft())) return
+  const token = loadToken
+  const uuid = templateUuid.value
   busy.value = true
   try {
-    await templatesApi.publish(templateUuid.value, versionNote.value.trim())
+    await templatesApi.publish(uuid, versionNote.value.trim())
+    if (token !== loadToken) return
     publishOpen.value = false
     versionNote.value = ''
-    await load()
+    // Publishing updates immutable versions, not the author's newer local draft.
+    const page = await templatesApi.listVersions(uuid, 100, 0)
+    if (token === loadToken) versions.value = page.items
   } catch (caught) {
-    actionError.value = caught
+    if (token === loadToken) actionError.value = caught
   } finally {
-    busy.value = false
+    if (token === loadToken) busy.value = false
   }
 }
 
@@ -301,6 +335,15 @@ watch(templateUuid, () => { void load() }, { immediate: true })
 
 <template>
   <PageContainer>
+    <ConfirmDialog
+      :open="guard.discardOpen.value"
+      title="Discard template changes?"
+      description="Your unsaved manifest and package changes will be lost."
+      confirm-label="Discard changes"
+      destructive
+      @update:open="(open) => { if (!open) guard.keepEditing() }"
+      @confirm="guard.discardAndLeave"
+    />
     <div class="mb-4 text-sm">
       <RouterLink
         to="/admin/templates"
@@ -342,13 +385,23 @@ watch(templateUuid, () => { void load() }, { immediate: true })
         title="Manifest YAML"
         description="One draft manifest. Saving keeps the draft; validating or previewing never publishes and never applies anything."
       >
-        <Textarea
-          v-model="yaml"
-          rows="18"
-          class="rounded-none font-mono"
-          aria-label="Template manifest YAML"
-          spellcheck="false"
-        />
+        <div class="relative min-w-0 border border-input pl-12">
+          <pre
+            ref="lineGutter"
+            data-slot="yaml-line-numbers"
+            aria-hidden="true"
+            class="pointer-events-none absolute inset-y-0 left-0 m-0 w-12 select-none overflow-hidden border-r border-border px-2 py-2 text-right font-mono text-sm leading-5 text-muted-foreground"
+          >{{ lineNumbers }}</pre>
+          <Textarea
+            v-model="yaml"
+            rows="18"
+            wrap="off"
+            class="field-sizing-fixed rounded-none border-0 font-mono text-sm leading-5"
+            aria-label="Template manifest YAML"
+            spellcheck="false"
+            @scroll="syncYamlScroll"
+          />
+        </div>
       </AdminSection>
 
       <AdminSection
@@ -356,7 +409,7 @@ watch(templateUuid, () => { void load() }, { immediate: true })
         description="Bounded relative paths only: no traversal, symlink or arbitrary upload. Files belong to the draft, not to a published version."
       >
         <template #actions>
-          <Input :key="fileInputKey" type="file" multiple class="max-w-sm" @change="addFiles" />
+          <Input :key="fileInputKey" type="file" multiple class="max-w-sm" aria-label="Add package files" @change="addFiles" />
         </template>
         <EmptyState
           v-if="files.length === 0"

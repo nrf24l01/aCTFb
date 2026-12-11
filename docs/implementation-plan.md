@@ -16,6 +16,25 @@ no acceptance evidence exists yet; **blocked** = requires another owner or exter
 `docs/quality-pass-v3/`; the single execution ledger is `docs/quality-pass-v3/EXECUTION.md`,
 with requirement/evidence statuses in `REDESIGN_V3_REPORT.md`.
 
+**2026-12-10 UI recheck — both fix rounds complete; acceptance gates outstanding:**
+[requirement-by-requirement audit](quality-pass-v3/UI_RECHECK_2026-12-10.md).
+Implemented and regression-tested in the first round: module/task principal invalidation,
+open-task revalidation, board/module/task submitted-revision dirty baselines, tablet Scoreboard
+entry, 240/320px editor canvases, preserved ordered-list numbering, explicit partial review
+errors, readable review prose and flag validation retention. Second round: operator unsaved-work
+protection (template/site dirty guards, submitted-revision preservation), complete discovery
+pagination (admin board modules with unavailable-module state, access groups, per-source review
+queues, admin users), cross-tab session coordination (Web Locks + BroadcastChannel/storage
+fallback, no-secret events, generation-guarded refresh), answer-replacement confirmation,
+own manual-evidence display, secondary UI (mobile users composition, YAML gutter, duplicate
+Studio entry, recovery and legacy-policy copy), IME guards and an axe-core accessibility gate.
+Fresh frontend: 114 files/1135 tests, production build; Go 50 packages + vet clean; real-backend
+workspace/resume 2 passed and matrix/accessibility/secondary/session-tabs/compliance/primitives
+8 passed (1 project-guarded skip). Remaining honestly unverified: physical-device IME,
+screen-reader walkthrough, INSTANCE/provider lifecycle, review-verdict end-to-end journey,
+owner visual approval and WCAG certification. The 288-PNG pack remains evidence of `eb99e89`;
+supplemental evidence is local and uncommitted.
+
 - **Implemented, review pending:** modal-first tasks plus real canonical standalone links, dirty manual
   navigation protection, compact module grid, dense responsive Studio and shell switchers/account menu.
   Real backend reference journey passes at 320–3840px, including 20 modal cycles and lost-response

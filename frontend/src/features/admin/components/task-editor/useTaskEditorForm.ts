@@ -76,6 +76,8 @@ export interface TaskEditorContext {
 export type TaskEditor = ReturnType<typeof useTaskEditorForm>
 
 export function useTaskEditorForm(context: TaskEditorContext) {
+  const replacementConfirmOpen = ref(false)
+  let replacementRevision = ''
   const availableTypes = computed(() => {
     const allowed = context.allowedTaskTypes?.()
     const permitted = allowed?.length ? allowed : nativeTaskTypes
@@ -205,6 +207,8 @@ export function useTaskEditorForm(context: TaskEditorContext) {
    * surfaces start from identical values.
    */
   function reset() {
+    replacementConfirmOpen.value = false
+    replacementRevision = ''
     const task = context.task()
     active.value = true
     form.title = task?.title ?? ''
@@ -404,7 +408,8 @@ export function useTaskEditorForm(context: TaskEditorContext) {
    * client-side check failed or the server rejected the write (the failure is
    * kept in `error`/`problems`, and nothing is discarded).
    */
-  async function submit(): Promise<AdminTask | null> {
+  async function submit(replacementConfirmed = false): Promise<AdminTask | null> {
+    if (pending.value) return null
     error.value = null
     const task = context.task()
     const answers = form.type === 'FLAG'
@@ -424,6 +429,16 @@ export function useTaskEditorForm(context: TaskEditorContext) {
     }
     if (Object.values(problems.value).some(Boolean)) return null
 
+    const submittedRevision = JSON.stringify(snapshot())
+    if (task && task.answerConfiguration?.configured !== false && answers.answers.length > 0) {
+      if (!replacementConfirmed || replacementRevision !== submittedRevision) {
+        replacementRevision = submittedRevision
+        replacementConfirmOpen.value = true
+        return null
+      }
+    }
+    replacementConfirmOpen.value = false
+    replacementRevision = ''
     pending.value = true
     try {
       const policy = buildSubmissionPolicy({
@@ -468,7 +483,7 @@ export function useTaskEditorForm(context: TaskEditorContext) {
           task.uuid,
           buildUpdateTaskRequest(values, answers.answers, instance),
         )
-        markSaved()
+        baseline.value = submittedRevision
         return saved
       }
       const created = await boardsApi.createTask(
@@ -500,6 +515,7 @@ export function useTaskEditorForm(context: TaskEditorContext) {
     problems,
     error,
     pending,
+    replacementConfirmOpen,
     isEdit,
     task,
     availableTypes,

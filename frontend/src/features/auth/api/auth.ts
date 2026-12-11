@@ -1,4 +1,5 @@
 import { apiPost, apiRequest, setAccessToken } from '@/shared/api/client'
+import { withSessionLock } from '@/shared/api/sessionCoordination'
 import type {
   ChangePasswordRequest,
   EmailVerificationConfirmRequest,
@@ -14,27 +15,27 @@ import type {
 } from '@/shared/types/api'
 
 export async function login(body: LoginRequest): Promise<LoginResponse> {
-  const response = await apiRequest<LoginResponse>('/auth/login', {
+  const response = await withSessionLock(() => apiRequest<LoginResponse>('/auth/login', {
     method: 'POST',
     body,
     auth: false,
-  })
+  }))
   setAccessToken(response.accessToken)
   return response
 }
 
 export async function register(body: RegisterRequest): Promise<RegisterResponse> {
-  const response = await apiRequest<RegisterResponse>('/auth/register', {
+  const response = await withSessionLock(() => apiRequest<RegisterResponse>('/auth/register', {
     method: 'POST',
     body,
     auth: false,
-  })
+  }))
   setAccessToken(response.accessToken)
   return response
 }
 
 export async function logout(): Promise<void> {
-  await apiRequest<void>('/auth/logout', { method: 'POST', auth: false })
+  await withSessionLock(() => apiRequest<void>('/auth/logout', { method: 'POST', auth: false }))
   setAccessToken(null)
 }
 

@@ -47,6 +47,22 @@ Any scoreboard extension is additive and server-authorized; no client-manufactur
 
 ## Tasks and acceptance
 
+### 2026-12-10 recheck (main-owned, no further subagents)
+
+- [x] Re-read the twelve corrective specifications and compare current source/tests; fresh
+  baseline Go tests/vet and frontend tests/build.
+- [x] Reproduce and fix principal-boundary module/task leaks, open-task freshness, submitted-revision
+  dirty baselines, tablet navigation, editor sizing, ordered-list numbering, incomplete-review
+  feedback and validation input retention; observed red→green regressions.
+- [x] Fresh verification: 110 files/1105 frontend tests, production build, 3 isolated Chromium
+  checks, 2 real-backend resume/workspace journeys; supplemental evidence stays local.
+- [ ] Resolve remaining confirmed gaps and unverified gates listed in
+  [UI_RECHECK_2026-12-10.md](UI_RECHECK_2026-12-10.md).
+- [ ] Owner visual approval, assistive-technology/mobile-keyboard and full lifecycle acceptance.
+
+The earlier implementation checklist below is historical; the linked recheck is the latest
+assessment. Existing screenshot capture does not turn its unchecked acceptance items into passes.
+
 ### P0.0 baseline / main
 - [x] Read all 12 v3 specs and preserve user archive locally.
 - [x] Fresh baseline frontend 87 files / 772 tests, typecheck/build, Go tests/vet; checkpoint commit `0ce4a05`.

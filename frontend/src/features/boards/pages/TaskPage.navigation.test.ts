@@ -1,8 +1,10 @@
 import { flushPromises, mount } from '@vue/test-utils'
+import { reactive } from 'vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import TaskPage from '@/features/boards/pages/TaskPage.vue'
 import { boardsApi } from '@/features/boards/api/boards'
+import { ApiError, NetworkError } from '@/shared/api/errors'
 import type { Board, BoardPermissionsResponse, Module, Task } from '@/shared/types/api'
 
 /**
@@ -21,8 +23,9 @@ vi.mock('@/features/boards/api/boards', () => ({
   },
 }))
 
+const session = vi.hoisted(() => ({ current: null as null | { status: string; user: { roles: string[]; uuid: string } | null } }))
 vi.mock('@/features/auth/session', () => ({
-  useSession: () => ({ state: { status: 'authenticated', user: { roles: [], uuid: 'account-1' } } }),
+  useSession: () => ({ state: session.current }),
 }))
 
 const getBoard = vi.mocked(boardsApi.getBoard)
@@ -112,6 +115,7 @@ function buildRouter() {
         component: TaskPage,
       },
       { path: '/boards', name: 'boards', component: { template: '<div data-test="boards">Boards</div>' } },
+      { path: '/sign-in', name: 'sign-in', component: { template: '<div>Sign in</div>' } },
     ],
   })
 }
@@ -141,6 +145,7 @@ function confirmOpen(): boolean {
 }
 
 beforeEach(() => {
+  session.current = reactive({ status: 'authenticated', user: { roles: [], uuid: 'account-1' } })
   getBoard.mockReset()
   getModule.mockReset()
   getTask.mockReset()
@@ -158,6 +163,52 @@ afterEach(() => {
 })
 
 describe('standalone task dirty-draft guard', () => {
+  it('removes private task and unsaved response when the principal logs out', async () => {
+    const { wrapper } = await mountStandalone()
+    await wrapper.get('#manual-submission-text').setValue('Private local report')
+    session.current!.status = 'anonymous'
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('Write a report.')
+    expect(wrapper.find('#manual-submission-text').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('revalidates the open task on focus without discarding an unsaved report', async () => {
+    const { wrapper } = await mountStandalone()
+    await wrapper.get('#manual-submission-text').setValue('Unsaved analysis')
+    getTask.mockResolvedValueOnce({ ...task, description: 'Updated authorized condition' })
+    window.dispatchEvent(new Event('focus'))
+    await flushPromises()
+    expect(wrapper.text()).toContain('Updated authorized condition')
+    expect((wrapper.get('#manual-submission-text').element as HTMLTextAreaElement).value).toBe('Unsaved analysis')
+    wrapper.unmount()
+  })
+
+  it('purges protected task content when focus revalidation reports revocation', async () => {
+    const { wrapper } = await mountStandalone()
+    await wrapper.get('#manual-submission-text').setValue('Sensitive local report')
+    getTask.mockRejectedValueOnce(new ApiError(403, {
+      code: 'MODULE_NOT_AVAILABLE', message: '', timestamp: '', path: '', traceId: '',
+    }))
+    window.dispatchEvent(new Event('focus'))
+    await flushPromises()
+    expect(wrapper.text()).toContain('Could not load task')
+    expect(wrapper.text()).not.toContain('Write a report.')
+    expect(wrapper.find('#manual-submission-text').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('retains the authorized task and local draft on a transport refresh failure', async () => {
+    const { wrapper } = await mountStandalone()
+    await wrapper.get('#manual-submission-text').setValue('Still unsaved')
+    getTask.mockRejectedValueOnce(new NetworkError())
+    window.dispatchEvent(new Event('focus'))
+    await flushPromises()
+    expect(wrapper.text()).toContain('Write a report.')
+    expect((wrapper.get('#manual-submission-text').element as HTMLTextAreaElement).value).toBe('Still unsaved')
+    wrapper.unmount()
+  })
+
   function entry(router: ReturnType<typeof buildRouter>) {
     return router.options.history.location
   }

@@ -10,6 +10,17 @@ const options = [
 ]
 
 describe('SearchPicker', () => {
+  it('does not select a result when Enter is committing IME composition', async () => {
+    const wrapper = mount(SearchPicker, { props: { search: vi.fn().mockResolvedValue(options) } })
+    await wrapper.get('input').setValue('alpha')
+    await vi.advanceTimersByTimeAsync(250)
+    await flushPromises()
+    await wrapper.get('input').trigger('keydown', { key: 'Enter', isComposing: true })
+    expect(wrapper.emitted('select')).toBeUndefined()
+    await wrapper.get('input').trigger('keydown', { key: 'Enter' })
+    expect(wrapper.emitted('select')?.[0]?.[0]).toEqual(options[0])
+    wrapper.unmount()
+  })
   beforeEach(() => vi.useFakeTimers())
   afterEach(() => vi.useRealTimers())
 

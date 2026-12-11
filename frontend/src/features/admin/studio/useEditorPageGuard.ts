@@ -1,6 +1,7 @@
 import { onMounted, onUnmounted, ref } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRouter } from 'vue-router'
 import type { RouteLocationNormalized } from 'vue-router'
+import { registerDirtyState } from '@/shared/lib/dirtyState'
 
 /**
  * Dirty-state guard for the dedicated authoring pages.
@@ -40,6 +41,7 @@ function paramValue(location: RouteLocationNormalized, name: string): string {
 }
 
 export function useEditorPageGuard(isDirty: () => boolean, options: EditorPageGuardOptions = {}) {
+  const unregisterDirtyState = registerDirtyState(isDirty)
   const router = useRouter()
   const allowLeave = ref(false)
   const discardOpen = ref(false)
@@ -105,6 +107,7 @@ export function useEditorPageGuard(isDirty: () => boolean, options: EditorPageGu
 
   onMounted(() => window.addEventListener('beforeunload', warnBeforeUnload))
   onUnmounted(() => {
+    unregisterDirtyState()
     disposed = true
     discardOpen.value = false
     pendingPath.value = null

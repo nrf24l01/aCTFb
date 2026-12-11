@@ -230,6 +230,7 @@ export function useModuleEditorForm(context: ModuleEditorContext) {
       return null
     }
 
+    const submittedRevision = JSON.stringify(snapshot())
     pending.value = true
     try {
       const taskInstanceSettings = isInstance.value || module?.taskInstanceSettings
@@ -262,7 +263,7 @@ export function useModuleEditorForm(context: ModuleEditorContext) {
             ...body,
             type: selectedFormat.value.type,
           })
-      markClean()
+      baseline.value = submittedRevision
       return saved
     } catch (caught) {
       if (isApiError(caught)) {

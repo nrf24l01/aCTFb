@@ -315,6 +315,25 @@ describe('AdminBoardPage content master-detail', () => {
     wrapper.unmount()
   })
 
+  it('finds an explicitly selected module beyond the first server page', async () => {
+    routeState.route.query = { module: secondModuleUuid }
+    listAdminModules.mockImplementation(async (_uuid, query) => query?.offset
+      ? { items: [secondModule], total: 101, limit: 100, offset: 100 }
+      : { items: Array.from({ length: 100 }, (_, i) => ({ ...moduleItem, uuid: `page-one-${i}` })), total: 101, limit: 100, offset: 0 })
+    const wrapper = await mountLoaded()
+    expect(listAdminModules).toHaveBeenCalledWith(boardUuid, { limit: 100, offset: 100 })
+    expect(wrapper.get('[data-test="module-section"]').attributes('data-module')).toBe(secondModuleUuid)
+    wrapper.unmount()
+  })
+
+  it('does not silently substitute the first module for an unavailable requested module', async () => {
+    routeState.route.query = { module: 'removed-module' }
+    const wrapper = await mountLoaded()
+    expect(wrapper.find('[data-test="module-section"]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('Selected module is unavailable')
+    wrapper.unmount()
+  })
+
   it('writes the selected module to the query as presentation state', async () => {
     const wrapper = await mountLoaded()
 
@@ -448,8 +467,10 @@ describe('AdminBoardPage settings section', () => {
     getAdminBoard.mockResolvedValue({ ...board, accessMode: 'LEGACY' })
     const wrapper = await mountLoaded()
 
-    expect(document.body.textContent).toContain('Legacy access')
-    expect(document.body.textContent).toContain('Its current behaviour is unchanged.')
+    expect(document.body.textContent).toContain('Custom access rules')
+    expect(document.body.textContent).toContain('Discovery is restricted.')
+    expect(document.body.textContent).toContain('Registration is by invitation.')
+    expect(document.body.textContent).not.toContain('Its current behaviour is unchanged.')
     wrapper.unmount()
   })
 })

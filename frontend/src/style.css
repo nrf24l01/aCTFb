@@ -709,15 +709,24 @@ body {
  * animation. Both themes are complete token sets, so no per-theme overrides
  * are needed here.
  */
-.markdown-editor {
-  min-height: 10rem;
+.markdown-editor,
+.markdown-editor .ProseMirror,
+.markdown-editor-source {
+  min-height: 15rem;
+}
+
+@media (min-width: 768px) {
+  .markdown-editor,
+  .markdown-editor .ProseMirror,
+  .markdown-editor-source {
+    min-height: 20rem;
+  }
 }
 
 .markdown-editor .ProseMirror {
-  min-height: 10rem;
   padding: 12px 14px;
-  font-size: 13px;
-  line-height: 20px;
+  font-size: 16px;
+  line-height: 25px;
   outline: none;
 }
 
@@ -962,19 +971,6 @@ body {
   white-space: normal;
   justify-content: flex-start;
   text-align: left;
-}
-
-/*
- * Desktop authoring keeps the editor usable at 16rem, not the old 10rem. The
- * rule is scoped to the authoring main column and starts at desktop width;
- * before the two-column threshold the height is still normal.
- */
-@media (min-width: 768px) {
-  .authoring-main .markdown-editor,
-  .authoring-main .markdown-editor .ProseMirror,
-  .authoring-main .markdown-editor-source {
-    min-height: 16rem;
-  }
 }
 
 /*

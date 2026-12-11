@@ -1,13 +1,14 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
+import { loginRequest, signInWithCooldown } from './lib/signIn'
 
 test.skip(process.env.ACTFB_REDESIGN_E2E !== '1', 'Requires a disposable real backend')
 test.use({ trace: 'off', video: 'off', actionTimeout: 20000, navigationTimeout: 30000 })
 const api = process.env.E2E_API_URL!
 const evidence = resolve(process.env.E2E_V3_EVIDENCE || '../artifacts/quality-v3')
 async function call(request: APIRequestContext, path: string, token: string, data?: unknown) {
-  const response = await request.fetch(api + path, {
+  const response = path === '/auth/login' ? await loginRequest(request, api + path, data) : await request.fetch(api + path, {
     method: data === undefined ? 'GET' : 'POST',
     headers: token ? { Authorization: `Bearer ${token}` } : {},
     data,
@@ -16,11 +17,7 @@ async function call(request: APIRequestContext, path: string, token: string, dat
   return response.status() === 204 ? undefined : response.json()
 }
 async function signIn(page: Page, username: string, password: string) {
-  await page.goto('/sign-in')
-  await page.getByLabel('Username').fill(username)
-  await page.getByLabel('Password').fill(password)
-  await page.getByRole('button', { name: 'Sign in', exact: true }).click()
-  await expect(page).toHaveURL(/\/boards$/)
+  await signInWithCooldown(page, username, password)
 }
 
 test('v3 real modal/standalone, 20 stable cycles, canonical verdicts and dense Studio', async ({ page, request, browser }, info) => {

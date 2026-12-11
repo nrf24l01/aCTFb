@@ -59,7 +59,7 @@ async function submit() {
     <Alert class="rounded-none border-border bg-card">
       <AlertTitle>Email verification</AlertTitle>
       <AlertDescription>
-        If this deployment requires verification, request a confirmation link from your profile after signing in.
+        After creating your account, check your email verification status in Profile and request a confirmation link there.
       </AlertDescription>
     </Alert>
 

@@ -240,6 +240,7 @@ export function useBoardEditorForm(context: BoardEditorContext) {
   }
 
   async function save(window: { startsAt: string | null; endsAt: string | null }): Promise<AdminBoard | null> {
+    const submittedRevision = JSON.stringify(snapshot())
     gateChangeConfirmOpen.value = false
     pendingWindow.value = null
     pending.value = true
@@ -279,7 +280,9 @@ export function useBoardEditorForm(context: BoardEditorContext) {
       const saved = board
         ? await boardsApi.updateBoard(board.uuid, body)
         : await boardsApi.createBoard(body as AdminBoardCreateRequest)
-      markClean()
+      // Only the submitted revision was persisted; typing during the request
+      // must retain the dirty guard for the later, unsaved revision.
+      baseline.value = submittedRevision
       return saved
     } catch (caught) {
       if (isApiError(caught)) {

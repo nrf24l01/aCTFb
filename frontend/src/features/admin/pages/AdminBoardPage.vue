@@ -151,7 +151,7 @@ const requestedModuleUuid = computed(() =>
 // returned, never a client-side sort.
 const selectedModule = computed(() => {
   const requested = modules.value.find((module) => module.uuid === requestedModuleUuid.value)
-  return requested ?? modules.value[0] ?? null
+  return requestedModuleUuid.value ? requested ?? null : modules.value[0] ?? null
 })
 
 function selectModule(moduleUuid: string) {
@@ -182,8 +182,19 @@ async function load(mode: 'initial' | 'refresh' = 'initial') {
       boardsApi.listAdminModules(uuid, { limit: 100 }),
     ])
     if (token !== loadToken) return
+    const allModules = [...modulePage.items]
+    let offset = modulePage.items.length
+    let moduleTotal = modulePage.total
+    while (offset < moduleTotal) {
+      const next = await boardsApi.listAdminModules(uuid, { limit: 100, offset })
+      if (token !== loadToken) return
+      if (!next.items.length) throw new Error('Could not load the remaining modules. Try again.')
+      allModules.push(...next.items)
+      offset += next.items.length
+      moduleTotal = next.total
+    }
     board.value = loadedBoard
-    modules.value = modulePage.items
+    modules.value = allModules
     permissionsError.value = null
     try {
       const loaded = await boardsApi.getMyPermissions(uuid)
@@ -393,8 +404,8 @@ void load()
           />
           <EmptyState
             v-else
-            title="Select a module"
-            description="Choose a module to see its tasks, or create the first module."
+            :title="requestedModuleUuid ? 'Selected module is unavailable' : 'Select a module'"
+            description="Choose an available module to see its tasks."
           />
         </div>
       </div>
@@ -447,15 +458,17 @@ void load()
       <!-- Settings: board metadata, access mode, lifecycle and destructive actions. -->
       <div v-else-if="activeSection === 'settings'" class="space-y-6">
         <Alert v-if="board.accessMode === 'LEGACY'" class="rounded-none border-status-attention-border bg-status-attention-surface">
-          <AlertTitle>Legacy access</AlertTitle>
+          <AlertTitle>Custom access rules</AlertTitle>
           <AlertDescription>
-            This board uses an old access combination. Its current behaviour is unchanged. Open <strong>Edit board</strong>
-            and choose Public, Selected audiences or Invite code to update it.
+            Discovery is {{ board.visibility === 'PUBLIC' ? 'public' : 'restricted' }}.
+            Registration is {{ board.registrationMode === 'OPEN' ? 'open' : board.registrationMode === 'CLOSED' ? 'closed' : 'by invitation' }}.
+            Review the existing visibility, registration and access-group rules in <strong>Edit board</strong>
+            before choosing a new access mode.
           </AlertDescription>
         </Alert>
         <Alert v-if="board.rating.visibility === 'HIDDEN'" class="rounded-none border-status-attention-border bg-status-attention-surface">
           <AlertTitle>Rating hidden</AlertTitle>
-          <AlertDescription>Participant scoreboard and place return 403 while this setting is on.</AlertDescription>
+          <AlertDescription>Participants cannot view the scoreboard or their place while this setting is on.</AlertDescription>
         </Alert>
 
         <div class="flex flex-wrap items-center gap-2 border border-border px-4 py-3" data-slot="board-info">

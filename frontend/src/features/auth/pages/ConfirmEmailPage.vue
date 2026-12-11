@@ -50,6 +50,14 @@ onMounted(() => {
     </Alert>
 
     <ErrorAlert v-if="error" :error="error" title="Could not verify email" />
+    <Alert v-if="!done && !token.trim()" class="border-border bg-card">
+      <AlertTitle>Verification link is incomplete</AlertTitle>
+      <AlertDescription>
+        This link has no verification token. Open the complete link from your email, or
+        <RouterLink to="/profile" class="underline">Request another link</RouterLink>
+        from your profile after signing in.
+      </AlertDescription>
+    </Alert>
 
     <form v-if="!done" class="space-y-4" novalidate @submit.prevent="submit">
       <FormField label="Verification token" for-id="verification-token">

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -45,14 +45,23 @@ const props = defineProps<{
 const items = ref<AdminSubmission[]>([])
 const loading = ref(true)
 const error = ref<unknown>(null)
+const partialError = ref<unknown>(null)
 const moduleFilter = ref('all')
 const resourceFilter = ref<'all' | 'TASK' | 'PENTEST'>('all')
 const statusFilter = ref<SubmissionStatus | 'all'>('PENDING_REVIEW')
+type ReviewSource = 'TASK' | 'PENTEST'
+const sourcePages = ref<Record<ReviewSource, { offset: number; total: number }>>({
+  TASK: { offset: 0, total: 0 }, PENTEST: { offset: 0, total: 0 },
+})
+const hasMore = computed(() => Object.values(sourcePages.value).some((page) => page.offset < page.total))
+let queueToken = 0
+let queryIdentity = ''
 
 const selectedUuid = ref<string | null>(null)
 const evidence = ref<AdminSubmission | null>(null)
 const evidenceLoading = ref(false)
 const evidenceError = ref<unknown>(null)
+const taskTitle = ref('')
 const result = ref<AdminSubmission | null>(null)
 
 const decision = ref<'ACCEPT' | 'REJECT' | null>(null)
@@ -74,10 +83,6 @@ function moduleName(moduleUuid: string): string {
   return props.modules.find((module) => module.uuid === moduleUuid)?.name ?? `Module ${moduleUuid.slice(0, 8)}`
 }
 
-function shortUuid(value: string): string {
-  return `${value.slice(0, 8)}…`
-}
-
 /** Review rights are scoped: a module reviewer cannot decide a sibling module. */
 function canReviewModule(moduleUuid: string): boolean {
   if (!props.canReview) return false
@@ -92,44 +97,70 @@ function isPendingReview(submission: AdminSubmission | null): boolean {
   return submission?.status === 'PENDING_REVIEW'
 }
 
-async function load() {
+function load() { return loadQueue(false) }
+function loadMore() {
+  if (loading.value || !hasMore.value) return
+  return loadQueue(true)
+}
+
+async function loadQueue(append: boolean) {
+  const token = ++queueToken
+  const boardUuid = props.boardUuid
+  const identity = JSON.stringify([boardUuid, moduleFilter.value, resourceFilter.value, statusFilter.value])
+  const sameQuery = identity === queryIdentity
+  const sources: ReviewSource[] = resourceFilter.value === 'all' ? ['TASK', 'PENTEST'] : [resourceFilter.value]
+  const previous = sourcePages.value
+  if (!sameQuery) {
+    items.value = []
+    sourcePages.value = { TASK: { offset: 0, total: 0 }, PENTEST: { offset: 0, total: 0 } }
+    append = false
+  }
+  queryIdentity = identity
   loading.value = true
   error.value = null
+  partialError.value = null
   try {
     const query = {
       limit: 100,
       moduleUuid: moduleFilter.value === 'all' ? undefined : moduleFilter.value,
       status: statusFilter.value === 'all' ? undefined : statusFilter.value,
     }
-    if (resourceFilter.value === 'all') {
-      // TASK and PENTEST are canonical but stored separately; the review UI
-      // must not hide PENTEST reports behind an omitted resourceType.
-      const results = await Promise.allSettled([
-        boardsApi.listAdminSubmissions(props.boardUuid, { ...query, resourceType: 'TASK' }),
-        boardsApi.listAdminSubmissions(props.boardUuid, { ...query, resourceType: 'PENTEST' }),
-      ])
-      const fulfilled = results.filter(
-        (entry): entry is PromiseFulfilledResult<Awaited<ReturnType<typeof boardsApi.listAdminSubmissions>>> =>
-          entry.status === 'fulfilled',
-      )
-      if (fulfilled.length === 0) {
-        const rejected = results.find((entry): entry is PromiseRejectedResult => entry.status === 'rejected')
-        throw rejected?.reason ?? new Error('No submission source answered.')
-      }
-      items.value = fulfilled
-        .flatMap((entry) => entry.value.items)
-        .sort((left, right) => new Date(right.createdAt).getTime() - new Date(left.createdAt).getTime())
-    } else {
-      const page = await boardsApi.listAdminSubmissions(props.boardUuid, {
-        ...query,
-        resourceType: resourceFilter.value,
-      })
-      items.value = page.items
+    const results = await Promise.allSettled(sources.map(async (source) => {
+      const applied = sameQuery ? previous[source] : { offset: 0, total: 0 }
+      if (append && applied.offset >= applied.total) return { source, items: [] as AdminSubmission[], ...applied }
+      let offset = append ? applied.offset : 0
+      let total = applied.total
+      const collected: AdminSubmission[] = []
+      // Refresh the loaded extent after a decision without collapsing the queue.
+      const extent = append ? offset + 100 : Math.max(100, applied.offset)
+      do {
+        const page = await boardsApi.listAdminSubmissions(boardUuid, { ...query, resourceType: source, offset })
+        if (token !== queueToken) return { source, items: [], offset, total }
+        total = page.total
+        if (!page.items.length && offset < total) throw new Error('Could not load the remaining submissions. Try again.')
+        collected.push(...page.items)
+        offset += page.items.length
+        if (!page.items.length) break
+      } while (offset < total && offset < extent)
+      return { source, items: collected, offset, total }
+    }))
+    if (token !== queueToken) return
+    const fulfilled = results.filter((entry) => entry.status === 'fulfilled')
+    if (!fulfilled.length) {
+      throw (results.find((entry) => entry.status === 'rejected') as PromiseRejectedResult)?.reason
     }
+    const failed = results.find((entry) => entry.status === 'rejected')
+    partialError.value = failed?.reason ?? null
+    const merged = new Map((append ? items.value : []).map((item) => [item.uuid, item]))
+    for (const entry of fulfilled) {
+      sourcePages.value[entry.value.source] = { offset: entry.value.offset, total: entry.value.total }
+      for (const item of entry.value.items) merged.set(item.uuid, item)
+    }
+    items.value = [...merged.values()].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
   } catch (caught) {
-    error.value = caught
+    if (token === queueToken) error.value = caught
   } finally {
-    loading.value = false
+    if (token === queueToken) loading.value = false
   }
 }
 
@@ -140,10 +171,20 @@ async function loadEvidence(submissionUuid: string) {
   evidenceLoading.value = true
   evidenceError.value = null
   evidence.value = null
+  taskTitle.value = ''
   try {
     const loaded = await boardsApi.getSubmission(props.boardUuid, submissionUuid)
     if (token !== evidenceToken) return
     evidence.value = loaded
+    if (loaded.resourceType === 'TASK' && loaded.taskUuid) {
+      try {
+        const task = await boardsApi.getTask(props.boardUuid, loaded.moduleUuid, loaded.taskUuid)
+        if (token === evidenceToken) taskTitle.value = task.title
+      } catch {
+        // A withdrawn/deleted task may no longer be readable. Do not invent a
+        // title or expose IDs; the authorized submission evidence still stands.
+      }
+    }
   } catch (caught) {
     if (token !== evidenceToken) return
     evidenceError.value = caught
@@ -245,7 +286,14 @@ function fileSize(bytes: number): string {
   return `${Math.round((bytes / (1024 * 1024)) * 10) / 10} MiB`
 }
 
-void load()
+watch(() => props.boardUuid, () => {
+  evidenceToken += 1
+  evidence.value = null
+  taskTitle.value = ''
+  selectedUuid.value = null
+  void load()
+}, { immediate: true })
+onBeforeUnmount(() => { queueToken += 1; evidenceToken += 1 })
 </script>
 
 <template>
@@ -256,8 +304,7 @@ void load()
           Submissions review
         </h2>
         <p class="mt-1 max-w-3xl text-xs text-muted-foreground">
-          Open a submission to read its answer, then decide. Acceptance is applied by the server exactly once; this
-          panel never sends a score.
+          Read the submitted answer and files before accepting or rejecting it.
         </p>
       </div>
       <Button variant="outline" size="sm" :disabled="loading" @click="load">Refresh queue</Button>
@@ -296,6 +343,10 @@ void load()
       </div>
     </div>
 
+    <ErrorAlert v-if="partialError" :error="partialError" title="Some submissions could not be loaded" class="mt-4">
+      <p class="mt-1 text-sm">Available results are shown below. The queue may be incomplete.</p>
+      <Button variant="outline" class="mt-2" @click="load">Retry</Button>
+    </ErrorAlert>
     <div class="review-layout mt-4" :class="{ 'review-layout--detail': Boolean(selectedUuid) }">
       <div class="review-queue min-w-0">
         <LoadingState v-if="loading" :rows="3" />
@@ -304,7 +355,7 @@ void load()
         </ErrorAlert>
         <EmptyState
           v-else-if="items.length === 0"
-          title="Nothing in this queue"
+          :title="partialError ? 'No submissions in the available results' : 'Nothing in this queue'"
           description="The queue is scoped to the modules you can read and the status filter above."
         />
         <ul v-else class="review-queue-list">
@@ -329,6 +380,10 @@ void load()
             </button>
           </li>
         </ul>
+        <p v-if="!loading && !error" class="mt-2 text-xs text-muted-foreground">{{ items.length }} loaded submissions</p>
+        <Button v-if="hasMore" variant="outline" class="mt-3" :disabled="loading" @click="loadMore">
+          Load more submissions
+        </Button>
       </div>
 
       <div class="review-detail min-w-0">
@@ -355,7 +410,7 @@ void load()
                   <h3 class="text-base font-semibold">{{ evidence.subject.name }}</h3>
                   <p class="mt-1 text-xs text-muted-foreground">
                     {{ moduleName(evidence.moduleUuid) }}
-                    <template v-if="evidence.taskUuid"> · task {{ shortUuid(evidence.taskUuid) }}</template>
+                    <template v-if="taskTitle"> · {{ taskTitle }}</template>
                     · {{ evidence.resourceType === 'PENTEST' ? 'Pentest report' : 'Task submission' }}
                   </p>
                   <p class="mt-0.5 text-xs text-muted-foreground">
@@ -370,7 +425,7 @@ void load()
                 <h4 class="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Submitted answer</h4>
                 <div
                   v-if="evidence.text"
-                  class="mt-2 max-h-96 overflow-y-auto whitespace-pre-wrap break-words border border-border bg-muted/40 p-3 font-mono text-xs leading-5"
+                  class="mt-2 max-h-96 max-w-[80ch] overflow-y-auto whitespace-pre-wrap break-words border border-border bg-muted/40 p-3 text-base leading-[25px]"
                 >
                   {{ evidence.text }}
                 </div>
@@ -402,10 +457,6 @@ void load()
                     </Button>
                   </li>
                 </ul>
-                <p class="mt-2 text-xs text-muted-foreground">
-                  Downloads use a short-lived authorized URL. The backend enforces scan and access constraints; this panel
-                  never proxies or caches file content.
-                </p>
                 <ErrorAlert v-if="downloadError" :error="downloadError" title="Download failed" class="mt-2" />
               </div>
 
@@ -436,7 +487,7 @@ void load()
               v-if="canReviewModule(evidence.moduleUuid) && isPendingReview(evidence)"
               class="mt-4 flex flex-wrap gap-2 border-t border-border pt-4"
             >
-              <Button variant="outline" @click="requestDecision('ACCEPT')">Accept…</Button>
+              <Button @click="requestDecision('ACCEPT')">Accept…</Button>
               <Button variant="outline" @click="requestDecision('REJECT')">Reject…</Button>
             </div>
             <p
@@ -456,7 +507,7 @@ void load()
           <DialogTitle>{{ decision === 'ACCEPT' ? 'Accept this submission?' : 'Reject this submission?' }}</DialogTitle>
           <DialogDescription>
             <template v-if="decision === 'ACCEPT'">
-              Acceptance awards the task points exactly once, on the server. No score override is sent.
+              Accepting awards the configured task points to this participant or team.
             </template>
             <template v-else>
               Rejection closes this submission without an award. The participant keeps the ability to submit again if the

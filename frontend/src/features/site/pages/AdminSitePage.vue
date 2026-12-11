@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
@@ -13,6 +13,8 @@ import { siteApi } from '@/features/site/api'
 import { SITE_INTRO_MAX_CHARACTERS, validateDescriptionLength } from '@/shared/lib/text'
 import { MarkdownEditorLazy } from '@/shared/components/MarkdownEditorLazy'
 import { isApiError } from '@/shared/api/errors'
+import ConfirmDialog from '@/components/layout/ConfirmDialog.vue'
+import { useEditorPageGuard } from '@/features/admin/studio/useEditorPageGuard'
 
 const { state } = useSession()
 const isAdmin = computed(() => state.user?.roles.includes('admin') ?? false)
@@ -28,6 +30,12 @@ const saveError = ref<unknown>(null)
 const problems = ref<Record<string, string | undefined>>({})
 const pending = ref(false)
 const saved = ref(false)
+const baseline = ref('')
+const snapshot = () => JSON.stringify(form)
+const dirty = computed(() => !loading.value && baseline.value !== snapshot())
+const guard = useEditorPageGuard(() => dirty.value)
+let generation = 0
+onBeforeUnmount(() => { generation += 1 })
 // One live message, owned by the page form and rendered outside the editor, so
 // an over-limit save is never a silent no-op in either editor mode.
 const descriptionError = computed(() =>
@@ -45,6 +53,7 @@ watch(
 )
 
 async function load() {
+  const id = ++generation
   if (!isAdmin.value) {
     loading.value = false
     return
@@ -53,17 +62,20 @@ async function load() {
   error.value = null
   try {
     const site = await siteApi.adminGet()
+    if (id !== generation) return
     form.title = site.title
     form.introMarkdown = site.introMarkdown
     form.published = site.published
+    baseline.value = snapshot()
   } catch (caught) {
-    error.value = caught
+    if (id === generation) error.value = caught
   } finally {
-    loading.value = false
+    if (id === generation) loading.value = false
   }
 }
 
 async function save() {
+  if (pending.value) return
   saveError.value = null
   saved.value = false
   problems.value = {
@@ -73,23 +85,32 @@ async function save() {
   if (Object.values(problems.value).some(Boolean)) return
 
   pending.value = true
+  const id = generation
+  const submitted = snapshot()
   try {
     const site = await siteApi.update({
       title: form.title.trim(),
       introMarkdown: form.introMarkdown,
       published: form.published,
     })
-    form.title = site.title
-    form.introMarkdown = site.introMarkdown
-    form.published = site.published
-    saved.value = true
+    if (id !== generation) return
+    if (snapshot() === submitted) {
+      form.title = site.title
+      form.introMarkdown = site.introMarkdown
+      form.published = site.published
+      baseline.value = snapshot()
+      saved.value = true
+    } else {
+      baseline.value = submitted
+    }
   } catch (caught) {
+    if (id !== generation) return
     if (isApiError(caught)) {
       problems.value = { title: caught.fieldIssue('title') }
     }
     saveError.value = caught
   } finally {
-    pending.value = false
+    if (id === generation) pending.value = false
   }
 }
 
@@ -98,6 +119,15 @@ void load()
 
 <template>
   <PageContainer>
+    <ConfirmDialog
+      :open="guard.discardOpen.value"
+      title="Discard site changes?"
+      description="Your unsaved site introduction changes will be lost."
+      confirm-label="Discard changes"
+      destructive
+      @update:open="(open) => { if (!open) guard.keepEditing() }"
+      @confirm="guard.discardAndLeave"
+    />
     <PageHeader title="Site" description="Organizer-controlled introduction shown on the public landing page." />
 
     <div v-if="!isAdmin" class="border border-border px-4 py-3 text-sm text-muted-foreground">

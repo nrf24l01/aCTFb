@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import TaskPage from '@/features/boards/pages/TaskPage.vue'
 import { Dialog } from '@/components/ui/dialog'
 import { boardsApi } from '@/features/boards/api/boards'
+import { ApiError } from '@/shared/api/errors'
 import type { Board, BoardPermissionsResponse, Module, Task } from '@/shared/types/api'
 
 vi.mock('vue-router', async () => {
@@ -161,7 +162,10 @@ describe('TaskPage staff preview', () => {
   it('clears participation content if reauthorization fails after a submission', async () => {
     getTask.mockResolvedValue({ ...task, preview: false, canParticipate: true })
     const wrapper = await mountPage()
-    getTask.mockRejectedValueOnce(new Error('access revoked'))
+    getTask.mockRejectedValueOnce(new ApiError(403, {
+      code: 'MODULE_NOT_AVAILABLE', message: 'Module not available',
+      traceId: '', timestamp: '', path: '',
+    }))
     wrapper.findComponent({ name: 'FlagSubmitForm' }).vm.$emit('submitted', { status: 'ACCEPTED' })
     await flushPromises()
     expect(wrapper.text()).toContain('Could not load task')

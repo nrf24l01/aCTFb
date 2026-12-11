@@ -105,6 +105,9 @@ async function signIn(page: Page, username: string, password: string): Promise<v
 async function navigate(page: Page, path: string): Promise<void> {
   for (let attempt = 0; attempt < 4; attempt += 1) {
     await page.goto(path)
+    // goto finishes before the SPA's asynchronous session guard. Wait for the
+    // destination shell before deciding whether a rate-limit redirect occurred.
+    await page.locator('main').waitFor({ state: 'visible' })
     if (!new URL(page.url()).pathname.startsWith('/sign-in')) return
     if (await page.getByText(/Too many attempts/).count() === 0) return
     await page.waitForTimeout(16_000)

@@ -74,6 +74,28 @@ afterEach(() => {
 })
 
 describe('AdminAccessGroupsPage', () => {
+  it('offers later access groups instead of silently stopping at the first page', async () => {
+    listGroups.mockImplementation(async (_limit, offset) => offset
+      ? { items: [{ ...group, uuid: 'last-group', name: 'Later group' }], total: 101, limit: 100, offset: 100 }
+      : { items: Array.from({ length: 100 }, (_, i) => ({ ...group, uuid: `group-${i}` })), total: 101, limit: 100, offset: 0 })
+    const wrapper = await mountPage()
+    clickButton('Load more groups')
+    await flushPromises()
+    expect(listGroups).toHaveBeenLastCalledWith(100, 100, '')
+    expect(wrapper.text()).toContain('Later group')
+    wrapper.unmount()
+  })
+  it('includes members from later server pages', async () => {
+    listGroupMembers.mockImplementation(async (_uuid, _limit, offset) => offset
+      ? { items: [{ ...member, uuid: 'last', username: 'last-member' }], total: 101, limit: 100, offset: 100 }
+      : { items: Array.from({ length: 100 }, (_, i) => ({ ...member, uuid: `member-${i}` })), total: 101, limit: 100, offset: 0 })
+    const wrapper = await mountPage()
+    clickButton('Members')
+    await flushPromises()
+    expect(document.body.textContent).toContain('last-member')
+    expect(listGroupMembers).toHaveBeenCalledWith('g1', 100, 100)
+    wrapper.unmount()
+  })
   it('lists groups compactly and searches through the real paged contract', async () => {
     const wrapper = await mountPage()
     expect(wrapper.text()).toContain('Staff')

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, ref } from 'vue'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -44,18 +44,36 @@ const membersError = ref<unknown>(null)
 const memberActionError = ref<unknown>(null)
 const memberPending = ref(false)
 const memberToRemove = ref<UserDirectoryEntry | null>(null)
+const total = ref(0)
+const offset = ref(0)
+const appliedQuery = ref('')
+let loadToken = 0
+let memberToken = 0
+onBeforeUnmount(() => { loadToken += 1; memberToken += 1 })
 
-async function load() {
+function load() { return loadGroups(false) }
+function loadMoreGroups() {
+  if (loading.value || offset.value >= total.value) return
+  return loadGroups(true)
+}
+async function loadGroups(append: boolean) {
   if (!isAdmin.value) return
+  const token = ++loadToken
+  const search = query.value.trim()
+  if (search !== appliedQuery.value) append = false
+  appliedQuery.value = search
   loading.value = true
   error.value = null
   try {
-    const page = await accessApi.listGroups(100, 0, query.value.trim())
-    items.value = page.items
+    const page = await accessApi.listGroups(100, append ? offset.value : 0, search)
+    if (token !== loadToken) return
+    items.value = append ? [...items.value, ...page.items] : page.items
+    total.value = page.total
+    offset.value = page.offset + page.items.length
   } catch (caught) {
-    error.value = caught
+    if (token === loadToken) error.value = caught
   } finally {
-    loading.value = false
+    if (token === loadToken) loading.value = false
   }
 }
 
@@ -124,14 +142,28 @@ async function openMembers(group: AccessGroup) {
 
 async function loadMembers() {
   if (!membersGroup.value) return
+  const token = ++memberToken
   membersLoading.value = true
   membersError.value = null
   try {
-    members.value = (await accessApi.listGroupMembers(membersGroup.value.uuid, 100)).items
+    const groupUuid = membersGroup.value.uuid
+    const first = await accessApi.listGroupMembers(groupUuid, 100)
+    const all = [...first.items]
+    let offset = all.length
+    let total = first.total
+    while (offset < total) {
+      const next = await accessApi.listGroupMembers(groupUuid, 100, offset)
+      if (token !== memberToken || membersGroup.value?.uuid !== groupUuid || !membersOpen.value) return
+      if (!next.items.length) throw new Error('Could not load the remaining members. Try again.')
+      all.push(...next.items)
+      offset += next.items.length
+      total = next.total
+    }
+    if (token === memberToken && membersGroup.value?.uuid === groupUuid && membersOpen.value) members.value = all
   } catch (caught) {
-    membersError.value = caught
+    if (token === memberToken) membersError.value = caught
   } finally {
-    membersLoading.value = false
+    if (token === memberToken) membersLoading.value = false
   }
 }
 
@@ -248,6 +280,7 @@ void load()
           </TableBody>
         </Table>
       </div>
+      <Button v-if="!error && offset < total" variant="outline" class="mt-3" :disabled="loading" @click="loadMoreGroups">Load more groups</Button>
       <ErrorAlert v-if="deleteError" :error="deleteError" title="Could not delete access group" class="mt-4" />
     </template>
 

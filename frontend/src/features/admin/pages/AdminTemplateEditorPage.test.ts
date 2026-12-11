@@ -42,11 +42,21 @@ vi.mock('@/features/integrations/api', () => ({
   integrationsApi: { list: (...args: unknown[]) => listIntegrations(...args) },
 }))
 
-const routerState = vi.hoisted(() => ({ route: null as unknown as { params: Record<string, string> } }))
+const routerState = vi.hoisted(() => ({
+  route: null as unknown as { params: Record<string, string> },
+  leave: [] as Array<(to: { fullPath: string }) => boolean>,
+  update: [] as Array<(to: unknown, from: unknown) => boolean>,
+  push: vi.fn(),
+}))
 vi.mock('vue-router', async () => {
   const { reactive } = await import('vue')
   routerState.route = reactive({ params: { templateUuid: 't1' } })
-  return { useRoute: () => routerState.route }
+  return {
+    useRoute: () => routerState.route,
+    useRouter: () => ({ push: routerState.push }),
+    onBeforeRouteLeave: (guard: typeof routerState.leave[number]) => routerState.leave.push(guard),
+    onBeforeRouteUpdate: (guard: typeof routerState.update[number]) => routerState.update.push(guard),
+  }
 })
 
 function templateFor(uuid: string): DeploymentTemplate {
@@ -114,6 +124,9 @@ function apiError(status: number, code: string): ApiError {
 }
 
 beforeEach(() => {
+  routerState.leave = []
+  routerState.update = []
+  routerState.push.mockReset()
   routerState.route.params.templateUuid = 't1'
   get.mockReset().mockImplementation((uuid: string) => Promise.resolve(templateFor(uuid)))
   getDraft.mockReset().mockImplementation((uuid: string) => Promise.resolve(draftFor(uuid)))
@@ -140,6 +153,80 @@ afterEach(() => {
 })
 
 describe('AdminTemplateEditorPage draft and plan', () => {
+  it('does not present validation for an obsolete manifest as current', async () => {
+    const wrapper = await mountPage()
+    let finish!: (value: { valid: boolean; findings: [] }) => void
+    validate.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve }))
+    clickButton('Validate')
+    await flushPromises()
+    await wrapper.get('textarea[aria-label="Template manifest YAML"]').setValue('newer: unvalidated')
+    finish({ valid: true, findings: [] })
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('Manifest diagnostics: valid')
+    expect(wrapper.text()).toContain('Unsaved changes')
+    wrapper.unmount()
+  })
+  it('keeps visible line numbers synchronized with the editable YAML', async () => {
+    const wrapper = await mountPage()
+    await wrapper.get('textarea[aria-label="Template manifest YAML"]').setValue('one:\n  two: true\nthree: false')
+    expect(wrapper.get('[data-slot="yaml-line-numbers"]').text()).toBe('1\n2\n3')
+    expect(wrapper.get('[data-slot="yaml-line-numbers"]').attributes('aria-hidden')).toBe('true')
+    wrapper.unmount()
+  })
+  it('does not reload over edits made while an immutable version is publishing', async () => {
+    const wrapper = await mountPage()
+    let finish!: (value: DeploymentTemplateVersion) => void
+    publish.mockImplementationOnce(() => new Promise<DeploymentTemplateVersion>((resolve) => { finish = resolve }))
+    clickButton('Publish')
+    await flushPromises()
+    const dialog = document.querySelector('[role="dialog"]')!
+    dialog.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    await flushPromises()
+    const field = wrapper.get('textarea[aria-label="Template manifest YAML"]')
+    await field.setValue('newer: local')
+    finish(versionTwo)
+    await flushPromises()
+    expect((field.element as HTMLTextAreaElement).value).toBe('newer: local')
+    expect(wrapper.text()).toContain('Unsaved changes')
+    wrapper.unmount()
+  })
+  it('guards dirty navigation and preserves edits typed while saving an older revision', async () => {
+    const wrapper = await mountPage()
+    const field = wrapper.get('textarea[aria-label="Template manifest YAML"]')
+    await field.setValue('submitted: true')
+    let finish!: (value: DeploymentTemplateDraft) => void
+    putDraft.mockImplementationOnce(() => new Promise<DeploymentTemplateDraft>((resolve) => { finish = resolve }))
+    clickButton('Save draft')
+    await flushPromises()
+    await field.setValue('later: unsaved')
+    finish({ ...draftFor('t1'), manifestYaml: 'submitted: true' })
+    await flushPromises()
+    expect((field.element as HTMLTextAreaElement).value).toBe('later: unsaved')
+    expect(wrapper.text()).toContain('Unsaved changes')
+    expect(routerState.leave.at(-1)?.({ fullPath: '/admin/templates' })).toBe(false)
+    await flushPromises()
+    expect(document.body.textContent).toContain('Discard template changes?')
+    const event = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(event)
+    expect(event.defaultPrevented).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('does not validate a revision changed during its prerequisite save', async () => {
+    const wrapper = await mountPage()
+    const field = wrapper.get('textarea[aria-label="Template manifest YAML"]')
+    await field.setValue('submitted: true')
+    let finish!: (value: DeploymentTemplateDraft) => void
+    putDraft.mockImplementationOnce(() => new Promise<DeploymentTemplateDraft>((resolve) => { finish = resolve }))
+    clickButton('Validate')
+    await flushPromises()
+    await field.setValue('later: unsaved')
+    finish({ ...draftFor('t1'), manifestYaml: 'submitted: true' })
+    await flushPromises()
+    expect(validate).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('Save your latest changes')
+    wrapper.unmount()
+  })
   it('loads the real draft, immutable versions and allowlist surface', async () => {
     const wrapper = await mountPage()
 
@@ -199,7 +286,8 @@ describe('AdminTemplateEditorPage draft and plan', () => {
 
     expect(putDraft).toHaveBeenCalledTimes(1)
     expect(publish).toHaveBeenCalledWith('t1', 'Initial release')
-    expect(get).toHaveBeenCalledTimes(2)
+    expect(listVersions).toHaveBeenCalledTimes(2)
+    expect(getDraft).toHaveBeenCalledTimes(1)
     wrapper.unmount()
   })
 

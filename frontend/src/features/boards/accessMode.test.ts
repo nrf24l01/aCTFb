@@ -10,7 +10,9 @@ describe('access mode labels', () => {
     expect(accessModeLabel('INVITE')).toBe('Invite code')
   })
 
-  it('falls back to legacy access for an unknown mode', () => {
-    expect(accessModeLabel(undefined)).toBe('Legacy access')
+  it('does not mislabel missing or unknown policy as a legacy policy', () => {
+    expect(accessModeLabel(undefined)).toBe('Access rules unavailable')
+    expect(accessModeLabel('unknown' as never)).toBe('Access rules unavailable')
+    expect(accessModeLabel('LEGACY')).toBe('Custom access rules')
   })
 })

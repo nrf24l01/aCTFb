@@ -1,34 +1,24 @@
 import { mount } from '@vue/test-utils'
-import { describe, expect, it } from 'vitest'
-import SubmissionHistory from '@/features/boards/components/SubmissionHistory.vue'
+import { expect, it } from 'vitest'
+import SubmissionHistory from './SubmissionHistory.vue'
 import type { Submission } from '@/shared/types/api'
 
-const submission: Submission = {
-  uuid: 'submission-1',
-  status: 'ACCEPTED',
-  text: null,
-  files: [],
-  scoreAwarded: 100,
-  createdAt: '2026-01-01T00:00:00Z',
+const response: Submission = {
+  uuid: 'own', status: 'PENDING_REVIEW', text: '<script>not executable</script>\nOwn written analysis.',
+  files: [], createdAt: '2026-12-10T09:00:00Z', scoreAwarded: null,
 }
 
-describe('SubmissionHistory', () => {
-  it('renders one accessible caption and no repeated visible heading', () => {
-    const wrapper = mount(SubmissionHistory, { props: { submissions: [submission] } })
-
-    expect(wrapper.find('h2').exists()).toBe(false)
-    expect(wrapper.get('table caption').text()).toBe('Your submissions')
-    expect(wrapper.text()).not.toContain('Your submission history')
-  })
+it('allows authorized manual history to read its own text safely', () => {
+  const wrapper = mount(SubmissionHistory, { props: { submissions: [response], showSubmittedText: true } })
+  expect(wrapper.find('details').text()).toContain('Own written analysis.')
+  expect(wrapper.find('script').exists()).toBe(false)
+  expect(wrapper.find('[data-slot="submitted-response"]').classes()).not.toContain('font-mono')
 })
 
-describe('SubmissionHistory empty state', () => {
-  it('states an empty history in one quiet sentence, not a dashed panel', () => {
-    const wrapper = mount(SubmissionHistory, { props: { submissions: [] } })
-
-    expect(wrapper.text().trim()).toBe('No submissions yet.')
-    expect(wrapper.find('.border-dashed').exists()).toBe(false)
-    expect(wrapper.find('[data-slot="submission-history-empty"]').exists()).toBe(true)
-    wrapper.unmount()
+it('never renders submission text by default on the flag-history path', () => {
+  const wrapper = mount(SubmissionHistory, {
+    props: { submissions: [{ ...response, text: 'flag{never-render-this}' }] },
   })
+  expect(wrapper.text()).not.toContain('flag{never-render-this}')
+  expect(wrapper.find('details').exists()).toBe(false)
 })

@@ -176,7 +176,7 @@ describe('FlagSubmitForm', () => {
     expect(wrapper.get('#task-flag').attributes('maxlength')).toBe('1000000')
   })
 
-  it('shows server field errors for the text body and still clears the flag', async () => {
+  it('preserves editable input on server validation rejection without echoing it in feedback', async () => {
     submitTask.mockRejectedValueOnce(
       new ApiError(422, {
         code: 'VALIDATION_FAILED',
@@ -195,7 +195,7 @@ describe('FlagSubmitForm', () => {
 
     expect(wrapper.text()).toContain('Flag exceeds the server limit')
     expect(wrapper.text()).not.toContain('flag{too-long}')
-    expect((wrapper.get('#task-flag').element as HTMLInputElement).value).toBe('')
+    expect((wrapper.get('#task-flag').element as HTMLInputElement).value).toBe('flag{too-long}')
   })
 
   it('does not render a flag form for an unsupported task type', () => {

@@ -114,6 +114,9 @@ async function send(text: string, key: string) {
     inFlight = null
     if (isApiError(caught)) {
       fieldError.value = caught.fieldIssue('text')
+      // Validation rejected this attempt before acceptance. Keep the editable
+      // value for correction, only in memory and never in feedback/history.
+      if ([400, 422].includes(caught.status) && answer.value === '') answer.value = text
     }
     serverError.value = caught
   } finally {

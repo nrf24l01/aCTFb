@@ -4,7 +4,7 @@ const accessModeLabels: Record<BoardAccessMode, string> = {
   PUBLIC: 'Public discovery',
   AUDIENCE: 'Selected audiences',
   INVITE: 'Invite code',
-  LEGACY: 'Legacy access',
+  LEGACY: 'Custom access rules',
 }
 
 const participationLabels: Record<ParticipationMode, string> = {
@@ -13,7 +13,7 @@ const participationLabels: Record<ParticipationMode, string> = {
 }
 
 export function accessModeLabel(mode: BoardAccessMode | undefined): string {
-  return mode ? accessModeLabels[mode] : 'Legacy access'
+  return (mode ? accessModeLabels[mode] : undefined) ?? 'Access rules unavailable'
 }
 
 export function participationLabel(mode: ParticipationMode): string {

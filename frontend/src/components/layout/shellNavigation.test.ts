@@ -48,5 +48,7 @@ describe('capability-driven shell navigation', () => {
     expect(isShellEntryActive(platform, '/admin/boards/board-a', 'content')).toBe(false)
     expect(isShellEntryActive(platform, '/admin/boards', undefined)).toBe(true)
     expect(nav.find((entry) => entry.label === 'Lifecycle')?.to).toBe('/admin/boards/board-a?section=settings')
+    // The Studio page owns its single "View as participant" entry.
+    expect(nav.some((entry) => entry.to === '/boards/board-a')).toBe(false)
   })
 })

@@ -272,6 +272,7 @@ const removeLink = (): void => {
  * fires while the author is inside the editor, and Escape closes the link row.
  */
 const onKeydown = (event: KeyboardEvent): void => {
+  if (event.isComposing || event.keyCode === 229) return
   const modifier = event.metaKey || event.ctrlKey
   if (modifier && !event.altKey && event.key.toLowerCase() === 'k') {
     if (mode.value !== 'visual' || !editor.value) return
@@ -280,6 +281,16 @@ const onKeydown = (event: KeyboardEvent): void => {
     return
   }
   if (event.key === 'Escape' && linkRowOpen.value) {
+    event.preventDefault()
+    closeLinkRow()
+  }
+}
+const onLinkKeydown = (event: KeyboardEvent): void => {
+  if (event.isComposing || event.keyCode === 229) return
+  if (event.key === 'Enter') {
+    event.preventDefault()
+    applyLink()
+  } else if (event.key === 'Escape') {
     event.preventDefault()
     closeLinkRow()
   }
@@ -441,7 +452,7 @@ onBeforeUnmount(() => {
           :aria-invalid="invalid ? 'true' : 'false'"
           :aria-describedby="describedBy"
           spellcheck="false"
-          class="markdown-editor-source min-h-40 w-full resize-y bg-transparent px-2.5 py-2 font-mono text-sm outline-none"
+          class="markdown-editor-source w-full resize-y bg-transparent px-2.5 py-2 font-mono text-sm outline-none"
           @input="onSourceInput"
         />
       </div>
@@ -457,8 +468,7 @@ onBeforeUnmount(() => {
           aria-label="Link URL"
           placeholder="/boards or https://example.com"
           class="h-8 min-w-40 flex-1"
-          @keydown.enter.prevent="applyLink"
-          @keydown.esc.prevent="closeLinkRow"
+          @keydown="onLinkKeydown"
         />
         <Button size="sm" type="button" @click="applyLink">
           Apply

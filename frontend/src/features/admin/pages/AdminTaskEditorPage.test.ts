@@ -267,6 +267,30 @@ describe('AdminTaskEditorPage loading', () => {
 })
 
 describe('AdminTaskEditorPage authoring', () => {
+  it('requires explicit confirmation to replace configured answers and preserves them on cancel', async () => {
+    getAdminTask.mockResolvedValue(taskFixture({
+      type: 'FLAG', submission: { mode: 'TEXT', checker: 'AUTOMATIC' },
+      answerConfiguration: { configured: true, acceptedAnswersCount: 2 },
+    }))
+    const wrapper = await mountLoaded()
+    await openTab('Submission')
+    await setValue('#task-answers', 'replacement-secret')
+    await submitForm()
+    expect(updateTask).not.toHaveBeenCalled()
+    expect(document.body.textContent).toContain('Replace accepted answers?')
+    const buttons = () => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')]
+    buttons().find((button) => button.textContent?.trim() === 'Cancel')!.click()
+    await flushPromises()
+    expect(field<HTMLTextAreaElement>('#task-answers').value).toBe('replacement-secret')
+    expect(updateTask).not.toHaveBeenCalled()
+    await submitForm()
+    expect(document.querySelector('[role="dialog"]')?.textContent).not.toContain('replacement-secret')
+    buttons().find((button) => button.textContent?.trim() === 'Replace answers')!.click()
+    await flushPromises()
+    expect(updateTask).toHaveBeenCalledTimes(1)
+    expect(updateTask.mock.calls[0][3].acceptedAnswers).toEqual(['replacement-secret'])
+    wrapper.unmount()
+  })
   it('saves changes with the shared payload builder and keeps them after a failure', async () => {
     updateTask.mockRejectedValueOnce(new Error('server refused'))
     const wrapper = await mountLoaded()

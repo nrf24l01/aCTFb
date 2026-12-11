@@ -95,6 +95,55 @@ beforeEach(() => {
 })
 
 describe('module load resume hint recording', () => {
+  it('clears settled protected module state synchronously on logout', async () => {
+    const { wrapper, tasks } = mountTasks()
+    await flushPromises()
+    expect(tasks().module.value).toEqual(moduleItem)
+
+    session.current!.status = 'anonymous'
+    expect(tasks().module.value).toBeNull()
+    expect(tasks().board.value).toBeNull()
+    expect(tasks().tasks.value).toEqual([])
+    wrapper.unmount()
+  })
+
+  it('discards the prior account initial read instead of displaying it under a new account', async () => {
+    let resolveOld!: (value: Module) => void
+    let resolveNew!: (value: Module) => void
+    getModule
+      .mockImplementationOnce(() => new Promise<Module>((resolve) => { resolveOld = resolve }))
+      .mockImplementationOnce(() => new Promise<Module>((resolve) => { resolveNew = resolve }))
+    const { wrapper, tasks } = mountTasks()
+    await flushPromises()
+    session.current!.user = { uuid: ACCOUNT_B, roles: ['user'] }
+    await flushPromises()
+    resolveOld({ ...moduleItem, name: 'Private account A content' })
+    await flushPromises()
+    expect(tasks().module.value).toBeNull()
+    expect(listTasks).not.toHaveBeenCalled()
+
+    resolveNew({ ...moduleItem, name: 'Account B module' })
+    await flushPromises()
+    expect(tasks().module.value?.name).toBe('Account B module')
+    wrapper.unmount()
+  })
+
+  it('discards a pending background module refresh after logout', async () => {
+    const { wrapper, tasks } = mountTasks()
+    await flushPromises()
+    let resolveRefresh!: (value: Module) => void
+    getModule.mockImplementationOnce(
+      () => new Promise<Module>((resolve) => { resolveRefresh = resolve }),
+    )
+    const pending = tasks().refreshProgress()
+    session.current!.status = 'anonymous'
+    resolveRefresh({ ...moduleItem, name: 'Stale private module' })
+    await pending
+    expect(tasks().module.value).toBeNull()
+    expect(tasks().tasks.value).toEqual([])
+    wrapper.unmount()
+  })
+
   it('records the successful participant module read', async () => {
     const { wrapper } = mountTasks()
     await flushPromises()
@@ -111,12 +160,12 @@ describe('module load resume hint recording', () => {
   it('never records an in-flight read under a switched account identity', async () => {
     let resolveBoard!: (value: Board) => void
     let resolveModule!: (value: Module) => void
-    getBoard.mockImplementation(
+    getBoard.mockImplementationOnce(
       () => new Promise<Board>((resolve) => { resolveBoard = resolve }),
-    )
-    getModule.mockImplementation(
+    ).mockImplementationOnce(() => new Promise<Board>(() => {}))
+    getModule.mockImplementationOnce(
       () => new Promise<Module>((resolve) => { resolveModule = resolve }),
-    )
+    ).mockImplementationOnce(() => new Promise<Module>(() => {}))
     const { wrapper } = mountTasks()
     await flushPromises()
 

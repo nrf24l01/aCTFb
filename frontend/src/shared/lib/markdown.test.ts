@@ -14,6 +14,14 @@ import { renderMarkdown } from './markdown'
  * proof that the sanitiser works.
  */
 describe('renderMarkdown', () => {
+  it('preserves the authored starting number of an ordered list', () => {
+    const html = renderMarkdown('Introduction.\n\n7. Seventh step\n8. Eighth step')
+    const host = document.createElement('div')
+    host.innerHTML = html
+    expect(host.querySelector('ol')?.getAttribute('start')).toBe('7')
+    expect(host.querySelectorAll('li')).toHaveLength(2)
+  })
+
   it('renders basic markdown', () => {
     const html = renderMarkdown('# Title\n\nSome **bold** text and a [link](https://example.test).')
     expect(html).toContain('Title')
@@ -73,10 +81,12 @@ describe('renderMarkdown table alignment', () => {
     expect(html).toContain('align="center"')
     expect(html).toContain('align="right"')
     // Wide tables scroll inside a generated wrapper instead of widening the page.
-    expect(html).toContain('<div class="markdown-table-scroll">')
+    expect(html).toContain('class="markdown-table-scroll"')
 
     const host = parseRendered(html)
     const wrapper = host.querySelector('.markdown-table-scroll')
+    expect(wrapper?.getAttribute('tabindex')).toBe('0')
+    expect(wrapper?.getAttribute('aria-label')).toBe('Table')
     expect(wrapper?.querySelector('table')).not.toBeNull()
     const aligned = Array.from(host.querySelectorAll('[align]'))
     expect(aligned.length).toBe(6)
@@ -187,13 +197,15 @@ describe('renderMarkdown syntax highlighting', () => {
       'TD',
       'DIV',
     ])
-    const allowedAttributes = new Set(['class', 'href', 'title', 'alt', 'src', 'colspan', 'rowspan', 'align'])
+    const allowedAttributes = new Set(['class', 'href', 'title', 'alt', 'src', 'colspan', 'rowspan', 'align', 'role', 'tabindex', 'aria-label'])
     const elements = Array.from(host.querySelectorAll('*'))
     expect(elements.length).toBeGreaterThan(3)
     for (const element of elements) {
       expect(allowedTags.has(element.tagName)).toBe(true)
       for (const attribute of element.getAttributeNames()) {
         expect(allowedAttributes.has(attribute)).toBe(true)
+        if (attribute === 'tabindex') expect(element.getAttribute(attribute)).toBe('0')
+        if (attribute === 'role') expect(element.getAttribute(attribute)).toBe('region')
       }
       for (const className of element.classList) {
         expect(
@@ -203,7 +215,7 @@ describe('renderMarkdown syntax highlighting', () => {
         ).toBe(true)
       }
     }
-    // The generated table wrapper is the only div and it carries only our class.
+    // The generated table wrapper is the only div and is a named scroll region.
     const wrapper = host.querySelector('div')
     expect(wrapper?.getAttribute('class')).toBe('markdown-table-scroll')
     expect(host.querySelectorAll('div')).toHaveLength(1)

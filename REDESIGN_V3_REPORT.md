@@ -6,12 +6,53 @@ Checkpoint commit: `0ce4a05` (previous implementation, before v3). No screenshot
 
 Fresh baseline: frontend **87 files / 772 tests PASS**, typecheck/build PASS (existing editor chunk warning); `go test ./...` and `go vet ./...` PASS (Go reports cached packages explicitly). These checks establish baseline only, not v3 acceptance.
 
-Current source is under active implementation. The latest modal-first direction replaces split; no automatic owner approval is claimed.
+Current source is partially implemented. The latest modal-first direction replaces split; no automatic owner approval is claimed.
+
+## Latest recheck — 2026-12-10
+
+**Changes required were implemented; not full UI acceptance.** The requirement-by-requirement
+assessment, reproduced defects, fixes, remaining priorities and fresh commands are in
+[UI_RECHECK_2026-12-10.md](docs/quality-pass-v3/UI_RECHECK_2026-12-10.md).
+The historical tables below are not evidence that every v3 gate has passed.
+
+Two main-agent fix rounds ran on 2026-12-10:
+
+- **First recheck round:** principal-scoped module/task invalidation, stale open-task
+  revalidation, three editor save/dirty races, tablet Scoreboard navigation, undersized
+  writing canvases, ordered-list numbering, silently incomplete review results, prohibited
+  review copy and flag validation input loss.
+- **Second fixes round** (ledgers: [REMAINING_FIXES_PLAN.md](docs/quality-pass-v3/REMAINING_FIXES_PLAN.md)):
+  operator unsaved-work protection (`useEditorPageGuard`, submitted-revision preservation),
+  complete discovery pagination (admin board modules, access groups, review queues per
+  source, admin users) with no silent module substitution, cross-tab session coordination
+  (`sessionCoordination.ts`: Web Locks + BroadcastChannel + storage fallback, no-secret
+  events; client/session generation guards), answer-replacement confirmation, own manual
+  evidence display, secondary UI (mobile users, YAML gutter, duplicate Studio entry,
+  recovery copy, legacy-policy copy), IME guards and an axe-core accessibility gate.
+
+Fresh checks for the final state: **114 frontend files / 1135 tests**, typecheck and
+production build, `go test ./...` (50 packages) + `go vet ./...` clean, real-backend
+workspace/resume journeys (**2 passed, 25.8s**), matrix/accessibility/secondary/
+session-tabs/compliance/primitives suites (**8 passed, 1 project-guarded skip**).
+Combined multi-spec runs can still trip the per-IP `/auth/refresh` limiter; the shared
+sign-in helper honors confirmed 429s via `Retry-After` only. Per-suite runs are the
+honest green path.
+
+Still unverified, recorded honestly: physical keyboard/mobile IME on real devices,
+screen-reader walkthrough, INSTANCE/provider lifecycle acceptance, review-verdict
+end-to-end journey, owner visual approval, WCAG certification.
+
+The 288-image pack records `eb99e89`, not the later fixes. Supplemental component and
+real-journey captures are local under `artifacts/ui-recheck-2026-12-10/` and
+`artifacts/ui-fixes-2026-12-10/`; artifacts, credentials and archives remain uncommitted.
 ## Execution
 
 Single ownership/dependency ledger: [EXECUTION.md](docs/quality-pass-v3/EXECUTION.md).
-P0 feedback is running. Module/modal, shell and dense Studio implementations pass the new real-backend reference journey; lifecycle review remains active. The bounded board matrix API is independently privacy-reviewed; its UI passes a real-backend pagination/mobile/pinned-identity journey and is under independent review. Canonical full history/module ranking are unavailable, not fabricated.
-## Requirement traceability
+The prior implementation delivered modal/standalone tasks, dense Studio, shared feedback and
+the authorized board matrix. Prior scoped reviews and browser journeys passed, but the
+2026-12-10 recheck found additional lifecycle, dirty-state and secondary-screen gaps.
+Canonical full history/module ranking remain unavailable, not fabricated.
+## Historical requirement traceability (superseded by the 2026-12-10 recheck)
 
 “Unverified” means not yet accepted against the v3 requirement, not proof the existing mechanism is broken.
 
@@ -65,7 +106,12 @@ P0 feedback is running. Module/modal, shell and dense Studio implementations pas
 | O05 | Authentication and public edge cases | Unverified | `11_OPERATIONS_AND_EDGE_CASES.md`; associated implementation + relevant real tests required |
 | O06 | Verification | Unverified | `11_OPERATIONS_AND_EDGE_CASES.md`; associated implementation + relevant real tests required |
 
-## Screen fix register
+## Historical screen fix register
+
+The “after pending” entries below describe the initial v3 implementation stage, not the
+present capture inventory. After-state captures now exist in the 288-PNG pack, with exact
+file names in its per-role manifests. Capture completion is separate from requirement
+acceptance; current failures/partial states are recorded in the latest recheck above.
 
 | Baseline screen | State | Evidence |
 |---|---|---|
