@@ -39,12 +39,23 @@ sign-in helper honors confirmed 429s via `Retry-After` only. Per-suite runs are 
 honest green path.
 
 Still unverified, recorded honestly: physical keyboard/mobile IME on real devices,
-screen-reader walkthrough, INSTANCE/provider lifecycle acceptance, review-verdict
-end-to-end journey, owner visual approval, WCAG certification.
+screen-reader walkthrough, INSTANCE/provider lifecycle acceptance, owner visual
+approval, WCAG certification.
+
+**2026-12-11 additions:** the review-verdict end-to-end journey is now automated
+(`quality-v3-review-verdict.spec.ts`, real backend, 1 passed) and it exposed a real
+backend defect — the review queue showed a permanent partial-load error on boards
+without pentest modules — fixed in `internal/instances/pentest_query.go` with a
+failing-first regression test; clean-env `go test ./...` 50/50 + vet clean. A fresh
+44-capture evidence pack of the final state (both themes, nine widths, real fixture
+verdicts, 0 runtime errors/overflows, sha256 + manifest) is under
+`artifacts/v3-pack-2026-12-11/` with live verdict-journey captures in
+`artifacts/ui-fixes-2026-12-11/review-verdict/`; both remain local and uncommitted.
 
 The 288-image pack records `eb99e89`, not the later fixes. Supplemental component and
-real-journey captures are local under `artifacts/ui-recheck-2026-12-10/` and
-`artifacts/ui-fixes-2026-12-10/`; artifacts, credentials and archives remain uncommitted.
+real-journey captures are local under `artifacts/ui-recheck-2026-12-10/`,
+`artifacts/ui-fixes-2026-12-10/` and `artifacts/ui-fixes-2026-12-11/`; artifacts,
+credentials and archives remain uncommitted.
 ## Execution
 
 Single ownership/dependency ledger: [EXECUTION.md](docs/quality-pass-v3/EXECUTION.md).

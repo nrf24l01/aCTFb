@@ -30,8 +30,14 @@ own manual-evidence display, secondary UI (mobile users composition, YAML gutter
 Studio entry, recovery and legacy-policy copy), IME guards and an axe-core accessibility gate.
 Fresh frontend: 114 files/1135 tests, production build; Go 50 packages + vet clean; real-backend
 workspace/resume 2 passed and matrix/accessibility/secondary/session-tabs/compliance/primitives
-8 passed (1 project-guarded skip). Remaining honestly unverified: physical-device IME,
-screen-reader walkthrough, INSTANCE/provider lifecycle, review-verdict end-to-end journey,
+8 passed (1 project-guarded skip). **2026-12-11:** the review-verdict end-to-end journey
+is automated and green (`quality-v3-review-verdict.spec.ts`, real backend), fixing a real
+backend defect it exposed (PENTEST listing 403 on boards without pentest modules → empty
+page; failing-first regression in `internal/instances`); clean-env Go 50/50 + vet clean.
+Fresh 44-capture evidence pack of the final state in `artifacts/v3-pack-2026-12-11/`
+(both themes, nine widths, real verdicts, 0 errors/overflows) — local, uncommitted.
+Remaining honestly unverified: physical-device IME,
+screen-reader walkthrough, INSTANCE/provider lifecycle,
 owner visual approval and WCAG certification. The 288-PNG pack remains evidence of `eb99e89`;
 supplemental evidence is local and uncommitted.
 

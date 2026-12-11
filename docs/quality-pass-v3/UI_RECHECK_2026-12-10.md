@@ -120,16 +120,46 @@ confirmed missing behavior, not merely missing screenshots.
 ## Remaining confirmed work, in priority order
 
 Updated after the second fixes round: items 1–6 of the earlier list are implemented
-with regression evidence above (see `REMAINING_FIXES_PLAN.md`). What remains:
+with regression evidence above (see `REMAINING_FIXES_PLAN.md`). The review-verdict
+journey (former item 2) was delivered on 2026-12-11; see the additions note below.
+What remains:
 
 1. **Unverified acceptance gates:** physical keyboard/mobile IME on real devices,
    screen-reader walkthrough, real error/conflict/file/provider states and
    long-session gates are still outstanding.
-2. **Review-verdict end-to-end journey:** the full participant-submits → operator-verdict
-   round trip in a real browser with the real backend is not covered by an automated
-   spec yet.
-3. **Owner visual acceptance:** the corrective spec's visual gates require owner review;
+2. **Owner visual acceptance:** the corrective spec's visual gates require owner review;
    tests do not imply visual approval, and none has been given.
+
+## Additions — 2026-12-11 (review-verdict journey, pentest source fix, fresh pack)
+
+- **Review-verdict end-to-end journey:** new
+  `frontend/e2e/quality-v3-review-verdict.spec.ts` (real backend, **1 passed**,
+  9.9–15.8s across runs). Covers: real participant manual submissions; participant
+  pending state and own submitted text; operator queue showing resolved names and
+  **never raw UUIDs**; evidence-read gating of verdict controls; cancel-sends-no-write;
+  one confirmed reject and one confirmed accept with messages; participant sees
+  authoritative REJECTED/ACCEPTED verdicts, reviewer messages, 60-point award and own
+  text; server score and scoreboard matrix consistent. Live captures under
+  `artifacts/ui-fixes-2026-12-11/review-verdict/`.
+- **Real backend defect found and fixed by the journey:** the review queue showed a
+  permanent "Some submissions could not be loaded · Access denied" on every board
+  without pentest modules, because the PENTEST listing returned 403 for an empty
+  module set. `internal/instances/pentest_query.go` now returns an empty page for a
+  board with no PENTEST modules and keeps 403 for genuinely unreadable modules;
+  regression test `TestPentestListWithoutPentestModulesIsEmptyNotForbidden` failed
+  before the fix (`boards: forbidden`), then passed. The existing adapter privacy test
+  was updated to assert the leak-prevention property directly (cross-board list yields
+  an empty page, never rows). Clean-env `go test ./...`: 50/50 packages ok, vet clean;
+  with a test DSN, `internal/access`, `internal/authretention` and `internal/instances`
+  all pass serially (an initial parallel-DSN run hit PostgreSQL `out of shared memory`
+  — an environment limit, not a code failure).
+- **Fresh evidence pack for the final state:** `artifacts/v3-pack-2026-12-11/`
+  (ZIP `artifacts/v3-evidence-pack-2026-12-11.zip`, local and uncommitted): 44 PNGs,
+  both themes, module grid at 320/390/768/1024/1280/1440/1920/2560/3840, FLAG modal,
+  standalone task, boards catalog, scoreboard, Studio table/list, Studio review
+  evidence and public sign-in; real fixture verdicts; 0 runtime errors, 0 document
+  overflows, PIL dimension pass 44/44, sha256 manifests, contact sheets, machine
+  manifest. Capture-only: still no visual approval.
 
 ## Fresh verification
 
