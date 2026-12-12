@@ -91,20 +91,50 @@ describe('TaskCard compact tile', () => {
     wrapper.unmount()
   })
 
-  it('defines semantic solved and selected surfaces in its scoped CSS', () => {
+  it('defines the V4 state hierarchy in its scoped CSS', () => {
     const source = readFileSync(resolve(process.cwd(), 'src/features/boards/components/TaskCard.vue'), 'utf8')
 
-    // Solved is border-only: the success border marks the state and the tile
-    // stays transparent on the page background (no green fill, no card fill).
-    expect(source).toContain('.task-tile--solved {\n  border-color: var(--status-success-border);\n  background-color: transparent;\n}')
-    expect(source).not.toContain('color-mix(in srgb, var(--status-success-ink)')
-    // Unsolved tiles keep the normal card surface.
-    expect(source).toContain('.task-tile {\n  display: flex;\n  min-height: 5.25rem;')
-    expect(source).toMatch(/\.task-tile \{[^}]*background-color: var\(--card\);/)
-    expect(source).not.toContain('background-color: transparent;\n  color')
-    expect(source).toContain('--secondary')
-    expect(source).toContain(':hover')
+    // Unsolved: the elevated available surface, strong neutral border, primary
+    // foreground, 19px semibold tabular points.
+    expect(source).toMatch(/\.task-tile \{[^}]*background-color: var\(--challenge-available-bg\);/)
+    expect(source).toMatch(/\.task-tile \{[^}]*border: 1px solid var\(--challenge-available-border\);/)
+    expect(source).toMatch(/\.task-tile \{[^}]*color: var\(--challenge-available-fg\);/)
+    expect(source).toMatch(/font-size: 1\.1875rem;/)
+    // Solved: transparent surface, quiet neutral border (never the success
+    // colour), secondary text, regular title weight, 15px points.
+    expect(source).toMatch(/\.task-tile--solved \{[^}]*background-color: var\(--challenge-solved-bg\);/)
+    expect(source).toMatch(/\.task-tile--solved \{[^}]*border-color: var\(--challenge-solved-border\);/)
+    expect(source).not.toContain('var(--status-success-border)')
+    expect(source).toMatch(/\.task-tile--solved [^{]*\{[^}]*color: var\(--challenge-solved-text\);/)
+    expect(source).toMatch(/\.task-tile--solved \.task-tile__title \{[^}]*font-weight: 400;/)
+    expect(source).toMatch(/\.task-tile--solved \.task-tile__points \{[^}]*font-size: 0\.9375rem;/)
+    // No component-wide opacity or disabled affordance for solved tiles.
+    expect(source).not.toMatch(/opacity:\s*0?\.\d/)
+    // First Blood own mark uses the achievement tokens, not raw HEX.
+    expect(source).toContain('.task-tile--first-blood')
+    expect(source).toMatch(/\.task-tile--first-blood \{[^}]*border-color: var\(--first-blood-border\);/)
     expect(source).not.toMatch(/#[0-9a-fA-F]{3,6}/)
+  })
+
+  it('distinguishes pending review and rejected tiles from available ones', () => {
+    const pending = mountCard({ ...baseTask, mySubmissionStatus: 'PENDING_REVIEW' })
+    expect(pending.get('a').classes()).toContain('task-tile--pending')
+    expect(pending.text()).toContain('In review')
+    pending.unmount()
+
+    const rejected = mountCard({ ...baseTask, mySubmissionStatus: 'REJECTED' })
+    expect(rejected.get('a').classes()).toContain('task-tile--rejected')
+    expect(rejected.text()).toContain('Changes requested')
+    rejected.unmount()
+  })
+
+  it('marks own First Blood with a droplet label, distinct without colour', () => {
+    const wrapper = mountCard({ ...baseTask, solved: true, firstBloodOwn: true })
+    expect(wrapper.get('a').classes()).toContain('task-tile--first-blood')
+    expect(wrapper.text()).toContain('First blood')
+    // The droplet icon is the non-colour cue.
+    expect(wrapper.find('.task-tile__state [data-icon="droplet"]').exists()).toBe(true)
+    wrapper.unmount()
   })
 })
 
@@ -130,11 +160,13 @@ describe('TaskCard overlay link', () => {
     wrapper.unmount()
   })
 
-  it('renders a 16px semibold points value with a secondary unit', () => {
+  it('renders a 19px semibold points value with a secondary unit', () => {
     const source = readFileSync(resolve(process.cwd(), 'src/features/boards/components/TaskCard.vue'), 'utf8')
 
     expect(source).toContain('.task-tile__points')
-    expect(source).toMatch(/\.task-tile__points\s*\{[^}]*font-size: 1rem;[^}]*font-weight: 600;/)
+    // V4: unsolved points 18–20px semibold; solved drops to 14–16px.
+    expect(source).toMatch(/\.task-tile__points\s*\{[^}]*font-size: 1\.1875rem;[^}]*font-weight: 600;/)
+    expect(source).toMatch(/\.task-tile--solved \.task-tile__points\s*\{[^}]*font-size: 0\.9375rem;/)
     expect(source).toMatch(/\.task-tile__unit\s*\{[^}]*font-size: 0\.75rem;[^}]*font-weight: 400;/)
     // 76–92px tiles with 12–14px padding.
     expect(source).toContain('min-height: 5.25rem')

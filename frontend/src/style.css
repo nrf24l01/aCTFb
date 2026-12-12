@@ -71,6 +71,14 @@
   --color-challenge-solved: var(--challenge-solved-bg);
   --color-challenge-solved-border: var(--challenge-solved-border);
   --color-challenge-solved-text: var(--challenge-solved-text);
+  --color-challenge-available: var(--challenge-available-bg);
+  --color-challenge-available-border: var(--challenge-available-border);
+  --color-challenge-available-fg: var(--challenge-available-fg);
+  --color-first-blood: var(--first-blood);
+  --color-first-blood-bg: var(--first-blood-bg);
+  --color-first-blood-border: var(--first-blood-border);
+  --color-submission-dock: var(--submission-dock-bg);
+  --color-submission-dock-border: var(--submission-dock-border);
   --color-scoreboard-self: var(--scoreboard-self-bg);
   --color-scoreboard-self-border: var(--scoreboard-self-border);
   --color-scoreboard-self-text: var(--scoreboard-self-text);
@@ -221,9 +229,24 @@
   --status-muted-surface: #20241f;
   --status-muted-border: #3d423a;
 
-  --challenge-solved-bg: #202a20;
-  --challenge-solved-border: #394d35;
-  --challenge-solved-text: #a8b7a1;
+  /*
+   * Challenge states (V4 tile hierarchy). Available tiles are the elevated
+   * surface; solved tiles drop to the page surface with a quiet neutral
+   * border. Values validated ≥4.5:1 against their own surfaces
+   * (fg/bg pairs: eef0eb/2c3029 ≈ 11.9:1, 969e90/141614 ≈ 6.3:1,
+   * f0c77f/594326 ≈ 5.8:1).
+   */
+  --challenge-available-bg: #2c3029;
+  --challenge-available-border: #495044;
+  --challenge-available-fg: #eef0eb;
+  --challenge-solved-bg: transparent;
+  --challenge-solved-border: #30382e;
+  --challenge-solved-text: #969e90;
+  --first-blood: #f0c77f;
+  --first-blood-bg: #594326;
+  --first-blood-border: #66553e;
+  --submission-dock-bg: #171a16;
+  --submission-dock-border: #495044;
   --scoreboard-self-bg: #293528;
   --scoreboard-self-border: #4a5c42;
   --scoreboard-self-text: #cddcc2;
@@ -312,9 +335,21 @@
   --status-muted-surface: #1e2023;
   --status-muted-border: #3c4046;
 
-  --challenge-solved-bg: #202820;
-  --challenge-solved-border: #3c4f3a;
-  --challenge-solved-text: #a9b8a2;
+  /*
+   * Challenge states (V4 tile hierarchy), Graphite values. Contrast pairs:
+   * e8eaee/23262b ≈ 11.5:1, 9aa0a8/161719 ≈ 6.0:1, f0c77f/56452a ≈ 5.9:1.
+   */
+  --challenge-available-bg: #23262b;
+  --challenge-available-border: #4a5058;
+  --challenge-available-fg: #e8eaee;
+  --challenge-solved-bg: transparent;
+  --challenge-solved-border: #31343a;
+  --challenge-solved-text: #9aa0a8;
+  --first-blood: #f0c77f;
+  --first-blood-bg: #56452a;
+  --first-blood-border: #63553f;
+  --submission-dock-bg: #101113;
+  --submission-dock-border: #4a5058;
   --scoreboard-self-bg: #232b33;
   --scoreboard-self-border: #40505f;
   --scoreboard-self-text: #cfdae4;

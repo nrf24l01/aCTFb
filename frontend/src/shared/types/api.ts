@@ -230,6 +230,14 @@ export interface TaskListItem {
   solved: boolean
   solvesCount?: number
   instanceRequired: boolean
+  /**
+   * The authorized caller's own latest submission verdict for this task,
+   * when the module listing exposes it (manual review workflows). Never
+   * present for other subjects.
+   */
+  mySubmissionStatus?: 'PENDING_REVIEW' | 'REJECTED'
+  /** True when the authorized caller owns this task's First Blood. */
+  firstBloodOwn?: boolean
   /** True when this task read is a staff management preview. */
   preview?: boolean
   /** Live participant eligibility for the task's module. */

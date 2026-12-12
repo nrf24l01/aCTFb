@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { CircleCheckIcon, LockIcon } from '@lucide/vue'
+import { CircleCheckIcon, DropletIcon, LockIcon, RotateCcwIcon, ClockIcon } from '@lucide/vue'
 import type { TaskListItem } from '@/shared/types/api'
 
 const props = defineProps<{
@@ -22,6 +22,28 @@ const target = computed(() => ({
   params: { boardUuid: props.boardUuid, moduleUuid: props.moduleUuid },
   query: { task: props.task.uuid },
 }))
+
+/*
+ * The V4 state machine. Solving must not change geometry, so every state
+ * keeps the same box: only surface, border, text weight and size change.
+ * The icon plus label stays the non-colour cue for every state.
+ */
+const state = computed(() => {
+  if (props.task.solved) return 'solved'
+  if (props.task.mySubmissionStatus === 'PENDING_REVIEW') return 'pending'
+  if (props.task.mySubmissionStatus === 'REJECTED') return 'rejected'
+  if (props.task.status === 'LOCKED') return 'locked'
+  return 'available'
+})
+const stateLabel = computed(() => {
+  switch (state.value) {
+    case 'solved': return 'Solved'
+    case 'pending': return 'In review'
+    case 'rejected': return 'Changes requested'
+    case 'locked': return 'Locked'
+    default: return ''
+  }
+})
 </script>
 
 <template>
@@ -30,16 +52,31 @@ const target = computed(() => ({
     :data-task-uuid="task.uuid"
     :aria-current="selected ? 'page' : undefined"
     class="task-tile"
-    :class="{ 'task-tile--solved': task.solved, 'task-tile--selected': selected }"
+    :class="[`task-tile--${state}`, {
+      'task-tile--selected': selected,
+      'task-tile--first-blood': task.firstBloodOwn === true,
+    }]"
   >
     <span class="task-tile__title">{{ task.title }}</span>
     <span class="task-tile__line">
       <span class="task-tile__points">{{ task.points }}<span class="task-tile__unit"> pts</span></span>
-      <span v-if="task.solved" class="task-tile__state task-tile__state--solved">
+      <span v-if="task.firstBloodOwn" class="task-tile__state task-tile__state--first-blood">
+        <DropletIcon aria-hidden="true" data-icon="droplet" class="size-3.5 shrink-0" />
+        First blood
+      </span>
+      <span v-else-if="state === 'solved'" class="task-tile__state task-tile__state--solved">
         <CircleCheckIcon aria-hidden="true" class="size-3.5 shrink-0" />
         Solved
       </span>
-      <span v-else-if="task.status === 'LOCKED'" class="task-tile__state">
+      <span v-else-if="state === 'pending'" class="task-tile__state">
+        <ClockIcon aria-hidden="true" class="size-3.5 shrink-0" />
+        {{ stateLabel }}
+      </span>
+      <span v-else-if="state === 'rejected'" class="task-tile__state">
+        <RotateCcwIcon aria-hidden="true" class="size-3.5 shrink-0" />
+        {{ stateLabel }}
+      </span>
+      <span v-else-if="state === 'locked'" class="task-tile__state">
         <LockIcon aria-hidden="true" class="size-3.5 shrink-0" />
         Locked
       </span>
@@ -49,13 +86,13 @@ const target = computed(() => ({
 
 <style scoped>
 /*
- * Tiles are quiet surfaces: 76–92px tall, 12–14px padding, a wrapping title and
- * one 16px semibold points value with a secondary unit. Unsolved tiles keep the
- * normal card surface; solved tiles drop the fill entirely so the page
- * background shows through and the success border alone marks the state.
- * Selected cards get the neutral selected surface plus an inset ring, hover
- * stays the transient muted feedback, and the label/icon remains the
- * non-colour status cue.
+ * V4 challenge tile hierarchy. Available tiles are the elevated surface with a
+ * strong neutral border and primary foreground; solved tiles drop to the page
+ * surface with a quiet neutral border and secondary text — never the success
+ * colour on the box, the success check icon alone is the colour cue. States
+ * never change the tile's box, so solving causes no grid reflow. The first
+ * blood achievement overrides the border with its gold token and adds the
+ * droplet label as the non-colour cue.
  */
 .task-tile {
   display: flex;
@@ -64,14 +101,14 @@ const target = computed(() => ({
   justify-content: space-between;
   gap: 0.375rem;
   padding: 0.75rem 0.875rem;
-  border: 1px solid var(--border);
+  border: 1px solid var(--challenge-available-border);
   border-radius: var(--radius);
-  background-color: var(--card);
-  color: var(--card-foreground);
+  background-color: var(--challenge-available-bg);
+  color: var(--challenge-available-fg);
 }
 
 .task-tile:hover {
-  background-color: var(--muted);
+  background-color: var(--accent);
 }
 
 .task-tile:focus-visible {
@@ -80,22 +117,53 @@ const target = computed(() => ({
 }
 
 .task-tile--solved {
-  border-color: var(--status-success-border);
-  background-color: transparent;
+  background-color: var(--challenge-solved-bg);
+  border-color: var(--challenge-solved-border);
+}
+
+.task-tile--solved:hover {
+  background-color: var(--challenge-solved-bg);
+  border-color: var(--challenge-solved-border);
+}
+
+.task-tile--solved .task-tile__title {
+  font-weight: 400;
+}
+
+.task-tile--solved .task-tile__line,
+.task-tile--solved .task-tile__unit {
+  color: var(--challenge-solved-text);
+}
+
+.task-tile--solved .task-tile__points {
+  font-size: 0.9375rem;
+  font-weight: 500;
+}
+
+.task-tile--pending {
+  border-color: var(--status-attention-border);
+}
+
+.task-tile--rejected {
+  border-color: var(--status-error-border);
+}
+
+.task-tile--locked {
+  background-color: var(--challenge-solved-bg);
+  border-color: var(--status-restricted-border);
+}
+
+.task-tile--first-blood {
+  border-color: var(--first-blood-border);
 }
 
 .task-tile--selected {
-  background-color: var(--secondary);
   box-shadow: inset 0 0 0 1px var(--ring);
-}
-
-.task-tile--selected:hover {
-  background-color: var(--secondary);
 }
 
 .task-tile__title {
   font-size: 0.9375rem;
-  font-weight: 600;
+  font-weight: 500;
   line-height: 1.35;
   overflow-wrap: anywhere;
 }
@@ -107,14 +175,14 @@ const target = computed(() => ({
   justify-content: space-between;
   gap: 0.375rem;
   font-size: 0.75rem;
-  color: var(--muted-foreground);
+  color: var(--challenge-available-fg);
 }
 
 .task-tile__points {
-  font-size: 1rem;
+  font-size: 1.1875rem;
   font-weight: 600;
-  line-height: 1.25rem;
-  color: var(--foreground);
+  line-height: 1.4rem;
+  color: inherit;
   font-variant-numeric: tabular-nums;
 }
 
@@ -129,9 +197,14 @@ const target = computed(() => ({
   align-items: center;
   gap: 0.25rem;
   white-space: nowrap;
+  color: var(--muted-foreground);
 }
 
 .task-tile__state--solved {
   color: var(--status-success-ink);
+}
+
+.task-tile__state--first-blood {
+  color: var(--first-blood);
 }
 </style>
