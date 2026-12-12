@@ -10,11 +10,15 @@ import '@/style.css'
 
 import { createApp } from 'vue'
 import { initializeTheme } from '@/shared/theme'
+import { installMarkdownCodeCopy } from '@/shared/lib/markdown'
 import App from './app/App.vue'
 import router from './app/router'
 
 // Resolve the validated local preference before the first render so the app
 // never flashes the wrong palette. Only a registered theme ID is ever stored.
 initializeTheme()
+
+// One delegated listener for every rendered code block's Copy control.
+installMarkdownCodeCopy()
 
 createApp(App).use(router).mount('#app')

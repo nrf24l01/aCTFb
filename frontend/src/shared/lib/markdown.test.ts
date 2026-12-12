@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest'
-import { renderMarkdown } from './markdown'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { installMarkdownCodeCopy, renderMarkdown } from './markdown'
 
 /**
  * These suites run in happy-dom, which does **not** exercise DOMPurify the way
@@ -68,6 +68,52 @@ describe('renderMarkdown', () => {
   })
 })
 
+describe('markdown code copy', () => {
+  beforeEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('wraps every code block in a region with one fixed Copy control', () => {
+    const html = renderMarkdown('Intro\n\n```sql\nSELECT 1;\n```\n\n```python\nprint(1)\n```')
+    expect(html.match(/markdown-code-region/g)).toHaveLength(2)
+    expect(html.match(/aria-label="Copy code"/g)).toHaveLength(2)
+    const host = parseRendered(html)
+    const buttons = host.querySelectorAll('button.markdown-copy')
+    expect(buttons).toHaveLength(2)
+    for (const button of buttons) {
+      expect(button.getAttribute('type')).toBe('button')
+      expect(button.getAttribute('aria-label')).toBe('Copy code')
+    }
+  })
+
+  it('copies the exact source text on click, including entities and newlines', async () => {
+    const source = 'SELECT name\nFROM tasks\nWHERE visible = 1 <> 0 & "quoted";'
+    const html = renderMarkdown('```sql\n' + source + '\n```')
+    const host = parseRendered(html)
+    document.body.append(host)
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    const dispose = installMarkdownCodeCopy()
+    try {
+      host.querySelector('button.markdown-copy')!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+      await Promise.resolve()
+      expect(writeText).toHaveBeenCalledTimes(1)
+      expect(writeText).toHaveBeenCalledWith(source)
+    } finally {
+      dispose()
+      host.remove()
+    }
+  })
+
+  it('keeps author-supplied buttons out of the allowlist', () => {
+    // Raw HTML is escaped by marked, so author buttons cannot exist as elements;
+    // the strict hook is defence in depth for the sanitiser seam itself.
+    const html = renderMarkdown('<button onclick="alert(1)" type="submit" class="markdown-copy">x</button>')
+    expect(html).not.toMatch(/<button/i)
+    expect(html).toContain('&lt;button')
+  })
+})
+
 const parseRendered = (html: string): HTMLElement => {
   const host = document.createElement('div')
   host.innerHTML = html
@@ -126,7 +172,8 @@ describe('renderMarkdown syntax highlighting', () => {
     expect(missing).toContain('&lt;a href=')
     const host = parseRendered(missing)
     expect(host.querySelector('a')).toBeNull()
-    expect(host.textContent?.trimEnd()).toBe('<a href="x">y</a>')
+    // The generated Copy control's own label precedes the escaped code text.
+    expect(host.textContent?.trimEnd()).toBe('Copy<a href="x">y</a>')
   })
 
   it('keeps inline code plain and never colours it per word', () => {
@@ -143,7 +190,7 @@ describe('renderMarkdown syntax highlighting', () => {
     expect(host.querySelector('[onmouseover]')).toBeNull()
     for (const element of host.querySelectorAll('*')) {
       for (const className of element.classList) {
-        expect(className).toMatch(/^(?:language-[a-z0-9+#.-]+|hljs-[a-z0-9_-]+)$/)
+        expect(className).toMatch(/^(?:language-[a-z0-9+#.-]+|hljs-[a-z0-9_-]+|markdown-(?:table-scroll|code-region|copy))$/)
       }
     }
   })
@@ -196,8 +243,9 @@ describe('renderMarkdown syntax highlighting', () => {
       'TH',
       'TD',
       'DIV',
+      'BUTTON',
     ])
-    const allowedAttributes = new Set(['class', 'href', 'title', 'alt', 'src', 'colspan', 'rowspan', 'align', 'role', 'tabindex', 'aria-label'])
+    const allowedAttributes = new Set(['class', 'href', 'title', 'alt', 'src', 'colspan', 'rowspan', 'align', 'role', 'tabindex', 'aria-label', 'type'])
     const elements = Array.from(host.querySelectorAll('*'))
     expect(elements.length).toBeGreaterThan(3)
     for (const element of elements) {
@@ -206,19 +254,25 @@ describe('renderMarkdown syntax highlighting', () => {
         expect(allowedAttributes.has(attribute)).toBe(true)
         if (attribute === 'tabindex') expect(element.getAttribute(attribute)).toBe('0')
         if (attribute === 'role') expect(element.getAttribute(attribute)).toBe('region')
+        if (attribute === 'type') expect(element.getAttribute(attribute)).toBe('button')
       }
       for (const className of element.classList) {
         expect(
           className === 'language-python'
           || className === 'markdown-table-scroll'
+          || className === 'markdown-code-region'
+          || className === 'markdown-copy'
           || /^hljs-[a-z0-9_-]+$/.test(className),
         ).toBe(true)
       }
     }
-    // The generated table wrapper is the only div and is a named scroll region.
-    const wrapper = host.querySelector('div')
-    expect(wrapper?.getAttribute('class')).toBe('markdown-table-scroll')
-    expect(host.querySelectorAll('div')).toHaveLength(1)
+    // The generated wrappers are named scroll/region surfaces: one table
+    // wrapper and one code region (which contains the fixed Copy control).
+    const divs = Array.from(host.querySelectorAll('div'))
+    expect(divs.map((div) => div.getAttribute('class'))).toEqual([
+      'markdown-code-region',
+      'markdown-table-scroll',
+    ])
     expect(host.querySelector('img')).toBeNull()
     expect(host.textContent).toContain('<img src=x onerror=alert(1)>')
   })
