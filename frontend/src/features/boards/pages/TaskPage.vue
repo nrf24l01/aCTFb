@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute } from 'vue-router'
-import { ExternalLinkIcon } from '@lucide/vue'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -11,6 +10,8 @@ import ErrorAlert from '@/components/layout/ErrorAlert.vue'
 import LoadingState from '@/components/layout/LoadingState.vue'
 import PageContainer from '@/components/layout/PageContainer.vue'
 import StatusPill from '@/components/layout/StatusPill.vue'
+import ChallengeHeader from '@/features/boards/components/challenge/ChallengeHeader.vue'
+import ChallengeContent from '@/features/boards/components/challenge/ChallengeContent.vue'
 import FlagSubmitForm from '@/features/boards/components/FlagSubmitForm.vue'
 import ManualSubmissionForm from '@/features/boards/components/ManualSubmissionForm.vue'
 import InstancePanel from '@/features/instances/components/InstancePanel.vue'
@@ -22,8 +23,6 @@ import { taskTypeLabel } from '@/features/boards/format'
 import { announceTaskChanged, useTaskRevalidation } from '@/features/boards/taskInvalidation'
 import { isApiError } from '@/shared/api/errors'
 import { useDirtyNavigationGuard } from '@/features/boards/useDirtyNavigationGuard'
-import { renderMarkdown } from '@/shared/lib/markdown'
-import { formatBytes } from '@/shared/lib/format'
 import { useSession } from '@/features/auth/session'
 import type { Board, BoardPermissionsResponse, FileRef, Module, Submission, Task } from '@/shared/types/api'
 
@@ -69,7 +68,6 @@ const historyError = ref<unknown>(null)
 let loadId = 0
 let refreshId = 0
 let alive = true
-const heading = ref<HTMLElement | null>(null)
 const manualForm = ref<{ dirty?: boolean; isDirty?: () => boolean } | null>(null)
 onBeforeUnmount(() => { alive = false; loadId += 1 })
 
@@ -85,10 +83,13 @@ const canEdit = computed(
     (state.user?.roles.includes('admin') ?? false) ||
     canManageModuleTasks(permissions.value, moduleUuid.value),
 )
-const description = computed(() => renderMarkdown(task.value?.description ?? ''))
 const isManualReview = computed(() => task.value?.type === 'MANUAL' || task.value?.type === 'INSTANCE')
 const hasRuntime = computed(() => task.value?.type === 'INSTANCE' || task.value?.instance.required === true)
 const hasAside = computed(() => task.value?.type === 'FLAG' || hasRuntime.value)
+
+/** Focus target: the ChallengeHeader title, or the loading fallback heading. */
+const challengeHeading = ref<{ focus: (options?: FocusOptions) => void } | null>(null)
+const fallbackHeading = ref<HTMLElement | null>(null)
 
 /** Unsaved manual work blocks an implicit dismissal of the overlay. */
 const dirty = computed(() => manualForm.value?.dirty === true)
@@ -174,7 +175,10 @@ async function load() {
       await nextTick()
       // The overlay moves focus to its meaningful heading; the standalone page
       // leaves focus where the participant put it.
-      if (isDialog.value && id === loadId) heading.value?.focus({ preventScroll: true })
+      if (isDialog.value && id === loadId) {
+        if (task.value) challengeHeading.value?.focus({ preventScroll: true })
+        else fallbackHeading.value?.focus({ preventScroll: true })
+      }
     }
   }
 }
@@ -311,48 +315,14 @@ watch([boardUuid, moduleUuid, taskUuid, accountKey], (_next, previous) => {
 
     <!-- The overlay always renders its title, so the dialog keeps an accessible
          name while the read is loading, denied or failed. -->
-    <header
-      v-if="isDialog"
-      class="task-dialog__header shrink-0 border-b border-border bg-popover px-5 py-3"
-      data-slot="task-dialog-header"
-    >
-      <div class="flex items-start justify-between gap-3">
-        <div class="min-w-0">
-          <p v-if="task?.category" class="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
-            {{ task.category }}
-          </p>
-          <DialogTitle as-child>
-            <h2
-              ref="heading"
-              data-task-heading
-              tabindex="-1"
-              class="task-dialog__title mt-0.5 text-xl leading-7 font-semibold tracking-tight break-words"
-            >
-              {{ task?.title ?? 'Task' }}
-            </h2>
-          </DialogTitle>
-          <div v-if="task" class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
-            <span class="font-semibold text-foreground tabular-nums">
-              {{ task.points }} points
-            </span>
-            <StatusPill :status="task.status" />
-          </div>
-        </div>
-        <div class="flex shrink-0 items-center gap-1 pr-10">
-          <Button v-if="task" as-child variant="ghost" size="sm" class="max-sm:px-2">
-            <a
-              :href="canonicalUrl"
-              target="_blank"
-              rel="noopener"
-              :aria-label="`Open ${task.title} in new tab`"
-            >
-              <ExternalLinkIcon aria-hidden="true" class="size-4" />
-              <span class="max-sm:sr-only">Open in new tab</span>
-            </a>
-          </Button>
-        </div>
-      </div>
-    </header>
+    <template v-if="isDialog">
+      <ChallengeHeader v-if="task" ref="challengeHeading" :task="task" :standalone-href="canonicalUrl" />
+      <header v-else class="shrink-0 border-b border-border px-5 pb-3 pt-3" data-slot="challenge-header-loading">
+        <DialogTitle as-child>
+          <h2 ref="fallbackHeading" data-task-heading tabindex="-1" class="text-2xl font-semibold tracking-tight">Task</h2>
+        </DialogTitle>
+      </header>
+    </template>
 
     <div
       :class="isDialog ? 'task-dialog__body min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4' : ''"
@@ -368,7 +338,7 @@ watch([boardUuid, moduleUuid, taskUuid, accountKey], (_next, previous) => {
         <header v-if="!isDialog" class="mb-4 border-b border-border pb-4">
           <div class="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <h1 ref="heading" data-task-heading class="text-2xl font-semibold tracking-tight break-words">{{ task.title }}</h1>
+              <h1 data-task-heading class="text-2xl font-semibold tracking-tight break-words">{{ task.title }}</h1>
               <p class="mt-1 text-sm text-muted-foreground">
                 {{ task.category }} · {{ task.points }} points
               </p>
@@ -404,26 +374,7 @@ watch([boardUuid, moduleUuid, taskUuid, accountKey], (_next, previous) => {
 
         <div :class="hasAside ? 'workspace-layout workspace-layout--task' : 'space-y-6'" data-slot="workspace">
           <div class="workspace-main space-y-6" data-slot="workspace-main">
-            <section aria-label="Task description">
-              <!-- Sanitised by renderMarkdown. -->
-              <article class="markdown-body workspace-prose space-y-3 text-base" v-html="description" />
-              <p v-if="!task.description" class="text-sm text-muted-foreground">No description.</p>
-            </section>
-
-            <section v-if="task.attachments.length > 0" class="space-y-3" aria-labelledby="attachments-heading">
-              <h2 id="attachments-heading" class="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
-                Task files
-              </h2>
-              <ul class="space-y-2">
-                <li v-for="file in task.attachments" :key="file.uuid" class="flex flex-wrap items-center justify-between gap-2 text-sm">
-                  <span class="min-w-0">
-                    <span class="font-medium break-words">{{ file.filename }}</span>
-                    <span class="ml-2 text-xs text-muted-foreground">{{ formatBytes(file.size) }}</span>
-                  </span>
-                  <Button variant="outline" size="sm" @click="downloadAttachment(file)">Download</Button>
-                </li>
-              </ul>
-            </section>
+            <ChallengeContent :task="task" @download="downloadAttachment" />
 
             <ManualSubmissionForm
               v-if="isParticipant && isManualReview"
@@ -439,14 +390,19 @@ watch([boardUuid, moduleUuid, taskUuid, accountKey], (_next, previous) => {
 
           <div v-if="hasAside" class="workspace-aside space-y-4" data-slot="workspace-aside">
             <template v-if="isParticipant">
-              <FlagSubmitForm
+              <section
                 v-if="task.type === 'FLAG'"
                 :key="task.uuid"
-                :board-uuid="boardUuid"
-                :module-uuid="moduleUuid"
-                :task="task"
-                @submitted="onSubmitted"
-              />
+                data-slot="submission-dock"
+                class="submission-dock"
+              >
+                <FlagSubmitForm
+                  :board-uuid="boardUuid"
+                  :module-uuid="moduleUuid"
+                  :task="task"
+                  @submitted="onSubmitted"
+                />
+              </section>
               <p v-else-if="!isManualReview" class="text-sm text-muted-foreground">
                 Use the module-specific workflow for this task.
               </p>
@@ -494,15 +450,31 @@ watch([boardUuid, moduleUuid, taskUuid, accountKey], (_next, previous) => {
 
 <style scoped>
 /*
+ * The dock is a distinct, visibly darker semantic surface with a clear top
+ * separator and generous internal padding (V4 §3). It exists in both the
+ * overlay and the standalone page; the composer inside it comes from the same
+ * shared component, so verdict behavior cannot diverge.
+ */
+.submission-dock {
+  border-top: 1px solid var(--submission-dock-border);
+  background-color: var(--submission-dock-bg);
+  padding: 1.25rem;
+  border-radius: var(--radius);
+  border-bottom: 1px solid var(--submission-dock-border);
+}
+
+@media (min-width: 640px) {
+  .submission-dock {
+    padding: 1.5rem;
+  }
+}
+
+/*
  * The overlay header is programmatically focused on open. It is a heading, not
  * an input: no focus ring that would read as a text field.
  */
 .task-dialog__title:focus,
 .task-dialog__title:focus-visible {
   outline: none;
-}
-
-.task-dialog__header {
-  padding-top: max(0.75rem, env(safe-area-inset-top));
 }
 </style>

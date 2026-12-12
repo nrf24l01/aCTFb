@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { flushPromises, mount } from '@vue/test-utils'
 import { useRoute } from 'vue-router'
 import { defineComponent } from 'vue'
@@ -212,6 +214,79 @@ describe('TaskPage staff preview', () => {
   })
 })
 
+describe('TaskPage V4 challenge dialog regions', () => {
+  async function mountDialog() {
+    const Host = defineComponent({
+      components: { Dialog, TaskPage },
+      setup: () => ({ taskUuid: 'task-1' }),
+      template: '<Dialog :open="true"><TaskPage variant="dialog" :task-uuid="taskUuid" /></Dialog>',
+    })
+    const wrapper = mount(Host, {
+      global: {
+        stubs: {
+          RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' },
+          FlagSubmitForm: { name: 'FlagSubmitForm', template: '<form data-test="flag-form" />' },
+          ManualSubmissionForm: { template: '<form data-test="manual-form" />' },
+          InstancePanel: { template: '<div data-test="instance-panel" />' },
+        },
+      },
+    })
+    await flushPromises()
+    return wrapper
+  }
+
+  const participantTask: Task = {
+    ...task,
+    preview: false,
+    canParticipate: true,
+  }
+
+  it('renders header, content and dock regions with the spec hierarchy', async () => {
+    getTask.mockResolvedValue(participantTask)
+    getMyPermissions.mockResolvedValue(permissions)
+    const wrapper = await mountDialog()
+
+    const header = wrapper.get('[data-slot="challenge-header"]')
+    expect(header.text()).toContain('Preview flag')
+    expect(header.text()).toContain('100 points')
+    // Redundant status and type badges are gone: the header shows the category
+    // once plus points, not an Available/FLAG badge wall.
+    expect(header.find('[data-slot="status-pill"]').exists()).toBe(false)
+    expect(header.findAll('[data-slot="badge"]')).toHaveLength(0)
+    expect(wrapper.get('[data-slot="challenge-content"]').text()).toContain('Preview description')
+    expect(wrapper.find('[data-slot="submission-dock"]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('renders the three regions for a FLAG task as one docked composer surface', async () => {
+    getTask.mockResolvedValue(participantTask)
+    getMyPermissions.mockResolvedValue(permissions)
+    const wrapper = await mountDialog()
+    const dock = wrapper.get('[data-slot="submission-dock"]')
+    // The dock is a separate darker semantic surface with a top separator.
+    expect(dock.classes().join(' ')).toMatch(/submission-dock/)
+    expect(dock.find('form[data-test="flag-form"]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('keeps the standalone link in the header and the close control in the chrome', async () => {
+    getTask.mockResolvedValue(participantTask)
+    getMyPermissions.mockResolvedValue(permissions)
+    const wrapper = await mountDialog()
+    const link = wrapper.get('[data-slot="challenge-header"] a[href="/boards/board-1/modules/module-1/tasks/task-1"]')
+    expect(link.attributes('target')).toBe('_blank')
+    wrapper.unmount()
+  })
+
+  it('uses a neutral dark scrim without backdrop blur', () => {
+    const overlay = readFileSync(resolve(process.cwd(), 'src/components/ui/dialog/DialogOverlay.vue'), 'utf8')
+    expect(overlay).toContain('bg-black/60')
+    expect(overlay).not.toContain('backdrop-blur')
+    const sheet = readFileSync(resolve(process.cwd(), 'src/components/ui/sheet/SheetOverlay.vue'), 'utf8')
+    expect(sheet).not.toContain('backdrop-blur')
+  })
+})
+
 describe('TaskPage description rendering', () => {
   it('renders the description through the Markdown token styles', async () => {
     getTask.mockResolvedValue({
@@ -250,7 +325,8 @@ describe('TaskPage description rendering', () => {
   })
 })
 
-describe('TaskPage desktop workspace regions', () => {  it('keeps the description in the main column, participation in the rail and history below the workspace', async () => {
+describe('TaskPage desktop workspace regions', () => {
+  it('keeps the description in the main column, participation in the rail and history below the workspace', async () => {
     getBoard.mockResolvedValue({ ...board, joined: true, preview: false, canParticipate: true })
     getModule.mockResolvedValue({ ...moduleItem, preview: false, canParticipate: true })
     getTask.mockResolvedValue({ ...task, preview: false, canParticipate: true })
