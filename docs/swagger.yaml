@@ -27830,6 +27830,16 @@ definitions:
       solvesCount:
         type: integer
         minimum: 0
+      mySubmissionStatus:
+        type: string
+        enum:
+        - PENDING_REVIEW
+        - REJECTED
+        x-nullable: true
+        description: The authorized caller's own latest submission verdict when it still needs
+          participant action. Only ever the caller's own state; the latest ACCEPTED submission
+          clears it. Null for other subjects' data and for automatic tasks without own review
+          state.
       instanceRequired:
         type: boolean
       preview:

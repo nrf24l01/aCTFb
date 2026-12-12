@@ -185,7 +185,12 @@ func (s *PostgresStore) ListTasks(ctx context.Context, boardID, moduleID uuid.UU
 		EXISTS (SELECT 1 FROM submissions s WHERE s.subject_type=$` + fmt.Sprint(subjectTypeParam) +
 		` AND s.subject_id=$` + fmt.Sprint(subjectIDParam) +
 		` AND s.task_id=t.id AND s.status='ACCEPTED') AS solved,
-		(SELECT count(*) FROM submissions s WHERE s.task_id=t.id AND s.status='ACCEPTED') AS solves_count
+		(SELECT count(*) FROM submissions s WHERE s.task_id=t.id AND s.status='ACCEPTED') AS solves_count,
+		(SELECT CASE WHEN s.status IN ('PENDING_REVIEW','REJECTED') THEN s.status END
+		   FROM submissions s WHERE s.subject_type=$` + fmt.Sprint(subjectTypeParam) +
+		` AND s.subject_id=$` + fmt.Sprint(subjectIDParam) +
+		` AND s.task_id=t.id
+		  ORDER BY s.created_at DESC, s.id DESC LIMIT 1) AS my_submission_status
 		FROM tasks t WHERE ` + baseWhere + ` ORDER BY t.created_at ASC, t.id ASC LIMIT $` +
 		fmt.Sprint(len(args)+1) + ` OFFSET $` + fmt.Sprint(len(args)+2)
 	rows, err := p.pool.Query(ctx, query, listArgs...)
@@ -196,7 +201,7 @@ func (s *PostgresStore) ListTasks(ctx context.Context, boardID, moduleID uuid.UU
 	items := make([]Task, 0, filter.Limit)
 	for rows.Next() {
 		task := Task{}
-		if err := scanTaskRowInto(rows, &task, &task.Solved, &task.SolvesCount); err != nil {
+		if err := scanTaskRowInto(rows, &task, &task.Solved, &task.SolvesCount, &task.MySubmissionStatus); err != nil {
 			return nil, 0, fmt.Errorf("scan task: %w", err)
 		}
 		items = append(items, task)

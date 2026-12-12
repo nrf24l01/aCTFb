@@ -249,6 +249,9 @@ func taskListModel(task boards.Task) *oapimodels.TaskListItem {
 		count := int64(task.SolvesCount)
 		item.SolvesCount = &count
 	}
+	if task.MySubmissionStatus != nil {
+		item.MySubmissionStatus = task.MySubmissionStatus
+	}
 	if task.ExtensionKey != "" {
 		extensionKey := task.ExtensionKey
 		item.ExtensionKey = &extensionKey

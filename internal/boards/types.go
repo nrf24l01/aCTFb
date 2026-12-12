@@ -280,6 +280,10 @@ type Task struct {
 	Status      string
 	Solved      bool
 	SolvesCount int
+	// The authorized caller's own latest PENDING_REVIEW/REJECTED submission
+	// verdict for this task, from the participant module listing. Nil means
+	// no such state; it is never another subject's verdict.
+	MySubmissionStatus *string
 
 	TextPolicy  *DraftPolicy
 	FilesPolicy *DraftPolicy

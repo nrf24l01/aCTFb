@@ -43,6 +43,10 @@ type TaskListItem struct {
 	// Format: uuid
 	ModuleUUID *UUID `json:"moduleUuid"`
 
+	// The authorized caller's own latest submission verdict when it still needs participant action. Only ever the caller's own state; the latest ACCEPTED submission clears it. Null for other subjects' data and for automatic tasks without own review state.
+	// Enum: ["PENDING_REVIEW","REJECTED"]
+	MySubmissionStatus *string `json:"mySubmissionStatus,omitempty"`
+
 	// points
 	// Required: true
 	// Maximum: 1e+09
@@ -103,6 +107,10 @@ func (m *TaskListItem) Validate(formats strfmt.Registry) error {
 	}
 
 	if err := m.validateModuleUUID(formats); err != nil {
+		res = append(res, err)
+	}
+
+	if err := m.validateMySubmissionStatus(formats); err != nil {
 		res = append(res, err)
 	}
 
@@ -214,6 +222,48 @@ func (m *TaskListItem) validateModuleUUID(formats strfmt.Registry) error {
 
 			return err
 		}
+	}
+
+	return nil
+}
+
+var taskListItemTypeMySubmissionStatusPropEnum []any
+
+func init() {
+	var res []string
+	if err := json.Unmarshal([]byte(`["PENDING_REVIEW","REJECTED"]`), &res); err != nil {
+		panic(err)
+	}
+	for _, v := range res {
+		taskListItemTypeMySubmissionStatusPropEnum = append(taskListItemTypeMySubmissionStatusPropEnum, v)
+	}
+}
+
+const (
+
+	// TaskListItemMySubmissionStatusPENDINGREVIEW captures enum value "PENDING_REVIEW"
+	TaskListItemMySubmissionStatusPENDINGREVIEW string = "PENDING_REVIEW"
+
+	// TaskListItemMySubmissionStatusREJECTED captures enum value "REJECTED"
+	TaskListItemMySubmissionStatusREJECTED string = "REJECTED"
+)
+
+// prop value enum
+func (m *TaskListItem) validateMySubmissionStatusEnum(path, location string, value string) error {
+	if err := validate.EnumCase(path, location, value, taskListItemTypeMySubmissionStatusPropEnum, true); err != nil {
+		return err
+	}
+	return nil
+}
+
+func (m *TaskListItem) validateMySubmissionStatus(formats strfmt.Registry) error {
+	if typeutils.IsZero(m.MySubmissionStatus) { // not required
+		return nil
+	}
+
+	// value enum
+	if err := m.validateMySubmissionStatusEnum("mySubmissionStatus", "body", *m.MySubmissionStatus); err != nil {
+		return err
 	}
 
 	return nil
