@@ -29,7 +29,11 @@ func (s *Service) AdminListSubmissions(
 	filter.Limit, filter.Offset = normalizePage(filter.Limit, filter.Offset)
 	if filter.ResourceType == SubmissionResourcePentest {
 		if s.submissionSource == nil {
-			return Page[Submission]{}, dependencyUnavailable("submission_source")
+			// This deployment has no pentest source wired: zero pentest
+			// submissions can exist, so an empty page is the honest result —
+			// never a dependency failure that would turn the review queue into
+			// a permanent partial-load error.
+			return Page[Submission]{Items: []Submission{}, Limit: filter.Limit, Offset: filter.Offset, Total: 0}, nil
 		}
 		return s.submissionSource.ListSubmissions(ctx, principal, boardID, filter)
 	}
