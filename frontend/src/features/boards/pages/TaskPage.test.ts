@@ -437,7 +437,7 @@ describe('TaskPage desktop workspace regions', () => {
 })
 
 describe('TaskPage student outcome presentation', () => {
-  it('does not render a second grey Solved badge beside the status pill', async () => {
+  it('renders the solved state through the dock, not a badge wall', async () => {
     getBoard.mockResolvedValue({ ...board, joined: true, preview: false, canParticipate: true })
     getModule.mockResolvedValue({ ...moduleItem, preview: false, canParticipate: true })
     getTask.mockResolvedValue({
@@ -449,10 +449,9 @@ describe('TaskPage student outcome presentation', () => {
     })
     const wrapper = await mountPage()
 
-    const solvedBadges = wrapper
-      .findAll('[data-slot="badge"]')
-      .filter((badge) => badge.text().trim() === 'Solved')
-    expect(solvedBadges).toHaveLength(1)
+    // V4: the header carries no badges at all; the dock states the verdict.
+    expect(wrapper.findAll('[data-slot="badge"]')).toHaveLength(0)
+    expect(wrapper.find('[data-slot="submission-dock"]').exists()).toBe(true)
     wrapper.unmount()
   })
 

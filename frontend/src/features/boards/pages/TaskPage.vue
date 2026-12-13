@@ -2,14 +2,12 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute } from 'vue-router'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { DialogTitle } from '@/components/ui/dialog'
 import ConfirmDialog from '@/components/layout/ConfirmDialog.vue'
 import ErrorAlert from '@/components/layout/ErrorAlert.vue'
 import LoadingState from '@/components/layout/LoadingState.vue'
 import PageContainer from '@/components/layout/PageContainer.vue'
-import StatusPill from '@/components/layout/StatusPill.vue'
 import ChallengeHeader from '@/features/boards/components/challenge/ChallengeHeader.vue'
 import ChallengeContent from '@/features/boards/components/challenge/ChallengeContent.vue'
 import SubmissionDock from '@/features/boards/components/challenge/SubmissionDock.vue'
@@ -19,7 +17,6 @@ import SubmissionHistory from '@/features/boards/components/SubmissionHistory.vu
 import { boardsApi } from '@/features/boards/api/boards'
 import { filesApi } from '@/features/files/api'
 import { canManageModuleTasks } from '@/features/boards/permissions'
-import { taskTypeLabel } from '@/features/boards/format'
 import { announceTaskChanged, useTaskRevalidation } from '@/features/boards/taskInvalidation'
 import { isApiError } from '@/shared/api/errors'
 import { useDirtyNavigationGuard } from '@/features/boards/useDirtyNavigationGuard'
@@ -356,8 +353,6 @@ watch([boardUuid, moduleUuid, taskUuid, accountKey], (_next, previous) => {
               </p>
             </div>
             <div class="flex flex-wrap items-center gap-2">
-              <StatusPill :status="task.status" />
-              <Badge variant="outline" class="rounded-none">{{ taskTypeLabel(task.type) }}</Badge>
               <Button v-if="canEdit" as-child variant="outline" size="sm">
                 <RouterLink :to="`/admin/boards/${boardUuid}/modules/${moduleUuid}/tasks/${taskUuid}/edit`">Edit task</RouterLink>
               </Button>
