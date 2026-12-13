@@ -477,6 +477,32 @@ func (s *PostgresStore) TaskAcceptedCount(ctx context.Context, taskID uuid.UUID)
 	return count, nil
 }
 
+// TaskFirstBlood returns the authoritative achievement owner for one task, or
+// nil when no participant has claimed it yet. The display name resolves the
+// scoring subject (team) or the actual solver (user).
+func (s *PostgresStore) TaskFirstBlood(ctx context.Context, taskID uuid.UUID) (*TaskFirstBlood, error) {
+	p, err := s.pool()
+	if err != nil {
+		return nil, err
+	}
+	info := TaskFirstBlood{}
+	err = p.pool.QueryRow(ctx, `
+		SELECT tfb.subject_type, tfb.subject_id, tfb.user_id, tfb.awarded_at,
+			CASE WHEN tfb.subject_type='TEAM'
+				THEN (SELECT t.name FROM teams t WHERE t.id=tfb.subject_id)
+				ELSE (SELECT u.username FROM users u WHERE u.id=tfb.user_id)
+			END
+		FROM task_first_blood tfb WHERE tfb.task_id=$1`,
+		taskID).Scan(&info.SubjectType, &info.SubjectID, &info.UserID, &info.AwardedAt, &info.SubjectName)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("load task first blood: %w", err)
+	}
+	return &info, nil
+}
+
 func (s *PostgresStore) UserSolvedTask(ctx context.Context, userID, taskID uuid.UUID) (bool, error) {
 	p, err := s.pool()
 	if err != nil {

@@ -20,7 +20,8 @@ const submissionColumns = `s.id, s.board_id, s.module_id, s.task_id, s.user_id,
 	COALESCE(CASE WHEN s.subject_type='TEAM' THEN (SELECT t.name FROM teams t WHERE t.id=s.subject_id) ELSE u.username END, u.username),
 	s.submitted_by_user_id, s.status, s.score_awarded, s.message, s.idempotency_key,
 	s.created_at, s.reviewed_at, s.reviewed_by_user_id, s.review_decision, s.request_hash,
-	(to_jsonb(s)->>'submitted_text')`
+	(to_jsonb(s)->>'submitted_text'),
+	EXISTS (SELECT 1 FROM task_first_blood tfb WHERE tfb.submission_id = s.id) AS first_blood`
 
 func scanSubmissionRow(row boardScanner) (*Submission, error) {
 	var submission Submission
@@ -47,6 +48,7 @@ func scanSubmissionRow(row boardScanner) (*Submission, error) {
 		&submission.ReviewDecision,
 		&submission.requestHash,
 		&submission.SubmittedText,
+		&submission.FirstBlood,
 	); err != nil {
 		return nil, err
 	}
@@ -233,6 +235,28 @@ func (s *PostgresStore) CreateSubmission(ctx context.Context, in SubmissionParam
 		in.UserID, in.TaskID, in.IdempotencyKey))
 	if err != nil {
 		return nil, fmt.Errorf("reload submission: %w", err)
+	}
+
+	// V4 First Blood: the single arbiter row is written inside the same
+	// transaction as the accepted submission. INSERT ... ON CONFLICT DO
+	// NOTHING RETURNING decides the one winner even when two subjects accept
+	// concurrently (the per-subject advisory lock does not serialize across
+	// users). Manual and extension verdicts are excluded by default; a
+	// rolled-back transaction can never leave a row behind.
+	if in.Status == SubmissionStatusAccepted && taskType == TaskTypeFlag {
+		var ownerSubmissionID uuid.UUID
+		err := tx.QueryRow(ctx, `
+			INSERT INTO task_first_blood (task_id, board_id, module_id, subject_type, subject_id, user_id, submission_id)
+			VALUES ($1,$2,$3,$4,$5,$6,$7)
+			ON CONFLICT (task_id) DO NOTHING
+			RETURNING submission_id`,
+			in.TaskID, in.BoardID, in.ModuleID, subject.Type, subject.ID, in.UserID, created.ID,
+		).Scan(&ownerSubmissionID)
+		if err == nil {
+			created.FirstBlood = true
+		} else if !errors.Is(err, pgx.ErrNoRows) {
+			return nil, fmt.Errorf("award first blood: %w", err)
+		}
 	}
 	if in.DraftID != nil {
 		refs, attachErr := attachDraftFilesTx(ctx, tx, *in.DraftID, created.ID, effectiveAt)
@@ -710,13 +734,20 @@ func (s *PostgresStore) Scoreboard(ctx context.Context, boardID uuid.UUID) ([]Sc
 			FROM audit_events
 			WHERE board_id=$1 AND action='score.adjustment'
 			GROUP BY details->>'subjectType', (details->>'subjectUuid')::uuid
+		), first_blood AS (
+			SELECT subject_type, subject_id, count(*)::int AS first_blood_count
+			FROM task_first_blood
+			WHERE board_id=$1
+			GROUP BY subject_type, subject_id
 		)
 		SELECT s.subject_type, s.subject_id, s.name,
 			COALESCE(a.score,0) + COALESCE(adj.delta,0) AS score,
-			a.first_accepted
+			a.first_accepted,
+			COALESCE(fb.first_blood_count, 0) AS first_blood_count
 		FROM subjects s
 		LEFT JOIN accepted a ON a.subject_type=s.subject_type AND a.subject_id=s.subject_id
 		LEFT JOIN adjustments adj ON adj.subject_type=s.subject_type AND adj.subject_id=s.subject_id
+		LEFT JOIN first_blood fb ON fb.subject_type=s.subject_type AND fb.subject_id=s.subject_id
 		ORDER BY score DESC, a.first_accepted ASC NULLS LAST, s.subject_id ASC`, boardID)
 	if err != nil {
 		return nil, fmt.Errorf("load scoreboard: %w", err)
@@ -727,7 +758,7 @@ func (s *PostgresStore) Scoreboard(ctx context.Context, boardID uuid.UUID) ([]Sc
 		var item ScoreboardItem
 		var score int64
 		var first *time.Time
-		if err := rows.Scan(&item.Subject.Type, &item.Subject.ID, &item.Name, &score, &first); err != nil {
+		if err := rows.Scan(&item.Subject.Type, &item.Subject.ID, &item.Name, &score, &first, &item.FirstBloodCount); err != nil {
 			return nil, fmt.Errorf("scan scoreboard: %w", err)
 		}
 		item.Score = int(score)

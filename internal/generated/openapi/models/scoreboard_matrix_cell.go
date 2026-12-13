@@ -23,6 +23,9 @@ type ScoreboardMatrixCell struct {
 	// Minimum: 0
 	AwardedPoints *int64 `json:"awardedPoints"`
 
+	// True when this subject owns the task's First Blood achievement.
+	FirstBlood bool `json:"firstBlood,omitempty"`
+
 	// task Uuid
 	// Required: true
 	// Format: uuid

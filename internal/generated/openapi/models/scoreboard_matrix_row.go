@@ -23,6 +23,10 @@ type ScoreboardMatrixRow struct {
 	// Required: true
 	Cells []*ScoreboardMatrixCell `json:"cells"`
 
+	// Board-wide number of tasks this subject owns First Blood for (not limited to the returned column page).
+	// Minimum: 0
+	FirstBloodCount *int64 `json:"firstBloodCount,omitempty"`
+
 	// Canonical merged board place; ties share a place.
 	// Required: true
 	// Minimum: 1
@@ -48,6 +52,10 @@ func (m *ScoreboardMatrixRow) Validate(formats strfmt.Registry) error {
 	var res []error
 
 	if err := m.validateCells(formats); err != nil {
+		res = append(res, err)
+	}
+
+	if err := m.validateFirstBloodCount(formats); err != nil {
 		res = append(res, err)
 	}
 
@@ -99,6 +107,18 @@ func (m *ScoreboardMatrixRow) validateCells(formats strfmt.Registry) error {
 			}
 		}
 
+	}
+
+	return nil
+}
+
+func (m *ScoreboardMatrixRow) validateFirstBloodCount(formats strfmt.Registry) error {
+	if typeutils.IsZero(m.FirstBloodCount) { // not required
+		return nil
+	}
+
+	if err := validate.MinimumInt("firstBloodCount", "body", *m.FirstBloodCount, 0, false); err != nil {
+		return err
 	}
 
 	return nil

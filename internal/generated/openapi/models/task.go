@@ -44,6 +44,16 @@ type Task struct {
 	// Min Length: 1
 	ExtensionKey *string `json:"extensionKey,omitempty"`
 
+	// first blood awarded at
+	// Format: date-time
+	FirstBloodAwardedAt *strfmt.DateTime `json:"firstBloodAwardedAt,omitempty"`
+
+	// True when the caller (or their team, as the scoring subject) owns this task's First Blood achievement. Always visible to the owner; never set for others.
+	FirstBloodOwn bool `json:"firstBloodOwn,omitempty"`
+
+	// Display name of the First Blood owner. Returned only while the board's rating visibility is public; null on hidden-rating boards for non-owners.
+	FirstBloodSubjectName *string `json:"firstBloodSubjectName,omitempty"`
+
 	// instance
 	// Required: true
 	Instance *TaskInstanceSummary `json:"instance"`
@@ -72,8 +82,7 @@ type Task struct {
 	Solved *bool `json:"solved"`
 
 	// solves count
-	// Minimum: 0
-	SolvesCount *int64 `json:"solvesCount,omitempty"`
+	SolvesCount int64 `json:"solvesCount,omitempty"`
 
 	// status
 	// Required: true
@@ -124,6 +133,10 @@ func (m *Task) Validate(formats strfmt.Registry) error {
 		res = append(res, err)
 	}
 
+	if err := m.validateFirstBloodAwardedAt(formats); err != nil {
+		res = append(res, err)
+	}
+
 	if err := m.validateInstance(formats); err != nil {
 		res = append(res, err)
 	}
@@ -145,10 +158,6 @@ func (m *Task) Validate(formats strfmt.Registry) error {
 	}
 
 	if err := m.validateSolved(formats); err != nil {
-		res = append(res, err)
-	}
-
-	if err := m.validateSolvesCount(formats); err != nil {
 		res = append(res, err)
 	}
 
@@ -264,6 +273,18 @@ func (m *Task) validateExtensionKey(formats strfmt.Registry) error {
 	return nil
 }
 
+func (m *Task) validateFirstBloodAwardedAt(formats strfmt.Registry) error {
+	if typeutils.IsZero(m.FirstBloodAwardedAt) { // not required
+		return nil
+	}
+
+	if err := validate.FormatOf("firstBloodAwardedAt", "body", "date-time", m.FirstBloodAwardedAt.String(), formats); err != nil {
+		return err
+	}
+
+	return nil
+}
+
 func (m *Task) validateInstance(formats strfmt.Registry) error {
 
 	if err := validate.Required("instance", "body", m.Instance); err != nil {
@@ -350,18 +371,6 @@ func (m *Task) validatePreview(formats strfmt.Registry) error {
 func (m *Task) validateSolved(formats strfmt.Registry) error {
 
 	if err := validate.Required("solved", "body", m.Solved); err != nil {
-		return err
-	}
-
-	return nil
-}
-
-func (m *Task) validateSolvesCount(formats strfmt.Registry) error {
-	if typeutils.IsZero(m.SolvesCount) { // not required
-		return nil
-	}
-
-	if err := validate.MinimumInt("solvesCount", "body", *m.SolvesCount, 0, false); err != nil {
 		return err
 	}
 

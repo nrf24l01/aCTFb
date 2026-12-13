@@ -284,6 +284,11 @@ type Task struct {
 	// verdict for this task, from the participant module listing. Nil means
 	// no such state; it is never another subject's verdict.
 	MySubmissionStatus *string
+	// V4 First Blood metadata. FirstBloodOwn is always safe for the caller;
+	// the owner identity is exposed only when the board's rating is public.
+	FirstBloodOwn         bool
+	FirstBloodSubjectName *string
+	FirstBloodAt          *time.Time
 
 	TextPolicy  *DraftPolicy
 	FilesPolicy *DraftPolicy
@@ -337,6 +342,9 @@ type Submission struct {
 	ScoreAwarded      *int
 	Message           *string
 	IdempotencyKey    string
+	// True when this accepted submission claimed the task's First Blood
+	// (single arbiter row per task). Manual and extension verdicts never set it.
+	FirstBlood        bool
 	CreatedAt         time.Time
 	ReviewedAt        *time.Time
 	ReviewedByUserID  *uuid.UUID
@@ -381,12 +389,13 @@ type AudienceSummary struct {
 
 // ScoreboardItem is a deterministic scoreboard row. Ties share Place.
 type ScoreboardItem struct {
-	Place   int
-	UserID  uuid.UUID
-	Subject ScoreSubject
-	Name    string
-	Score   int
-	FirstAt *time.Time
+	Place           int
+	UserID          uuid.UUID
+	Subject         ScoreSubject
+	Name            string
+	Score           int
+	FirstAt         *time.Time
+	FirstBloodCount int
 }
 
 // Scoreboard is a scoreboard snapshot plus its observation time.
@@ -418,23 +427,29 @@ type ScoreboardColumn struct {
 
 // ScoreboardCell is one solved matrix cell. Absence means "no accepted
 // submission for this returned column", never a zero score. AwardedPoints is
-// the frozen accepted score stored with the submission.
+// the frozen accepted score stored with the submission. FirstBlood marks the
+// single achievement owner of the task.
 type ScoreboardCell struct {
 	Subject       ScoreSubject
 	TaskID        uuid.UUID
 	AwardedPoints int
+	FirstBlood    bool
 }
 
 // ScoreboardMatrixRow is one canonical ranking row plus its sparse cells for
 // the returned column page. Score and Place are the exact canonical merged
 // board totals; SolvedCount counts only the returned visible columns.
 type ScoreboardMatrixRow struct {
-	Place       int
-	Subject     ScoreSubject
-	Name        string
-	Score       int
-	SolvedCount int
-	Cells       map[uuid.UUID]int
+	Place           int
+	Subject         ScoreSubject
+	Name            string
+	Score           int
+	SolvedCount     int
+	FirstBloodCount int
+	Cells           map[uuid.UUID]int
+	// FirstBloodCells marks which of the RETURNED columns this subject owns
+	// the achievement for; FirstBloodCount stays the board-wide total.
+	FirstBloodCells map[uuid.UUID]bool
 }
 
 // ScoreboardMatrix is one bounded, paginated matrix snapshot. Columns and rows

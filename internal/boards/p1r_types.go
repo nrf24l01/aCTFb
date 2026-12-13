@@ -13,6 +13,16 @@ type ScoreSubject struct {
 	ID   uuid.UUID
 }
 
+// TaskFirstBlood is the authoritative achievement owner for one task. The
+// subject name is resolved for display; visibility gating happens in Service.
+type TaskFirstBlood struct {
+	SubjectType string
+	SubjectID   uuid.UUID
+	UserID      uuid.UUID
+	SubjectName string
+	AwardedAt   time.Time
+}
+
 const (
 	SubjectTypeUser = "USER"
 	SubjectTypeTeam = "TEAM"

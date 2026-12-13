@@ -27228,6 +27228,11 @@ definitions:
         $ref: '#/definitions/ScoreSubject'
       score:
         type: integer
+      firstBloodCount:
+        type: integer
+        minimum: 0
+        description: Number of tasks in this board where this subject owns the First
+          Blood achievement. Zero until an eligible FLAG task has been solved first.
   ScoreboardResponse:
     type: object
     required:
@@ -27290,6 +27295,9 @@ definitions:
         minimum: 0
         maximum: 1000000000
         description: Frozen accepted score stored with the accepted submission.
+      firstBlood:
+        type: boolean
+        description: True when this subject owns the task's First Blood achievement.
   ScoreboardMatrixRow:
     type: object
     required:
@@ -27314,6 +27322,10 @@ definitions:
         minimum: 0
         maximum: 150
         description: Count of returned visible columns this subject has an accepted cell for.
+      firstBloodCount:
+        type: integer
+        minimum: 0
+        description: Board-wide number of tasks this subject owns First Blood for (not limited to the returned column page).
       cells:
         type: array
         items:
@@ -27499,6 +27511,11 @@ definitions:
       scoreAwarded:
         type: integer
         x-nullable: true
+      firstBlood:
+        type: boolean
+        description: True when this accepted submission claimed the task's First Blood
+          achievement. Only ever true for FLAG verdicts; manual and extension verdicts
+          are excluded.
       createdAt:
         type: string
         format: date-time
@@ -27830,6 +27847,10 @@ definitions:
       solvesCount:
         type: integer
         minimum: 0
+      firstBloodOwn:
+        type: boolean
+        description: True when the caller (or their team, as the scoring subject) owns this
+          task's First Blood achievement. Always visible to the owner; never set for others.
       mySubmissionStatus:
         type: string
         enum:
@@ -27914,6 +27935,19 @@ definitions:
         type: boolean
       solvesCount:
         type: integer
+      firstBloodOwn:
+        type: boolean
+        description: True when the caller (or their team, as the scoring subject) owns this
+          task's First Blood achievement. Always visible to the owner; never set for others.
+      firstBloodSubjectName:
+        type: string
+        x-nullable: true
+        description: Display name of the First Blood owner. Returned only while the board's
+          rating visibility is public; null on hidden-rating boards for non-owners.
+      firstBloodAwardedAt:
+        type: string
+        format: date-time
+        x-nullable: true
         minimum: 0
       instanceRequired:
         type: boolean

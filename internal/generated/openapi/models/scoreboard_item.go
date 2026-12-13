@@ -9,6 +9,7 @@ import (
 	"github.com/go-openapi/errors"
 	"github.com/go-openapi/strfmt"
 	"github.com/go-openapi/swag/jsonutils"
+	"github.com/go-openapi/swag/typeutils"
 	"github.com/go-openapi/validate"
 )
 
@@ -16,6 +17,10 @@ import (
 //
 // swagger:model ScoreboardItem
 type ScoreboardItem struct {
+
+	// Number of tasks in this board where this subject owns the First Blood achievement. Zero until an eligible FLAG task has been solved first.
+	// Minimum: 0
+	FirstBloodCount *int64 `json:"firstBloodCount,omitempty"`
 
 	// place
 	// Required: true
@@ -35,6 +40,10 @@ type ScoreboardItem struct {
 func (m *ScoreboardItem) Validate(formats strfmt.Registry) error {
 	var res []error
 
+	if err := m.validateFirstBloodCount(formats); err != nil {
+		res = append(res, err)
+	}
+
 	if err := m.validatePlace(formats); err != nil {
 		res = append(res, err)
 	}
@@ -50,6 +59,18 @@ func (m *ScoreboardItem) Validate(formats strfmt.Registry) error {
 	if len(res) > 0 {
 		return errors.CompositeValidationError(res...)
 	}
+	return nil
+}
+
+func (m *ScoreboardItem) validateFirstBloodCount(formats strfmt.Registry) error {
+	if typeutils.IsZero(m.FirstBloodCount) { // not required
+		return nil
+	}
+
+	if err := validate.MinimumInt("firstBloodCount", "body", *m.FirstBloodCount, 0, false); err != nil {
+		return err
+	}
+
 	return nil
 }
 

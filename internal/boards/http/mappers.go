@@ -346,8 +346,17 @@ func taskModel(task boards.Task) *oapimodels.Task {
 		CanParticipate:   &canParticipate,
 	}
 	if task.SolvesCount > 0 {
-		count := int64(task.SolvesCount)
-		result.SolvesCount = &count
+		result.SolvesCount = int64(task.SolvesCount)
+	}
+	if task.FirstBloodOwn {
+		result.FirstBloodOwn = true
+	}
+	if task.FirstBloodSubjectName != nil {
+		result.FirstBloodSubjectName = task.FirstBloodSubjectName
+	}
+	if task.FirstBloodAt != nil {
+		at := strfmt.DateTime(task.FirstBloodAt.UTC())
+		result.FirstBloodAwardedAt = &at
 	}
 	if task.ExtensionKey != "" {
 		extensionKey := task.ExtensionKey
@@ -389,7 +398,7 @@ func adminTaskModel(task boards.Task) *oapimodels.AdminTask {
 		Status:           base.Status,
 		Solved:           base.Solved,
 		InstanceRequired: base.InstanceRequired,
-		SolvesCount:      base.SolvesCount,
+		SolvesCount:      &base.SolvesCount,
 		Attachments:      base.Attachments,
 		Submission:       base.Submission,
 		Instance:         base.Instance,
@@ -429,6 +438,7 @@ func submissionModel(submission boards.Submission) *oapimodels.Submission {
 		Text:         submission.SubmittedText,
 		Files:        []*oapimodels.FileRef{},
 		ScoreAwarded: score,
+		FirstBlood:   submission.FirstBlood,
 		CreatedAt:    &createdAt,
 		ReviewedAt:   reviewedAt,
 		Message:      submission.Message,
@@ -552,8 +562,9 @@ func scoreSubjectModel(subject boards.ScoreSubject, fallbackUserID uuid.UUID, na
 func scoreboardItemModel(item boards.ScoreboardItem) *oapimodels.ScoreboardItem {
 	place := int64(item.Place)
 	score := int64(item.Score)
+	firstBloodCount := int64(item.FirstBloodCount)
 	return &oapimodels.ScoreboardItem{
-		Place: &place, Score: &score,
+		Place: &place, Score: &score, FirstBloodCount: &firstBloodCount,
 		Subject: scoreSubjectModel(item.Subject, item.UserID, item.Name),
 	}
 }
@@ -593,13 +604,18 @@ func scoreboardMatrixModel(matrix *boards.ScoreboardMatrix) *oapimodels.Scoreboa
 			}
 			taskID := oapimodels.UUID(column.TaskID.String())
 			points := int64(awarded)
-			cells = append(cells, &oapimodels.ScoreboardMatrixCell{TaskUUID: &taskID, AwardedPoints: &points})
+			firstBlood := item.FirstBloodCells[column.TaskID]
+			cells = append(cells, &oapimodels.ScoreboardMatrixCell{
+				TaskUUID: &taskID, AwardedPoints: &points, FirstBlood: firstBlood,
+			})
 		}
 		place := int64(item.Place)
 		score := int64(item.Score)
 		solvedCount := int64(item.SolvedCount)
+		firstBloodCount := int64(item.FirstBloodCount)
 		items = append(items, &oapimodels.ScoreboardMatrixRow{
 			Place: &place, Score: &score, SolvedCount: &solvedCount, Cells: cells,
+			FirstBloodCount: &firstBloodCount,
 			Subject: scoreSubjectModel(item.Subject, uuid.Nil, item.Name),
 		})
 	}

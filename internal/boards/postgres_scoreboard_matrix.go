@@ -86,8 +86,11 @@ func (s *PostgresStore) ScoreboardMatrixCells(
 		return nil, err
 	}
 	rows, err := p.pool.Query(ctx, `
-		SELECT s.subject_type, s.subject_id, s.task_id, COALESCE(SUM(s.score_awarded),0)::bigint
+		SELECT s.subject_type, s.subject_id, s.task_id, COALESCE(SUM(s.score_awarded),0)::bigint,
+			bool_or(tfb.submission_id IS NOT NULL)
 		FROM submissions s
+		LEFT JOIN task_first_blood tfb ON tfb.task_id = s.task_id
+			AND tfb.subject_type = s.subject_type AND tfb.subject_id = s.subject_id
 		WHERE s.board_id=$1 AND s.status='ACCEPTED'
 		  AND s.task_id = ANY($4::uuid[])
 		  AND (s.subject_type, s.subject_id) IN (
@@ -102,7 +105,7 @@ func (s *PostgresStore) ScoreboardMatrixCells(
 	for rows.Next() {
 		var cell ScoreboardCell
 		var awarded int64
-		if err := rows.Scan(&cell.Subject.Type, &cell.Subject.ID, &cell.TaskID, &awarded); err != nil {
+		if err := rows.Scan(&cell.Subject.Type, &cell.Subject.ID, &cell.TaskID, &awarded, &cell.FirstBlood); err != nil {
 			return nil, fmt.Errorf("scan scoreboard matrix cell: %w", err)
 		}
 		cell.AwardedPoints = int(awarded)

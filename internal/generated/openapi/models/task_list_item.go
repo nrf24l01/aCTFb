@@ -34,6 +34,9 @@ type TaskListItem struct {
 	// Min Length: 1
 	ExtensionKey *string `json:"extensionKey,omitempty"`
 
+	// True when the caller (or their team, as the scoring subject) owns this task's First Blood achievement. Always visible to the owner; never set for others.
+	FirstBloodOwn bool `json:"firstBloodOwn,omitempty"`
+
 	// instance required
 	// Required: true
 	InstanceRequired *bool `json:"instanceRequired"`

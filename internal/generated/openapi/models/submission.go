@@ -28,6 +28,9 @@ type Submission struct {
 	// Required: true
 	Files []*FileRef `json:"files"`
 
+	// True when this accepted submission claimed the task's First Blood achievement. Only ever true for FLAG verdicts; manual and extension verdicts are excluded.
+	FirstBlood bool `json:"firstBlood,omitempty"`
+
 	// message
 	// Max Length: 2000
 	Message *string `json:"message,omitempty"`

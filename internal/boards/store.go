@@ -42,6 +42,7 @@ type Store interface {
 	SetTasksVisibility(ctx context.Context, boardID, moduleID uuid.UUID, taskIDs []uuid.UUID, visible bool, audit AuditEventParams) (int, error)
 	TaskAnswerHashes(ctx context.Context, taskID uuid.UUID) ([]string, error)
 	TaskAcceptedCount(ctx context.Context, taskID uuid.UUID) (int, error)
+	TaskFirstBlood(ctx context.Context, taskID uuid.UUID) (*TaskFirstBlood, error)
 	UserSolvedTask(ctx context.Context, userID, taskID uuid.UUID) (bool, error)
 	AllBoardTasks(ctx context.Context, boardID uuid.UUID) ([]Task, error)
 	// TaskProgressByModule aggregates visible-task totals and the subject's

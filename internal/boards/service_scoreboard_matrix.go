@@ -79,7 +79,7 @@ func (s *Service) GetScoreboardMatrix(
 	if err != nil {
 		return nil, err
 	}
-	cells, err := s.scoreboardMatrixCells(ctx, boardID, rows, columns)
+	cells, firstBloodMarks, err := s.scoreboardMatrixCells(ctx, boardID, rows, columns)
 	if err != nil {
 		return nil, err
 	}
@@ -99,11 +99,13 @@ func (s *Service) GetScoreboardMatrix(
 	for index := range rows {
 		item := rows[index]
 		result.Items = append(result.Items, ScoreboardMatrixRow{
-			Place:   item.Place,
-			Subject: item.Subject,
-			Name:    item.Name,
-			Score:   item.Score,
-			Cells:   cells[subjectKey(item.Subject)],
+			Place:           item.Place,
+			Subject:         item.Subject,
+			Name:            item.Name,
+			Score:           item.Score,
+			FirstBloodCount: item.FirstBloodCount,
+			Cells:           cells[subjectKey(item.Subject)],
+			FirstBloodCells: firstBloodMarks[subjectKey(item.Subject)],
 		})
 	}
 	// solvedCount counts only the returned visible columns, so it is computed
@@ -155,16 +157,18 @@ func (s *Service) scoreboardMatrixColumns(
 
 // scoreboardMatrixCells batches the accepted cells for exactly the returned row
 // page and returned column page. It is one store query, never one per subject or
-// per cell, and it queries accepted cells rather than submission bodies.
+// per cell, and it queries accepted cells rather than submission bodies. The
+// First Blood mark rides along on the same row map.
 func (s *Service) scoreboardMatrixCells(
 	ctx context.Context,
 	boardID uuid.UUID,
 	rows []ScoreboardItem,
 	columns []ScoreboardColumn,
-) (map[string]map[uuid.UUID]int, error) {
+) (map[string]map[uuid.UUID]int, map[string]map[uuid.UUID]bool, error) {
 	cells := make(map[string]map[uuid.UUID]int, len(rows))
+	firstBlood := make(map[string]map[uuid.UUID]bool, len(rows))
 	if len(rows) == 0 || len(columns) == 0 {
-		return cells, nil
+		return cells, firstBlood, nil
 	}
 	subjects := make([]ScoreSubject, 0, len(rows))
 	taskIDs := make([]uuid.UUID, 0, len(columns))
@@ -176,16 +180,22 @@ func (s *Service) scoreboardMatrixCells(
 	}
 	accepted, err := s.store.ScoreboardMatrixCells(ctx, boardID, subjects, taskIDs)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	for _, cell := range accepted {
 		key := subjectKey(cell.Subject)
 		if cells[key] == nil {
 			cells[key] = make(map[uuid.UUID]int)
 		}
+		if firstBlood[key] == nil {
+			firstBlood[key] = make(map[uuid.UUID]bool)
+		}
 		cells[key][cell.TaskID] = cell.AwardedPoints
+		if cell.FirstBlood {
+			firstBlood[key][cell.TaskID] = true
+		}
 	}
-	return cells, nil
+	return cells, firstBlood, nil
 }
 
 // normalizeMatrixColumns applies the matrix column defaults and bounds for

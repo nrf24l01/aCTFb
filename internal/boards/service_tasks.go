@@ -126,6 +126,27 @@ func (s *Service) GetTask(ctx context.Context, principal authorization.Principal
 	if count, err := s.store.TaskAcceptedCount(ctx, taskID); err == nil {
 		task.SolvesCount = count
 	}
+	// V4 First Blood: the caller's own achievement is always safe to expose.
+	// The owner identity is only revealed while the board's rating is public,
+	// mirroring the scoreboard visibility policy.
+	if info, fbErr := s.store.TaskFirstBlood(ctx, taskID); fbErr != nil {
+		return nil, fbErr
+	} else if info != nil {
+		if info.SubjectType == SubjectTypeUser && info.UserID == principal.UserID {
+			task.FirstBloodOwn = true
+		} else if info.SubjectType == SubjectTypeTeam {
+			if fbTeam, teamErr := s.store.ResolveSubject(ctx, boardID, principal.UserID); teamErr == nil &&
+				fbTeam.Type == SubjectTypeTeam && fbTeam.ID == info.SubjectID {
+				task.FirstBloodOwn = true
+			}
+		}
+		if board.RatingVisibility == RatingPublic {
+			name := info.SubjectName
+			task.FirstBloodSubjectName = &name
+		}
+		awardedAt := info.AwardedAt
+		task.FirstBloodAt = &awardedAt
+	}
 	return task, nil
 }
 
