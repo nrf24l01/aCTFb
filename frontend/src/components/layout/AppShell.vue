@@ -157,7 +157,7 @@ async function completeSignOut() {
   </div>
 
   <div v-else class="min-h-dvh bg-black">
-    <header class="sticky top-0 z-30 flex items-stretch border-b border-border bg-background" :class="participant ? 'h-14' : 'h-12 max-md:h-14'">
+    <header class="sticky top-0 z-30 flex flex-wrap items-stretch border-b border-border bg-background" :class="participant ? 'min-h-14' : 'h-12 max-md:h-14'">
       <Sheet v-model:open="mobileOpen">
         <SheetTrigger as-child>
           <Button variant="ghost" class="h-full w-12 shrink-0 rounded-none border-r border-border md:hidden" aria-label="Open navigation">
@@ -206,7 +206,16 @@ async function completeSignOut() {
       <RouterLink :to="participant ? '/boards' : '/'" class="flex shrink-0 items-center px-4 font-bold tracking-wider" :class="participant ? 'w-auto' : 'w-[212px] border-r border-border max-md:w-auto max-md:border-r-0'">
         aCTFb
       </RouterLink>
-      <ParticipantHeader v-if="participant" :authenticated="state.status === 'authenticated'" :principal-uuid="state.user?.uuid" @context="participantBoard = $event" />
+      <!-- V4 mobile shell: board context and module switcher drop to their own
+           full-width row below the Menu | aCTFb | Account top bar, so names
+           stay meaningfully readable. -->
+      <div
+        v-if="participant"
+        class="max-md:order-last max-md:basis-full max-md:w-full md:contents"
+        data-slot="participant-context-row"
+      >
+        <ParticipantHeader :authenticated="state.status === 'authenticated'" :principal-uuid="state.user?.uuid" @context="participantBoard = $event" />
+      </div>
 
       <div class="flex min-w-0 items-center justify-end gap-2 px-2" :class="participant ? 'shrink-0' : 'flex-1'">
         <AccountMenu

@@ -80,9 +80,9 @@ function selectModule(value: unknown) {
 </script>
 
 <template>
-  <nav class="flex min-w-0 flex-1 items-center gap-3" aria-label="Participant context">
+  <nav class="flex min-w-0 flex-1 flex-col items-stretch gap-1 px-2 pb-2 md:flex-row md:items-center md:gap-3 md:px-0 md:pb-0" aria-label="Participant context">
     <Select :model-value="board?.uuid ?? '__all__'" @update:model-value="selectBoard">
-      <SelectTrigger aria-label="Switch board" :title="board?.name ?? 'All boards'" class="h-9 min-w-0 max-w-44 flex-1 border-transparent bg-transparent px-2 sm:max-w-64 sm:flex-none">
+      <SelectTrigger aria-label="Switch board" :title="board?.name ?? 'All boards'" class="h-10 w-full border-border md:h-9 md:w-auto md:min-w-0 md:max-w-64 md:border-transparent md:bg-transparent md:px-2">
         <SelectValue placeholder="All boards" />
       </SelectTrigger>
       <SelectContent>
@@ -92,7 +92,7 @@ function selectModule(value: unknown) {
       </SelectContent>
     </Select>
     <Select v-if="modules.length" :model-value="String(route.params.moduleUuid ?? '')" @update:model-value="selectModule">
-      <SelectTrigger aria-label="Switch module" class="h-9 min-w-0 max-w-44 flex-1 sm:max-w-64 sm:flex-none">
+      <SelectTrigger aria-label="Switch module" class="h-10 w-full border-border md:h-9 md:w-auto md:min-w-0 md:max-w-64">
         <SelectValue placeholder="Choose module" />
       </SelectTrigger>
       <SelectContent>
@@ -102,7 +102,7 @@ function selectModule(value: unknown) {
     <RouterLink
       v-if="board?.rating.visibility === 'PUBLIC'"
       :to="`/boards/${board.uuid}/scoreboard`"
-      class="hidden shrink-0 text-sm hover:underline md:block"
+      class="inline-flex min-h-10 items-center text-sm hover:underline"
     >Scoreboard</RouterLink>
   </nav>
 </template>

@@ -295,10 +295,10 @@ async function onAttachmentsChanged() {
 
       <div
         v-if="tasksLoading || taskTotal > 0"
-        class="flex flex-wrap items-center gap-2 border-b border-border px-3 py-2"
+        class="flex flex-col gap-2 border-b border-border px-3 py-2 sm:flex-row sm:flex-wrap sm:items-center"
         data-slot="studio-task-toolbar"
       >
-        <div class="relative min-w-0 flex-1 sm:max-w-xs">
+        <div class="relative w-full sm:max-w-xs">
           <label for="studio-task-search" class="sr-only">Search tasks in this module</label>
           <SearchIcon
             aria-hidden="true"
@@ -313,45 +313,47 @@ async function onAttachmentsChanged() {
             class="h-9 pl-8"
           />
         </div>
-        <div>
-          <label for="studio-task-category" class="sr-only">Category</label>
-          <select
-            id="studio-task-category"
-            :value="filters.category"
-            class="h-9 max-w-[12rem] border border-border bg-background px-2 text-sm"
-            @change="setCategory(($event.target as HTMLSelectElement).value)"
+        <div class="flex flex-wrap items-center gap-2">
+          <div>
+            <label for="studio-task-category" class="sr-only">Category</label>
+            <select
+              id="studio-task-category"
+              :value="filters.category"
+              class="h-9 max-w-[12rem] border border-border bg-background px-2 text-sm"
+              @change="setCategory(($event.target as HTMLSelectElement).value)"
+            >
+              <option value="">All categories</option>
+              <option v-for="category in categories" :key="category" :value="category">
+                {{ category }}
+              </option>
+            </select>
+          </div>
+          <div>
+            <label for="studio-task-state" class="sr-only">Publication state</label>
+            <select
+              id="studio-task-state"
+              :value="filters.publication"
+              class="h-9 border border-border bg-background px-2 text-sm"
+              @change="setPublication(($event.target as HTMLSelectElement).value as StudioTaskPublicationFilter)"
+            >
+              <option v-for="value in publicationOptions" :key="value" :value="value">
+                {{ studioTaskPublicationFilterLabel(value) }}
+              </option>
+            </select>
+          </div>
+          <Button v-if="hasFilters" variant="ghost" size="sm" @click="clearFilters()">
+            Clear filters
+          </Button>
+          <p
+            v-if="hasFilters"
+            class="text-xs text-muted-foreground"
+            role="status"
+            data-test="studio-result-count"
           >
-            <option value="">All categories</option>
-            <option v-for="category in categories" :key="category" :value="category">
-              {{ category }}
-            </option>
-          </select>
+            {{ resultLabel }}
+          </p>
+          <p v-else-if="tasksRefreshing" class="text-xs text-muted-foreground" role="status">Refreshing…</p>
         </div>
-        <div>
-          <label for="studio-task-state" class="sr-only">Publication state</label>
-          <select
-            id="studio-task-state"
-            :value="filters.publication"
-            class="h-9 border border-border bg-background px-2 text-sm"
-            @change="setPublication(($event.target as HTMLSelectElement).value as StudioTaskPublicationFilter)"
-          >
-            <option v-for="value in publicationOptions" :key="value" :value="value">
-              {{ studioTaskPublicationFilterLabel(value) }}
-            </option>
-          </select>
-        </div>
-        <Button v-if="hasFilters" variant="ghost" size="sm" @click="clearFilters()">
-          Clear filters
-        </Button>
-        <p
-          v-if="hasFilters"
-          class="text-xs text-muted-foreground"
-          role="status"
-          data-test="studio-result-count"
-        >
-          {{ resultLabel }}
-        </p>
-        <p v-else-if="tasksRefreshing" class="text-xs text-muted-foreground" role="status">Refreshing…</p>
       </div>
 
       <div v-if="tasksLoading" class="px-4 py-4">
