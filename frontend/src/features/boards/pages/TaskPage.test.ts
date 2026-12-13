@@ -115,7 +115,7 @@ async function mountPage() {
     global: {
       stubs: {
         RouterLink: { props: ['to'], template: '<a><slot /></a>' },
-        FlagSubmitForm: { name: 'FlagSubmitForm', template: '<form data-test="flag-form" />' },
+        SubmissionDock: { name: 'SubmissionDock', template: '<section data-slot="submission-dock"><form data-test="flag-form" /></section>' },
         ManualSubmissionForm: { template: '<form data-test="manual-form" />' },
         InstancePanel: { template: '<div data-test="instance-panel" />' },
       },
@@ -168,7 +168,7 @@ describe('TaskPage staff preview', () => {
       code: 'MODULE_NOT_AVAILABLE', message: 'Module not available',
       traceId: '', timestamp: '', path: '',
     }))
-    wrapper.findComponent({ name: 'FlagSubmitForm' }).vm.$emit('submitted', { status: 'ACCEPTED' })
+    wrapper.findComponent({ name: 'SubmissionDock' }).vm.$emit('submitted', { status: 'ACCEPTED' })
     await flushPromises()
     expect(wrapper.text()).toContain('Could not load task')
     expect(wrapper.find('[data-test="flag-form"]').exists()).toBe(false)
@@ -225,7 +225,7 @@ describe('TaskPage V4 challenge dialog regions', () => {
       global: {
         stubs: {
           RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' },
-          FlagSubmitForm: { name: 'FlagSubmitForm', template: '<form data-test="flag-form" />' },
+          SubmissionDock: { name: 'SubmissionDock', template: '<section data-slot="submission-dock"><form data-test="flag-form" /></section>' },
           ManualSubmissionForm: { template: '<form data-test="manual-form" />' },
           InstancePanel: { template: '<div data-test="instance-panel" />' },
         },
@@ -263,8 +263,8 @@ describe('TaskPage V4 challenge dialog regions', () => {
     getMyPermissions.mockResolvedValue(permissions)
     const wrapper = await mountDialog()
     const dock = wrapper.get('[data-slot="submission-dock"]')
-    // The dock is a separate darker semantic surface with a top separator.
-    expect(dock.classes().join(' ')).toMatch(/submission-dock/)
+    // The dock is a distinct region holding the composer; the surface styling
+    // itself is contracted in SubmissionDock's own suite.
     expect(dock.find('form[data-test="flag-form"]').exists()).toBe(true)
     wrapper.unmount()
   })
@@ -326,7 +326,7 @@ describe('TaskPage description rendering', () => {
 })
 
 describe('TaskPage desktop workspace regions', () => {
-  it('keeps the description in the main column, participation in the rail and history below the workspace', async () => {
+  it('keeps the description in the main column, the dock in the rail and no duplicate history for FLAG', async () => {
     getBoard.mockResolvedValue({ ...board, joined: true, preview: false, canParticipate: true })
     getModule.mockResolvedValue({ ...moduleItem, preview: false, canParticipate: true })
     getTask.mockResolvedValue({ ...task, preview: false, canParticipate: true })
@@ -335,16 +335,17 @@ describe('TaskPage desktop workspace regions', () => {
     const workspace = wrapper.get('[data-slot="workspace"]')
     const main = workspace.get('[data-slot="workspace-main"]')
     const aside = workspace.get('[data-slot="workspace-aside"]')
-    const history = wrapper.get('#history-heading')
 
-    expect(main.find('section[aria-label="Task description"]').exists()).toBe(true)
+    expect(main.find('[data-slot="challenge-content"]').exists()).toBe(true)
     expect(aside.find('[data-test="flag-form"]').exists()).toBe(true)
+    // The FLAG dock owns the compact history; the generic table is gone.
     expect(workspace.find('#history-heading').exists()).toBe(false)
     expect(
       main.element.compareDocumentPosition(aside.element) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy()
     expect(
-      workspace.element.compareDocumentPosition(history.element) & Node.DOCUMENT_POSITION_FOLLOWING,
+      main.element.compareDocumentPosition(workspace.get('[data-slot="workspace-aside"]').element) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy()
 
     wrapper.unmount()
@@ -387,7 +388,7 @@ describe('TaskPage student outcome presentation', () => {
   it('renders the history heading once and labels the table for assistive technology', async () => {
     getBoard.mockResolvedValue({ ...board, joined: true, preview: false, canParticipate: true })
     getModule.mockResolvedValue({ ...moduleItem, preview: false, canParticipate: true })
-    getTask.mockResolvedValue({ ...task, preview: false, canParticipate: true })
+    getTask.mockResolvedValue({ ...task, type: 'MANUAL', preview: false, canParticipate: true })
     listMySubmissions.mockResolvedValue({
       items: [
         {
@@ -424,7 +425,7 @@ describe('TaskPage standalone and overlay variants', () => {
       global: {
         stubs: {
           RouterLink: { props: ['to'], template: '<a><slot /></a>' },
-          FlagSubmitForm: { name: 'FlagSubmitForm', template: '<form data-test="flag-form" />' },
+          SubmissionDock: { name: 'SubmissionDock', template: '<section data-slot="submission-dock"><form data-test="flag-form" /></section>' },
           InstancePanel: { template: '<div data-test="instance-panel" />' },
           ...stubs,
         },
@@ -542,8 +543,8 @@ describe('TaskPage standalone and overlay variants', () => {
     delete (useRoute().params as Record<string, unknown>).taskUuid
 
     const wrapper = mountOverlay('task-1', {
-      FlagSubmitForm: {
-        name: 'FlagSubmitForm',
+      SubmissionDock: {
+        name: 'SubmissionDock',
         template: '<form data-test="flag-form"><input aria-label="flag" /></form>',
       },
     })

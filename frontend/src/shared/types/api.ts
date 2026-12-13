@@ -303,6 +303,8 @@ export interface Submission {
   text?: string | null
   files: FileRef[]
   scoreAwarded?: number | null
+  /** True when this accepted submission claimed the task's First Blood. */
+  firstBlood?: boolean
   createdAt: string
   reviewedAt?: string | null
   message?: string | null

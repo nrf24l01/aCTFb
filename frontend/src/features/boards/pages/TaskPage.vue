@@ -12,7 +12,7 @@ import PageContainer from '@/components/layout/PageContainer.vue'
 import StatusPill from '@/components/layout/StatusPill.vue'
 import ChallengeHeader from '@/features/boards/components/challenge/ChallengeHeader.vue'
 import ChallengeContent from '@/features/boards/components/challenge/ChallengeContent.vue'
-import FlagSubmitForm from '@/features/boards/components/FlagSubmitForm.vue'
+import SubmissionDock from '@/features/boards/components/challenge/SubmissionDock.vue'
 import ManualSubmissionForm from '@/features/boards/components/ManualSubmissionForm.vue'
 import InstancePanel from '@/features/instances/components/InstancePanel.vue'
 import SubmissionHistory from '@/features/boards/components/SubmissionHistory.vue'
@@ -390,19 +390,17 @@ watch([boardUuid, moduleUuid, taskUuid, accountKey], (_next, previous) => {
 
           <div v-if="hasAside" class="workspace-aside space-y-4" data-slot="workspace-aside">
             <template v-if="isParticipant">
-              <section
+              <SubmissionDock
                 v-if="task.type === 'FLAG'"
                 :key="task.uuid"
-                data-slot="submission-dock"
-                class="submission-dock"
-              >
-                <FlagSubmitForm
-                  :board-uuid="boardUuid"
-                  :module-uuid="moduleUuid"
-                  :task="task"
-                  @submitted="onSubmitted"
-                />
-              </section>
+                :board-uuid="boardUuid"
+                :module-uuid="moduleUuid"
+                :task="task"
+                :submissions="submissions"
+                :history-loading="historyLoading"
+                @submitted="onSubmitted"
+                @reconcile="refreshTask"
+              />
               <p v-else-if="!isManualReview" class="text-sm text-muted-foreground">
                 Use the module-specific workflow for this task.
               </p>
@@ -420,7 +418,7 @@ watch([boardUuid, moduleUuid, taskUuid, accountKey], (_next, previous) => {
           </div>
         </div>
 
-        <section v-if="isParticipant" class="mt-6" aria-labelledby="history-heading">
+        <section v-if="isParticipant && task.type !== 'FLAG'" class="mt-6" aria-labelledby="history-heading">
           <h2 id="history-heading" class="mb-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
             Your submissions
           </h2>
@@ -450,24 +448,9 @@ watch([boardUuid, moduleUuid, taskUuid, accountKey], (_next, previous) => {
 
 <style scoped>
 /*
- * The dock is a distinct, visibly darker semantic surface with a clear top
- * separator and generous internal padding (V4 §3). It exists in both the
- * overlay and the standalone page; the composer inside it comes from the same
- * shared component, so verdict behavior cannot diverge.
+ * The dock component owns its own surface; the overlay body simply scrolls
+ * around it.
  */
-.submission-dock {
-  border-top: 1px solid var(--submission-dock-border);
-  background-color: var(--submission-dock-bg);
-  padding: 1.25rem;
-  border-radius: var(--radius);
-  border-bottom: 1px solid var(--submission-dock-border);
-}
-
-@media (min-width: 640px) {
-  .submission-dock {
-    padding: 1.5rem;
-  }
-}
 
 /*
  * The overlay header is programmatically focused on open. It is a heading, not
