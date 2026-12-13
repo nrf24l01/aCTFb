@@ -287,6 +287,52 @@ describe('TaskPage V4 challenge dialog regions', () => {
   })
 })
 
+describe('TaskPage V4 standalone FLAG layout', () => {
+  it('uses one centered reading column for ordinary FLAG tasks', async () => {
+    getBoard.mockResolvedValue({ ...board, joined: true, preview: false, canParticipate: true })
+    getModule.mockResolvedValue({ ...moduleItem, preview: false, canParticipate: true })
+    getTask.mockResolvedValue({ ...task, preview: false, canParticipate: true })
+    const wrapper = await mountPage()
+
+    const column = wrapper.get('[data-slot="standalone-column"]')
+    // Nav, header, content, dock order; no two-column workspace.
+    expect(wrapper.find('[data-slot="workspace"]').exists()).toBe(false)
+    expect(wrapper.find('[data-slot="workspace-aside"]').exists()).toBe(false)
+    expect(column.find('[data-slot="challenge-content"]').exists()).toBe(true)
+    expect(column.find('[data-slot="submission-dock"]').exists()).toBe(true)
+    // The dock follows the content, never beside it.
+    expect(
+      column.element.compareDocumentPosition(column.get('[data-slot="submission-dock"]').element) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+    wrapper.unmount()
+  })
+
+  it('constrains the reading surface to the 760–1000px band in CSS', () => {
+    const source = readFileSync(resolve(process.cwd(), 'src/features/boards/pages/TaskPage.vue'), 'utf8')
+    expect(source).toMatch(/\.standalone-column \{[^}]*max-width: 60rem;/)
+    expect(source).toMatch(/\.standalone-column \{[^}]*margin-inline: auto;/)
+  })
+
+  it('keeps the purpose-built workspace for runtime tasks', async () => {
+    getBoard.mockResolvedValue({ ...board, joined: true, preview: false, canParticipate: true })
+    getModule.mockResolvedValue({ ...moduleItem, preview: false, canParticipate: true })
+    getTask.mockResolvedValue({
+      ...task,
+      type: 'INSTANCE',
+      preview: false,
+      canParticipate: true,
+      instanceRequired: true,
+      instance: { required: true, status: 'NOT_CREATED', canStart: true },
+    })
+    const wrapper = await mountPage()
+
+    expect(wrapper.find('[data-slot="workspace"]').exists()).toBe(true)
+    expect(wrapper.find('[data-slot="workspace-aside"]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+})
+
 describe('TaskPage description rendering', () => {
   it('renders the description through the Markdown token styles', async () => {
     getTask.mockResolvedValue({
@@ -326,38 +372,31 @@ describe('TaskPage description rendering', () => {
 })
 
 describe('TaskPage desktop workspace regions', () => {
-  it('keeps the description in the main column, the dock in the rail and no duplicate history for FLAG', async () => {
+  it('keeps the FLAG dock in the reading column with no duplicate history', async () => {
     getBoard.mockResolvedValue({ ...board, joined: true, preview: false, canParticipate: true })
     getModule.mockResolvedValue({ ...moduleItem, preview: false, canParticipate: true })
     getTask.mockResolvedValue({ ...task, preview: false, canParticipate: true })
     const wrapper = await mountPage()
 
-    const workspace = wrapper.get('[data-slot="workspace"]')
-    const main = workspace.get('[data-slot="workspace-main"]')
-    const aside = workspace.get('[data-slot="workspace-aside"]')
-
-    expect(main.find('[data-slot="challenge-content"]').exists()).toBe(true)
-    expect(aside.find('[data-test="flag-form"]').exists()).toBe(true)
+    const column = wrapper.get('[data-slot="standalone-column"]')
+    expect(column.find('[data-slot="challenge-content"]').exists()).toBe(true)
+    expect(column.find('[data-test="flag-form"]').exists()).toBe(true)
     // The FLAG dock owns the compact history; the generic table is gone.
-    expect(workspace.find('#history-heading').exists()).toBe(false)
+    expect(wrapper.find('#history-heading').exists()).toBe(false)
     expect(
-      main.element.compareDocumentPosition(aside.element) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy()
-    expect(
-      main.element.compareDocumentPosition(workspace.get('[data-slot="workspace-aside"]').element) &
+      column.element.compareDocumentPosition(column.get('[data-slot="submission-dock"]').element) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy()
 
     wrapper.unmount()
   })
 
-  it('keeps the preview explanation in the rail without participant controls or history', async () => {
+  it('keeps the preview explanation without participant controls or history', async () => {
     const wrapper = await mountPage()
 
-    const aside = wrapper.get('[data-slot="workspace-aside"]')
-    expect(aside.text()).toContain('Submission and instance actions are available after joining the board.')
-    expect(aside.find('[data-test="flag-form"]').exists()).toBe(false)
-    expect(aside.find('[data-test="instance-panel"]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('Organizer preview')
+    expect(wrapper.find('[data-test="flag-form"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="instance-panel"]').exists()).toBe(false)
     expect(wrapper.find('#history-heading').exists()).toBe(false)
     expect(listMySubmissions).not.toHaveBeenCalled()
 

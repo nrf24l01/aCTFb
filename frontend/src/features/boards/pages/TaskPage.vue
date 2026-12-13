@@ -84,8 +84,9 @@ const canEdit = computed(
     canManageModuleTasks(permissions.value, moduleUuid.value),
 )
 const isManualReview = computed(() => task.value?.type === 'MANUAL' || task.value?.type === 'INSTANCE')
+const isFlagTask = computed(() => task.value?.type === 'FLAG')
 const hasRuntime = computed(() => task.value?.type === 'INSTANCE' || task.value?.instance.required === true)
-const hasAside = computed(() => task.value?.type === 'FLAG' || hasRuntime.value)
+const hasAside = computed(() => hasRuntime.value)
 
 /** Focus target: the ChallengeHeader title, or the loading fallback heading. */
 const challengeHeading = ref<{ focus: (options?: FocusOptions) => void } | null>(null)
@@ -372,7 +373,29 @@ watch([boardUuid, moduleUuid, taskUuid, accountKey], (_next, previous) => {
           <AlertDescription>The board, module or schedule does not allow submissions right now.</AlertDescription>
         </Alert>
 
-        <div :class="hasAside ? 'workspace-layout workspace-layout--task' : 'space-y-6'" data-slot="workspace">
+        <!-- V4: ordinary FLAG tasks read in one centered column — content, then
+             the dock below it. Runtime and specialized tasks keep the
+             purpose-built workspace. -->
+        <div v-if="isFlagTask" data-slot="standalone-column" class="standalone-column">
+          <ChallengeContent :task="task" @download="downloadAttachment" />
+          <SubmissionDock
+            v-if="isParticipant"
+            :key="task.uuid"
+            class="mt-6"
+            :board-uuid="boardUuid"
+            :module-uuid="moduleUuid"
+            :task="task"
+            :submissions="submissions"
+            :history-loading="historyLoading"
+            @submitted="onSubmitted"
+            @reconcile="refreshTask"
+          />
+          <p v-else class="mt-6 text-sm text-muted-foreground">
+            Submission is available after joining the board.
+          </p>
+        </div>
+
+        <div v-else :class="hasAside ? 'workspace-layout workspace-layout--task' : 'space-y-6'" data-slot="workspace">
           <div class="workspace-main space-y-6" data-slot="workspace-main">
             <ChallengeContent :task="task" @download="downloadAttachment" />
 
@@ -390,18 +413,7 @@ watch([boardUuid, moduleUuid, taskUuid, accountKey], (_next, previous) => {
 
           <div v-if="hasAside" class="workspace-aside space-y-4" data-slot="workspace-aside">
             <template v-if="isParticipant">
-              <SubmissionDock
-                v-if="task.type === 'FLAG'"
-                :key="task.uuid"
-                :board-uuid="boardUuid"
-                :module-uuid="moduleUuid"
-                :task="task"
-                :submissions="submissions"
-                :history-loading="historyLoading"
-                @submitted="onSubmitted"
-                @reconcile="refreshTask"
-              />
-              <p v-else-if="!isManualReview" class="text-sm text-muted-foreground">
+              <p v-if="!isManualReview" class="text-sm text-muted-foreground">
                 Use the module-specific workflow for this task.
               </p>
               <InstancePanel
@@ -448,9 +460,14 @@ watch([boardUuid, moduleUuid, taskUuid, accountKey], (_next, previous) => {
 
 <style scoped>
 /*
- * The dock component owns its own surface; the overlay body simply scrolls
- * around it.
+ * V4 standalone FLAG layout: one centered reading column of 760–1000px —
+ * header, challenge content, then the dock below. The overlay reuses the same
+ * column inside its constrained body, so both variants share one structure.
  */
+.standalone-column {
+  max-width: 60rem;
+  margin-inline: auto;
+}
 
 /*
  * The overlay header is programmatically focused on open. It is a heading, not
