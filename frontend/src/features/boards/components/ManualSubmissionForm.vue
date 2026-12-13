@@ -17,6 +17,12 @@ const props = defineProps<{
   boardUuid: string
   moduleUuid: string
   task: Task
+  /**
+   * The authorized caller's own latest review state from the authoritative
+   * history, so a returning participant sees the real state instead of an
+   * unexplained empty composer.
+   */
+  ownReviewStatus?: 'PENDING_REVIEW' | 'REJECTED' | null
 }>()
 
 const emit = defineEmits<{ (event: 'submitted', submission: Submission): void }>()
@@ -72,6 +78,16 @@ const outcomeTone = computed(() => {
   if (verdict.value?.status === 'ACCEPTED') return 'text-status-success-ink'
   if (verdict.value?.status === 'REJECTED') return 'text-love'
   return 'text-gold'
+})
+
+/**
+ * The resting review state from the authoritative history: a returning
+ * participant sees the real review state instead of an unexplained empty
+ * composer. A fresh verdict always wins over the resting state.
+ */
+const restingReviewState = computed<'PENDING_REVIEW' | 'REJECTED' | null>(() => {
+  if (verdict.value || props.task.solved) return null
+  return props.ownReviewStatus ?? null
 })
 
 function validate(): string | undefined {
@@ -155,6 +171,28 @@ async function retry() {
       Submit for review
     </h2>
     <div class="space-y-4">
+      <!-- V4: a returning participant sees the real review state prominently,
+           with the honest resubmission policy, instead of an empty composer. -->
+      <Alert
+        v-if="restingReviewState === 'PENDING_REVIEW'"
+        class="rounded-none border-status-attention-border bg-status-attention-surface"
+        data-test="manual-review-state"
+      >
+        <AlertTitle>Waiting for review</AlertTitle>
+        <AlertDescription>
+          A reviewer decides each submission separately. You can submit another report at any time.
+        </AlertDescription>
+      </Alert>
+      <Alert
+        v-else-if="restingReviewState === 'REJECTED'"
+        class="rounded-none border-status-error-border bg-status-error-surface"
+        data-test="manual-review-state"
+      >
+        <AlertTitle>Changes requested</AlertTitle>
+        <AlertDescription>
+          The reviewer left a message in Your submissions. Revise and submit again when ready.
+        </AlertDescription>
+      </Alert>
       <Alert v-if="outcome" class="border-0 bg-transparent px-0 py-0" :class="outcomeTone">
         <AlertTitle>{{ outcome }}</AlertTitle>
       </Alert>

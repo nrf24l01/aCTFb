@@ -366,6 +366,13 @@ defineExpose({ refreshProgress })
                 <span class="module-task-group__label">{{ group.label }}</span>
                 <span class="module-task-group__count">{{ group.tasks.length }}</span>
                 <span class="sr-only">tasks</span>
+                <span
+                  class="module-task-group__progress"
+                  data-slot="category-progress"
+                  :aria-label="`${group.tasks.filter((task) => task.solved).length} of ${group.tasks.length} solved in ${group.label}`"
+                >
+                  {{ group.tasks.filter((task) => task.solved).length }}/{{ group.tasks.length }} solved
+                </span>
               </h3>
               <ul class="module-task-grid">
                 <li v-for="task in group.tasks" :key="task.uuid" class="module-task-grid__item">
@@ -499,6 +506,15 @@ defineExpose({ refreshProgress })
   line-height: 1.625rem;
   color: var(--foreground);
   scroll-margin-top: 6.5rem;
+}
+
+.module-task-group__progress {
+  margin-left: auto;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: var(--muted-foreground);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .module-task-group__heading:focus,

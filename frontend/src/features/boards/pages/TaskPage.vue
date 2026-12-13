@@ -88,6 +88,17 @@ const isFlagTask = computed(() => task.value?.type === 'FLAG')
 const hasRuntime = computed(() => task.value?.type === 'INSTANCE' || task.value?.instance.required === true)
 const hasAside = computed(() => hasRuntime.value)
 
+/**
+ * The caller's own latest review state from the authoritative history (the
+ * server returns submissions newest first). Solved tasks carry no resting
+ * review state.
+ */
+const ownReviewStatus = computed<'PENDING_REVIEW' | 'REJECTED' | null>(() => {
+  if (task.value?.solved) return null
+  const latest = submissions.value[0]?.status
+  return latest === 'PENDING_REVIEW' || latest === 'REJECTED' ? latest : null
+})
+
 /** Focus target: the ChallengeHeader title, or the loading fallback heading. */
 const challengeHeading = ref<{ focus: (options?: FocusOptions) => void } | null>(null)
 const fallbackHeading = ref<HTMLElement | null>(null)
@@ -406,6 +417,7 @@ watch([boardUuid, moduleUuid, taskUuid, accountKey], (_next, previous) => {
               :board-uuid="boardUuid"
               :module-uuid="moduleUuid"
               :task="task"
+              :own-review-status="ownReviewStatus"
               :class="isDialog ? '' : 'max-w-4xl'"
               @submitted="onSubmitted"
             />

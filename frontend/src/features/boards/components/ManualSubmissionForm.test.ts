@@ -47,11 +47,37 @@ function pendingReview(): Submission {
   }
 }
 
-function mountForm() {
+function mountForm(props: Record<string, unknown> = {}) {
   return mount(ManualSubmissionForm, {
-    props: { boardUuid: 'board-1', moduleUuid: 'module-1', task },
+    props: { boardUuid: 'board-1', moduleUuid: 'module-1', task, ...props },
   })
 }
+
+describe('ManualSubmissionForm V4 review state', () => {
+  it('shows the prominent pending state with the resubmission policy on load', () => {
+    const wrapper = mountForm({ ownReviewStatus: 'PENDING_REVIEW' })
+    const state = wrapper.get('[data-test="manual-review-state"]')
+    expect(state.text()).toContain('Waiting for review')
+    expect(state.text()).toContain('submit another report')
+    // The composer stays usable for the next submission.
+    expect(wrapper.find('#manual-submission-text').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('shows the rejected state and points at the reviewer message', () => {
+    const wrapper = mountForm({ ownReviewStatus: 'REJECTED' })
+    const state = wrapper.get('[data-test="manual-review-state"]')
+    expect(state.text()).toContain('Changes requested')
+    expect(state.text()).toContain('Your submissions')
+    wrapper.unmount()
+  })
+
+  it('shows no resting state without own review history', () => {
+    const wrapper = mountForm()
+    expect(wrapper.find('[data-test="manual-review-state"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+})
 
 const draft = 'x'.repeat(120)
 
