@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { ExternalLinkIcon } from '@lucide/vue'
+import { DropletIcon, ExternalLinkIcon } from '@lucide/vue'
 import { DialogTitle } from '@/components/ui/dialog'
 import type { Task } from '@/shared/types/api'
 
@@ -41,6 +41,15 @@ defineExpose({ focus })
           </h2>
         </DialogTitle>
         <p class="mt-1 text-sm font-semibold text-foreground tabular-nums">{{ pointsLabel }}</p>
+        <p
+          v-if="task.firstBloodOwn || task.firstBloodSubjectName"
+          data-slot="challenge-first-blood"
+          class="challenge-header__first-blood"
+        >
+          <DropletIcon aria-hidden="true" class="size-3.5 shrink-0" />
+          <span v-if="task.firstBloodOwn">Your first blood</span>
+          <span v-else-if="task.firstBloodSubjectName">First blood by {{ task.firstBloodSubjectName }}</span>
+        </p>
       </div>
       <a
         :href="standaloneHref"
@@ -83,6 +92,20 @@ defineExpose({ focus })
 .challenge-header__title:focus,
 .challenge-header__title:focus-visible {
   outline: none;
+}
+
+.challenge-header__first-blood {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  margin-top: 0.375rem;
+  padding: 0.125rem 0.5rem;
+  border: 1px solid var(--first-blood-border);
+  border-radius: var(--radius);
+  background: var(--first-blood-bg);
+  color: var(--first-blood);
+  font-size: 0.75rem;
+  font-weight: 600;
 }
 
 .challenge-header__standalone {

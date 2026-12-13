@@ -258,6 +258,38 @@ describe('TaskPage V4 challenge dialog regions', () => {
     wrapper.unmount()
   })
 
+  it('shows authorized First Blood information when available', async () => {
+    getTask.mockResolvedValue({
+      ...participantTask,
+      firstBloodOwn: true,
+      firstBloodSubjectName: 'rvw_test',
+      firstBloodAwardedAt: '2026-01-01T00:00:00Z',
+    })
+    getMyPermissions.mockResolvedValue(permissions)
+    const wrapper = await mountDialog()
+    const info = wrapper.get('[data-slot="challenge-first-blood"]')
+    expect(info.text()).toContain('Your first blood')
+    expect(info.find('svg').exists()).toBe(true)
+    wrapper.unmount()
+
+    getTask.mockResolvedValue({
+      ...participantTask,
+      firstBloodOwn: false,
+      firstBloodSubjectName: 'someone_else',
+      firstBloodAwardedAt: '2026-01-01T00:00:00Z',
+    })
+    const other = await mountDialog()
+    const otherInfo = other.get('[data-slot="challenge-first-blood"]')
+    expect(otherInfo.text()).toContain('First blood by someone_else')
+    expect(otherInfo.text()).not.toContain('Your first blood')
+    other.unmount()
+
+    getTask.mockResolvedValue(participantTask)
+    const none = await mountDialog()
+    expect(none.find('[data-slot="challenge-first-blood"]').exists()).toBe(false)
+    none.unmount()
+  })
+
   it('renders the three regions for a FLAG task as one docked composer surface', async () => {
     getTask.mockResolvedValue(participantTask)
     getMyPermissions.mockResolvedValue(permissions)

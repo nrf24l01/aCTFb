@@ -125,6 +125,42 @@ export function matrixAwardedPoints(
   return index.get(matrixSubjectKey(subject))?.get(taskUuid) ?? null
 }
 
+/** Subject key -> set of returned column uuids where the subject owns First Blood. */
+export type MatrixFirstBloodIndex = Map<string, Set<string>>
+
+/**
+ * First Blood lookup for the returned page. Mirrors the cell index: only cells
+ * inside the returned columns are indexed, so a page can never leak an
+ * achievement outside the authorized columns.
+ */
+export function buildMatrixFirstBloodIndex(
+  rows: ScoreboardMatrixRow[],
+  columns: ScoreboardMatrixColumn[],
+): MatrixFirstBloodIndex {
+  const columnIds = new Set(columns.map((column) => column.taskUuid))
+  const index: MatrixFirstBloodIndex = new Map()
+
+  for (const row of rows) {
+    const owned = new Set<string>()
+    for (const cell of row.cells) {
+      if (!columnIds.has(cell.taskUuid) || !cell.firstBlood) continue
+      owned.add(cell.taskUuid)
+    }
+    index.set(matrixSubjectKey(row.subject), owned)
+  }
+
+  return index
+}
+
+/** True when the subject owns First Blood for the column. */
+export function matrixHasFirstBlood(
+  index: MatrixFirstBloodIndex,
+  subject: ScoreSubject,
+  taskUuid: string,
+): boolean {
+  return index.get(matrixSubjectKey(subject))?.has(taskUuid) ?? false
+}
+
 /**
  * The caller's own matrix row, matched by subject type + uuid. The matrix row
  * itself is not used to establish identity: `getMyScoreboardEntry` stays the

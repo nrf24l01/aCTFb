@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { DropletIcon } from '@lucide/vue'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { isSameSubject } from '@/features/boards/scoreboard/ranking'
 import {
@@ -52,13 +53,13 @@ function indicator(target: SortTarget): string {
 
 <template>
   <div
-    class="w-fit max-w-full overflow-x-auto border border-border focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+    class="w-full max-w-full overflow-x-auto border border-border focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
     data-slot="scoreboard-scroll"
     role="region"
     aria-label="Board ranking, horizontally scrollable"
     tabindex="0"
   >
-    <Table class="w-auto min-w-[20rem]">
+    <Table class="w-full min-w-[28rem]">
       <TableHeader>
         <TableRow class="border-border hover:bg-transparent">
           <TableHead scope="col" class="w-12 text-right">Rank</TableHead>
@@ -88,6 +89,15 @@ function indicator(target: SortTarget): string {
               <span aria-hidden="true" class="text-xs">{{ indicator({ kind: 'score' }) }}</span>
             </button>
           </TableHead>
+          <TableHead scope="col" class="w-24 text-right">
+            <span class="inline-flex items-center gap-1 font-medium">
+              First blood
+              <span aria-hidden="true" class="text-first-blood">
+                <DropletIcon aria-hidden="true" class="size-3.5" />
+              </span>
+              <span class="sr-only">count of tasks solved first by this participant</span>
+            </span>
+          </TableHead>
         </TableRow>
       </TableHeader>
       <TableBody>
@@ -116,6 +126,13 @@ function indicator(target: SortTarget): string {
             </span>
           </TableCell>
           <TableCell class="text-right font-semibold tabular-nums">{{ entry.score }}</TableCell>
+          <TableCell class="text-right tabular-nums" :class="entry.firstBloodCount ? 'text-first-blood' : 'text-muted-foreground'">
+            <span class="inline-flex items-center justify-end gap-1">
+              <DropletIcon v-if="entry.firstBloodCount" aria-hidden="true" class="size-3" />
+              <span class="sr-only">{{ entry.firstBloodCount ?? 0 }} first blood achievements</span>
+              <span aria-hidden="true">{{ entry.firstBloodCount ?? 0 }}</span>
+            </span>
+          </TableCell>
         </TableRow>
       </TableBody>
     </Table>

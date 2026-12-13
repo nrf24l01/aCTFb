@@ -4,14 +4,27 @@ import ScoreboardTable from '@/features/boards/components/ScoreboardTable.vue'
 import type { ScoreboardItem } from '@/shared/types/api'
 
 const items: ScoreboardItem[] = [
-  { place: 1, subject: { type: 'TEAM', uuid: 't-1', name: 'Kernel Panic' }, score: 1500 },
-  { place: 1, subject: { type: 'TEAM', uuid: 't-2', name: 'Null Pointer' }, score: 1500 },
-  { place: 3, subject: { type: 'TEAM', uuid: 't-3', name: 'Your team' }, score: 1100 },
+  { place: 1, subject: { type: 'TEAM', uuid: 't-1', name: 'Kernel Panic' }, score: 1500, firstBloodCount: 2 },
+  { place: 1, subject: { type: 'TEAM', uuid: 't-2', name: 'Null Pointer' }, score: 1500, firstBloodCount: 0 },
+  { place: 3, subject: { type: 'TEAM', uuid: 't-3', name: 'Your team' }, score: 1100, firstBloodCount: 1 },
 ]
 
 function mountTable(own: ScoreboardItem | null = null) {
   return mount(ScoreboardTable, { props: { items, own } })
 }
+
+describe('ScoreboardTable First Blood', () => {
+  it('adds an accessible First Blood count column with tabular numerals', () => {
+    const wrapper = mountTable()
+    const headers = wrapper.findAll('th')
+    expect(headers.some((header) => header.text().includes('First blood'))).toBe(true)
+    const rows = wrapper.findAll('tbody tr')
+    expect(rows[0]!.text()).toContain('2')
+    expect(rows[1]!.text()).toContain('0')
+    expect(rows[2]!.text()).toContain('1')
+    wrapper.unmount()
+  })
+})
 
 describe('ScoreboardTable', () => {
   it('renders canonical ranks and scores in server order, including ties', () => {
@@ -59,16 +72,17 @@ describe('ScoreboardTable', () => {
     wrapper.unmount()
   })
 
-  it('bounds a one-participant table instead of stretching name to score', () => {
+  it('fills a coherent width without stretching cells arbitrarily', () => {
     const wrapper = mount(ScoreboardTable, { props: { items: [items[0]!], own: null } })
+    // V4: the ranking fills its width-constrained container instead of hugging
+    // the upper-left corner as a narrow w-fit table.
     const scroll = wrapper.get('[data-slot="scoreboard-scroll"]')
-    expect(scroll.classes()).toContain('w-fit')
+    expect(scroll.classes()).toContain('w-full')
     expect(scroll.classes()).toContain('max-w-full')
 
     const table = wrapper.get('table')
-    expect(table.classes()).toContain('w-auto')
-    expect(table.classes()).toContain('min-w-[20rem]')
-    expect(table.classes()).not.toContain('w-full')
+    expect(table.classes()).toContain('w-full')
+    expect(table.classes()).toContain('min-w-[28rem]')
 
     const nameCell = wrapper.findAll('tbody tr')[0]!.findAll('td')[1]!
     expect(nameCell.classes()).not.toContain('w-full')

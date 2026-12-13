@@ -295,6 +295,9 @@ export interface Task extends TaskListItem {
   submission: SubmissionPolicy
   instance: TaskInstanceSummary
   extensionKey?: string | null
+  /** Owner display name, only while the board's rating is public. */
+  firstBloodSubjectName?: string | null
+  firstBloodAwardedAt?: string | null
 }
 
 export interface Submission {
@@ -320,6 +323,8 @@ export interface ScoreboardItem {
   place: number
   subject: ScoreSubject
   score: number
+  /** Board-wide number of tasks this subject owns First Blood for. */
+  firstBloodCount?: number
 }
 
 export interface ScoreboardResponse {
@@ -352,6 +357,8 @@ export interface ScoreboardMatrixColumn {
 export interface ScoreboardMatrixCell {
   taskUuid: string
   awardedPoints: number
+  /** True when this subject owns the task's First Blood achievement. */
+  firstBlood?: boolean
 }
 
 export interface ScoreboardMatrixRow {
@@ -359,6 +366,8 @@ export interface ScoreboardMatrixRow {
   subject: ScoreSubject
   score: number
   solvedCount: number
+  /** Board-wide First Blood total, not limited to the returned column page. */
+  firstBloodCount?: number
   cells: ScoreboardMatrixCell[]
 }
 

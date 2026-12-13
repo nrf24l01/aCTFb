@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { CheckIcon } from '@lucide/vue'
+import { CheckIcon, DropletIcon } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import EmptyState from '@/components/layout/EmptyState.vue'
@@ -8,10 +8,12 @@ import ErrorAlert from '@/components/layout/ErrorAlert.vue'
 import LoadingState from '@/components/layout/LoadingState.vue'
 import {
   buildMatrixCellIndex,
+  buildMatrixFirstBloodIndex,
   filterMatrixRows,
   groupMatrixColumns,
   matrixAwardedPoints,
   matrixColumnBounds,
+  matrixHasFirstBlood,
   matrixRowBounds,
 } from '@/features/boards/scoreboard/matrix'
 import { isSameSubject } from '@/features/boards/scoreboard/ranking'
@@ -74,6 +76,7 @@ const items = computed(() => props.matrix?.items ?? [])
 const moduleGroups = computed(() => groupMatrixColumns(columns.value))
 const categoryGroups = computed(() => moduleGroups.value.flatMap((group) => group.categories))
 const cellIndex = computed(() => buildMatrixCellIndex(items.value, columns.value))
+const firstBloodIndex = computed(() => buildMatrixFirstBloodIndex(items.value, columns.value))
 
 /**
  * Local sort of the loaded page. Header activation cycles
@@ -160,12 +163,21 @@ const searchStatus = computed(() => {
 function cellLabel(row: ScoreboardMatrixRow, column: ScoreboardMatrixColumn): string {
   const awarded = matrixAwardedPoints(cellIndex.value, row.subject, column.taskUuid)
   if (awarded === null) return `Not solved: ${column.title}`
+  if (matrixHasFirstBlood(firstBloodIndex.value, row.subject, column.taskUuid)) {
+    return awarded === column.points
+      ? `First blood: ${column.title}, ${awarded} points`
+      : `First blood: ${column.title}, awarded ${awarded} of ${column.points} points`
+  }
   if (awarded === column.points) return `Solved: ${column.title}, ${awarded} points`
   return `Solved: ${column.title}, awarded ${awarded} of ${column.points} points`
 }
 
 function awarded(row: ScoreboardMatrixRow, column: ScoreboardMatrixColumn): number | null {
   return matrixAwardedPoints(cellIndex.value, row.subject, column.taskUuid)
+}
+
+function ownsFirstBlood(row: ScoreboardMatrixRow, column: ScoreboardMatrixColumn): boolean {
+  return matrixHasFirstBlood(firstBloodIndex.value, row.subject, column.taskUuid)
 }
 
 function isOwn(row: ScoreboardMatrixRow): boolean {
@@ -421,13 +433,21 @@ function nextColumns() {
                   data-slot="matrix-cell"
                   class="h-9 border-l border-border px-1 text-center"
                   :data-solved="awarded(row, column) === null ? undefined : 'true'"
+                  :data-first-blood="ownsFirstBlood(row, column) ? 'true' : undefined"
                 >
                   <span
                     v-if="awarded(row, column) !== null"
-                    class="inline-flex items-center gap-0.5 text-challenge-solved-text"
+                    class="inline-flex items-center gap-0.5"
+                    :class="ownsFirstBlood(row, column) ? 'text-first-blood' : 'text-challenge-solved-text'"
                     :title="cellLabel(row, column)"
                   >
-                    <CheckIcon aria-hidden="true" class="size-3.5 shrink-0" />
+                    <DropletIcon
+                      v-if="ownsFirstBlood(row, column)"
+                      data-icon="droplet"
+                      aria-hidden="true"
+                      class="size-3.5 shrink-0"
+                    />
+                    <CheckIcon v-else aria-hidden="true" class="size-3.5 shrink-0" />
                     <span aria-hidden="true" class="text-[10px] font-medium tabular-nums">
                       {{ awarded(row, column) }}
                     </span>
@@ -445,6 +465,24 @@ function nextColumns() {
       </template>
 
       <div class="mt-3 flex flex-col gap-2 text-xs text-muted-foreground">
+        <div data-slot="matrix-legend" class="flex flex-wrap items-center gap-x-4 gap-y-1">
+          <span class="inline-flex items-center gap-1">
+            <CheckIcon aria-hidden="true" class="size-3.5 text-challenge-solved-text" />
+            Solved
+          </span>
+          <span class="inline-flex items-center gap-1">
+            <DropletIcon aria-hidden="true" data-icon="droplet" class="size-3.5 text-first-blood" />
+            First blood
+          </span>
+          <span class="inline-flex items-center gap-1">
+            <span aria-hidden="true">–</span>
+            Unsolved
+          </span>
+          <span class="inline-flex items-center gap-1">
+            <span aria-hidden="true" class="inline-block size-3 border border-scoreboard-self-border bg-scoreboard-self" />
+            Your row
+          </span>
+        </div>
         <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
           <div class="flex flex-wrap items-center gap-2" data-slot="matrix-rows-pagination">
             <span data-slot="matrix-rows-status" aria-live="polite">{{ rowsStatus }}</span>

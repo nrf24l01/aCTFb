@@ -55,6 +55,50 @@ function mountMatrix(overrides: Partial<ScoreboardMatrixResponse> = {}, props: R
   })
 }
 
+describe('ScoreboardMatrix First Blood', () => {
+  const withFirstBlood: ScoreboardMatrixResponse = {
+    ...base,
+    items: [
+      {
+        ...base.items[0]!,
+        firstBloodCount: 1,
+        cells: [
+          { taskUuid: 't-1', awardedPoints: 100, firstBlood: true },
+          { taskUuid: 't-2', awardedPoints: 40 },
+        ],
+      },
+      ...base.items.slice(1),
+    ],
+  }
+
+  it('renders a gold droplet cell for the First Blood owner, distinct without colour', () => {
+    const wrapper = mountMatrix(withFirstBlood)
+    const cell = wrapper.get('[data-slot="matrix-cell"][data-first-blood="true"]')
+    // The droplet icon is the non-colour cue alongside the check.
+    expect(cell.find('[data-icon="droplet"]').exists()).toBe(true)
+    expect(cell.text()).toContain('100')
+    const label = cell.find('.sr-only').text()
+    expect(label).toContain('First blood')
+    wrapper.unmount()
+  })
+
+  it('names the achievement in the accessible cell label', () => {
+    const wrapper = mountMatrix(withFirstBlood)
+    const label = wrapper.get('[data-slot="matrix-cell"][data-first-blood="true"]').find('.sr-only').text()
+    expect(label).toContain('First blood')
+    expect(label).toContain('Intro')
+    wrapper.unmount()
+  })
+
+  it('shows First Blood in the legend', () => {
+    const wrapper = mountMatrix(withFirstBlood)
+    const legend = wrapper.get('[data-slot="matrix-legend"]')
+    expect(legend.text()).toContain('First blood')
+    expect(legend.find('[data-icon="droplet"]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+})
+
 describe('ScoreboardMatrix structure', () => {
   it('groups task columns by module and category in server order', () => {
     const wrapper = mountMatrix()
