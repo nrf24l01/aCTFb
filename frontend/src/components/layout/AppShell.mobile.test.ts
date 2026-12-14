@@ -20,16 +20,20 @@ describe('V4 mobile participant shell', () => {
     expect(source).toMatch(/max-md:order-last max-md:basis-full max-md:w-full/)
   })
 
-  it('stacks the board and module switchers as full-width rows on mobile', () => {
+  it('shows the board and module switchers side by side as one context row on mobile', () => {
     const source = participantHeader()
-    expect(source).toMatch(/flex-col items-stretch[^"]*md:flex-row/)
+    // RF09 final: one compact context row (two selects side by side), not two
+    // stacked rows; the scoreboard action moved to the top bar.
+    expect(source).toMatch(/grid grid-cols-2 items-stretch gap-1[^"]*md:flex/)
     expect(source).not.toMatch(/max-w-44 flex-1/)
     expect(source).toMatch(/md:w-auto/)
   })
 
-  it('keeps the scoreboard entry reachable in the mobile context row', () => {
+  it('keeps the scoreboard entry reachable on phones from the top bar', () => {
     const source = participantHeader()
-    // The dedicated md:block-hidden scoreboard link moved into the context row.
-    expect(source).not.toMatch(/hidden shrink-0[^"]*md:block/)
+    // The context-row link is desktop-only; phones use the shell top-bar action.
+    expect(source).toMatch(/hidden md:inline-flex/)
+    const shell = readFileSync(resolve(process.cwd(), 'src/components/layout/AppShell.vue'), 'utf8')
+    expect(shell).toContain('aria-label="Scoreboard"')
   })
 })

@@ -189,13 +189,13 @@ defineExpose({ refreshProgress })
     <template v-else-if="module">
       <!-- Board and module context belong to the participant shell; a second
            backlink here would duplicate it and push the grid below the fold. -->
-      <header class="module-header">
+      <header class="module-header max-sm:mt-1">
         <div class="flex flex-wrap items-end justify-between gap-x-6 gap-y-2">
           <div class="min-w-0">
             <h1
               data-module-heading
               tabindex="-1"
-              class="module-header__title text-[28px] font-semibold leading-[34px] tracking-tight break-words"
+              class="module-header__title text-[22px] font-semibold leading-[26px] tracking-tight break-words md:text-[28px] md:leading-[34px]"
             >
               {{ module.name }}
             </h1>
@@ -208,7 +208,7 @@ defineExpose({ refreshProgress })
               <span v-if="scheduleLabel">{{ scheduleLabel }}</span>
             </div>
           </div>
-          <div v-if="moduleProgress" class="w-full shrink-0 sm:w-56">
+          <div v-if="moduleProgress" class="min-w-0 shrink-0 sm:w-56">
             <TaskProgress
               :solved-tasks="moduleProgress.solvedTasks"
               :total-tasks="moduleProgress.totalTasks"
@@ -276,7 +276,7 @@ defineExpose({ refreshProgress })
               v-if="tasks.length > 0"
               v-model="searchQuery"
               type="search"
-              class="h-9 w-full max-w-xs max-sm:h-11"
+              class="h-9 w-full max-w-xs max-sm:h-10 max-sm:min-w-0 max-sm:flex-1"
               aria-label="Search loaded task titles and categories"
               placeholder="Search tasks"
             />
@@ -290,7 +290,7 @@ defineExpose({ refreshProgress })
                 v-for="option in filterOptions"
                 :key="option.value"
                 type="button"
-                class="h-9 min-w-11 border border-transparent px-3 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring max-sm:h-11"
+                class="h-9 min-w-11 border border-transparent px-3 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring max-sm:h-10"
                 :class="
                   completion === option.value
                     ? 'bg-secondary text-foreground shadow-[inset_0_-2px_0_0_var(--subtle)]'

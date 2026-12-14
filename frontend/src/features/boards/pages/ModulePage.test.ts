@@ -1102,7 +1102,8 @@ describe('ModulePage compact header', () => {
     expect(heading.element.tagName).toBe('H1')
     expect(heading.text()).toBe('Flag module')
     expect(heading.attributes('tabindex')).toBe('-1')
-    expect(heading.classes()).toEqual(expect.arrayContaining(['text-[28px]', 'leading-[34px]']))
+    // RF09: compact on phones, desktop retains the 28px heading.
+    expect(heading.classes()).toEqual(expect.arrayContaining(['text-[22px]', 'leading-[26px]', 'md:text-[28px]']))
     // The progress group shares the header row instead of pushing the grid down.
     expect(wrapper.get('.module-header').find('[data-slot="task-progress"]').exists()).toBe(true)
     wrapper.unmount()

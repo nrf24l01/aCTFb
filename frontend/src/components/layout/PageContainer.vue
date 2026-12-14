@@ -15,7 +15,7 @@ const props = defineProps<{
   <div
     data-slot="page-container"
     :class="cn(
-      'page-workspace mx-auto w-full px-4 py-6 sm:px-6',
+      'page-workspace mx-auto w-full px-4 max-md:pt-3 max-md:pb-6 md:py-6 sm:px-6',
       props.fluid ? 'max-w-none' : props.bounded ? 'max-w-6xl' : 'max-w-[1600px]',
       props.class,
     )"

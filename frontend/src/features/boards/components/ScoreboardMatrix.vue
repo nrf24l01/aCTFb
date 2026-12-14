@@ -89,6 +89,17 @@ function ordinalFor(index: number): string {
   return String(index + 1).padStart(2, '0')
 }
 
+// RF08: jump inside the horizontal scroll container to the first returned
+// column of the chosen category group. Sticky header offsets stay in place;
+// block:'nearest' avoids vertical jumps for rows already on screen.
+function jumpToCategory(groupKey: string) {
+  const group = categoryGroups.value.find((entry) => entry.key === groupKey)
+  const first = group?.columns[0]
+  if (!first) return
+  const target = document.getElementById(`matrix-col-${first.taskUuid}`)
+  target?.scrollIntoView({ behavior: 'smooth', inline: 'start', block: 'nearest' })
+}
+
 /**
  * Local sort of the loaded page. Header activation cycles
  * server order -> natural direction -> opposite -> server order, and a task sort
@@ -282,6 +293,18 @@ function nextColumns() {
 
       <template v-else>
         <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+          <label class="sr-only" for="matrix-category-jump">Jump to category</label>
+          <select
+            id="matrix-category-jump"
+            data-slot="matrix-category-jump"
+            class="h-9 max-w-[16rem] border border-border bg-background px-2 text-sm"
+            @change="jumpToCategory(($event.target as HTMLSelectElement).value); ($event.target as HTMLSelectElement).value = ''"
+          >
+            <option value="">Jump to category…</option>
+            <option v-for="group in categoryGroups" :key="group.key" :value="group.key">
+              {{ group.category || 'Uncategorized' }} · {{ group.columns[0]?.moduleName ?? '' }}
+            </option>
+          </select>
           <p class="text-xs text-muted-foreground" data-slot="matrix-hint">
             Scroll inside the table for more tasks. Rank, participant and score stay pinned.
           </p>
@@ -397,12 +420,13 @@ function nextColumns() {
                   data-slot="matrix-category-group"
                   class="sticky top-8 z-30 h-8 border-l border-border bg-card px-1 text-left text-xs font-normal text-muted-foreground whitespace-nowrap"
                 >
-                  {{ group.category }}
+                  {{ group.category || 'Uncategorized' }}
                 </TableHead>
               </TableRow>
               <TableRow class="border-border hover:bg-transparent">
                 <TableHead
                   v-for="(column, columnIndex) in columns"
+                  :id="`matrix-col-${column.taskUuid}`"
                   :key="column.taskUuid"
                   scope="col"
                   data-slot="matrix-column"

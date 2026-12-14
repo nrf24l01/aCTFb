@@ -136,6 +136,47 @@ describe('ScoreboardMatrix density (RF07)', () => {
 })
 
 
+describe('ScoreboardMatrix grouping (RF08)', () => {
+  it('labels uncategorized tasks instead of rendering an empty group header', () => {
+    const uncategorized: ScoreboardMatrixResponse = {
+      ...base,
+      columns: [
+        { taskUuid: 't-1', moduleUuid: 'm-1', moduleName: 'Web', category: '', title: 'Intro', points: 100 },
+      ],
+      items: base.items.map((row) => ({ ...row, cells: row.cells.filter((cell) => cell.taskUuid === 't-1') })),
+    }
+    const wrapper = mountMatrix(uncategorized)
+    expect(wrapper.get('[data-slot="matrix-category-group"]').text()).toBe('Uncategorized')
+    wrapper.unmount()
+  })
+
+  it('keeps equal category names in different modules as separate contiguous groups', () => {
+    const repeated: ScoreboardMatrixResponse = {
+      ...base,
+      columns: [
+        { taskUuid: 't-1', moduleUuid: 'm-1', moduleName: 'Web', category: 'Warmup', title: 'Intro', points: 100 },
+        { taskUuid: 't-2', moduleUuid: 'm-2', moduleName: 'Crypto', category: 'Warmup', title: 'Caesar', points: 50 },
+      ],
+      items: base.items.map((row) => ({ ...row, cells: row.cells.filter((cell) => ['t-1', 't-2'].includes(cell.taskUuid)) })),
+    }
+    const wrapper = mountMatrix(repeated)
+    const categories = wrapper.findAll('[data-slot="matrix-category-group"]')
+    expect(categories).toHaveLength(2)
+    expect(categories[0]!.attributes('colspan')).toBe('1')
+    expect(categories[1]!.attributes('colspan')).toBe('1')
+    wrapper.unmount()
+  })
+
+  it('offers a category jump scoped to the loaded column page', async () => {
+    const wrapper = mountMatrix()
+    const jump = wrapper.get('[data-slot="matrix-category-jump"]')
+    const options = jump.findAll('option').map((option) => option.text())
+    expect(options.some((option) => option.includes('Warmup'))).toBe(true)
+    expect(options.some((option) => option.includes('Injection'))).toBe(true)
+    wrapper.unmount()
+  })
+})
+
 describe('ScoreboardMatrix structure', () => {
   it('groups task columns by module and category in server order', async () => {
     const wrapper = mountMatrix()

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { MenuIcon } from '@lucide/vue'
+import { MenuIcon, TrophyIcon } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -206,6 +206,16 @@ async function completeSignOut() {
       <RouterLink :to="participant ? '/boards' : '/'" class="flex shrink-0 items-center px-4 font-bold tracking-wider" :class="participant ? 'w-auto' : 'w-[212px] border-r border-border max-md:w-auto max-md:border-r-0'">
         aCTFb
       </RouterLink>
+      <!-- RF09: authorized scoreboard action lives in the top row on phones;
+           the context row is only the board/module switchers. -->
+      <RouterLink
+        v-if="participant && participantBoard?.rating.visibility === 'PUBLIC'"
+        :to="`/boards/${participantBoard.uuid}/scoreboard`"
+        class="inline-flex shrink-0 items-center justify-center rounded-none px-2 text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring md:hidden"
+        aria-label="Scoreboard"
+      >
+        <TrophyIcon aria-hidden="true" class="size-5" />
+      </RouterLink>
       <!-- V4 mobile shell: board context and module switcher drop to their own
            full-width row below the Menu | aCTFb | Account top bar, so names
            stay meaningfully readable. -->
@@ -258,7 +268,7 @@ async function completeSignOut() {
         <p class="mt-auto px-4 py-4 text-xs text-muted-foreground">{{ studio ? 'Board Studio' : 'Platform administration' }}</p>
       </aside>
 
-      <main class="min-w-0 flex-1">
+      <main class="min-w-0 flex-1 max-md:[&>*]:pt-2">
         <div v-if="state.sessionLost || warning" class="mx-auto w-full max-w-[1600px] px-4 pt-4 sm:px-6">
           <Alert v-if="state.sessionLost" class="rounded-none border-love/60 bg-black">
             <AlertTitle>Session ended</AlertTitle>
