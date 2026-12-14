@@ -340,10 +340,12 @@ describe('TaskPage V4 standalone FLAG layout', () => {
     wrapper.unmount()
   })
 
-  it('constrains the reading surface to the 760–1000px band in CSS', () => {
+  it('constrains the reading surface to the 760–1000px band and aligns the back context', () => {
     const source = readFileSync(resolve(process.cwd(), 'src/features/boards/pages/TaskPage.vue'), 'utf8')
-    expect(source).toMatch(/\.standalone-column \{[^}]*max-width: 60rem;/)
+    expect(source).toMatch(/\.standalone-column \{[^}]*max-width: 55rem;/)
     expect(source).toMatch(/\.standalone-column \{[^}]*margin-inline: auto;/)
+    // RF10: nav, header, content and dock share the same centered column.
+    expect(source).toMatch(/:class="isFlagTask \? 'standalone-column' : ''"/)
   })
 
   it('keeps the purpose-built workspace for runtime tasks', async () => {

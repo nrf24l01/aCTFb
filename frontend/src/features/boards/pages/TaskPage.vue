@@ -303,9 +303,12 @@ watch([boardUuid, moduleUuid, taskUuid, accountKey], (_next, previous) => {
     :data-variant="variant"
     :class="isDialog ? 'flex min-h-0 flex-1 flex-col px-0 py-0 sm:px-0' : ''"
   >
+    <!-- RF10: the back context aligns to the same centered column as the
+         header, content and dock for ordinary FLAG tasks. -->
     <nav
       v-if="!isDialog"
       class="mb-4 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm"
+      :class="isFlagTask ? 'standalone-column' : ''"
       aria-label="Task navigation"
     >
       <RouterLink :to="`/boards/${boardUuid}`" class="text-muted-foreground underline decoration-border underline-offset-4">
@@ -472,7 +475,7 @@ watch([boardUuid, moduleUuid, taskUuid, accountKey], (_next, previous) => {
  * column inside its constrained body, so both variants share one structure.
  */
 .standalone-column {
-  max-width: 60rem;
+  max-width: 55rem;
   margin-inline: auto;
 }
 
