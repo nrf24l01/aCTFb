@@ -190,6 +190,7 @@ func (s *PostgresStore) ListTasks(ctx context.Context, boardID, moduleID uuid.UU
 		   FROM submissions s WHERE s.subject_type=$` + fmt.Sprint(subjectTypeParam) +
 		` AND s.subject_id=$` + fmt.Sprint(subjectIDParam) +
 		` AND s.task_id=t.id
+		    AND s.task_type IN ('MANUAL','INSTANCE')
 		  ORDER BY s.created_at DESC, s.id DESC LIMIT 1) AS my_submission_status
 		FROM tasks t WHERE ` + baseWhere + ` ORDER BY t.created_at ASC, t.id ASC LIMIT $` +
 		fmt.Sprint(len(args)+1) + ` OFFSET $` + fmt.Sprint(len(args)+2)

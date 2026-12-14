@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { CircleCheckIcon, DropletIcon, FlagIcon, LockIcon } from '@lucide/vue'
 import ErrorAlert from '@/components/layout/ErrorAlert.vue'
 import { boardsApi } from '@/features/boards/api/boards'
@@ -110,6 +110,18 @@ function clearFeedback() {
   networkFailure.value = false
 }
 
+// RF02: authoritative resolution owns the presentation. When the parent's
+// read reports the task solved — whether this attempt landed, another tab
+// solved it, or a teammate did — every operational failure state is stale:
+// no network-error block, no retry offer, no field error next to Solved.
+watch(() => props.task.solved, (solved) => {
+  if (solved) {
+    inFlight = null
+    clearFeedback()
+    verdict.value = verdict.value?.status === 'ACCEPTED' ? verdict.value : null
+  }
+})
+
 async function send(text: string, key: string) {
   pending.value = true
   try {
@@ -124,10 +136,20 @@ async function send(text: string, key: string) {
     verdict.value = submission
     emit('submitted', submission)
   } catch (caught) {
+    if (props.task.solved) {
+      // The authoritative read already resolved this task; a late transport
+      // failure from an older attempt must not overwrite the solved state.
+      inFlight = null
+      pending.value = false
+      return
+    }
     if (isNetworkError(caught)) {
       // The request may have reached the server. Same-key retry is safe, and
       // the parent reconciles authoritative state before the retry is used.
+      // The entered value comes back for correction while the outcome is
+      // unknown — this is not a rejection and must not look like one.
       networkFailure.value = true
+      answer.value = text
       emit('reconcile')
       return
     }

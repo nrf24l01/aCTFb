@@ -63,6 +63,70 @@ function mountDock(props: Record<string, unknown> = {}) {
   return mount(SubmissionDock, { props: { boardUuid: 'board-1', moduleUuid: 'module-1', task, ...props } })
 }
 
+describe('SubmissionDock V4 release fixes (RF02 reconciliation)', () => {
+  it('clears the stale network failure once the authoritative read says solved', async () => {
+    submitTask.mockRejectedValueOnce(new NetworkError())
+    const wrapper = mountDock()
+    await wrapper.get('#task-flag').setValue('flag{lost}')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(wrapper.text()).toContain('Network error')
+
+    // The parent reconciles: the task is authoritatively solved (another tab
+    // or the lost request actually landed). Stale operational state must go.
+    await wrapper.setProps({ task: { ...task, status: 'SOLVED', solved: true } })
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('Solved')
+    expect(wrapper.text()).not.toContain('Network error')
+    expect(wrapper.find('form').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('ignores a late failed response after the authoritative read resolved solved', async () => {
+    let rejectLate!: (error: unknown) => void
+    submitTask.mockReturnValueOnce(new Promise((_, reject) => { rejectLate = reject }))
+    const wrapper = mountDock()
+    await wrapper.get('#task-flag').setValue('flag{in-flight}')
+    await wrapper.get('form').trigger('submit')
+    // The parent reconciles first: the task is authoritatively solved.
+    await wrapper.setProps({ task: { ...task, status: 'SOLVED', solved: true } })
+    // The older transport attempt then fails late.
+    rejectLate(new ApiError(500, {
+      code: 'INTERNAL_ERROR', message: 'Boom', traceId: 'trace-late',
+      timestamp: '2026-01-01T00:00:00Z', path: '/api/v2/boards/b/modules/m/tasks/t/submissions',
+    }))
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('Solved')
+    expect(wrapper.text()).not.toContain('Submission failed')
+    expect(wrapper.text()).not.toContain('Incorrect flag')
+    wrapper.unmount()
+  })
+
+  it('ambiguous transport keeps the unknown outcome until reconciliation resolves it', async () => {
+    submitTask.mockRejectedValueOnce(new NetworkError())
+    const wrapper = mountDock()
+    await wrapper.get('#task-flag').setValue('flag{unknown}')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+
+    expect(wrapper.emitted('reconcile')).toHaveLength(1)
+    // The entered answer is restored for correction while the outcome is unknown.
+    expect((wrapper.get('#task-flag').element as HTMLInputElement).value).toBe('flag{unknown}')
+    expect(wrapper.text()).toContain('Network error')
+    // No authoritative resolution yet: the retry offer persists.
+    expect(wrapper.text()).toContain('Retry same submission')
+
+    // Reconciliation resolves solved: unknown outcome and retry disappear.
+    await wrapper.setProps({ task: { ...task, status: 'SOLVED', solved: true } })
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('Network error')
+    expect(wrapper.text()).not.toContain('Retry same submission')
+    wrapper.unmount()
+  })
+})
+
 function readDockSource(): string {
   return readFileSync('src/features/boards/components/challenge/SubmissionDock.vue', 'utf8')
 }
