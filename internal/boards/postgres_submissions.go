@@ -723,7 +723,8 @@ func (s *PostgresStore) Scoreboard(ctx context.Context, boardID uuid.UUID) ([]Sc
 			FROM teams t CROSS JOIN bm WHERE t.board_id=$1 AND bm.participation_mode='TEAM'
 		), accepted AS (
 			SELECT subject_type, subject_id, SUM(score_awarded)::bigint AS score,
-				MIN(created_at) AS first_accepted
+				MIN(created_at) AS first_accepted,
+				COUNT(DISTINCT task_id) AS solved_count
 			FROM submissions
 			WHERE board_id=$1 AND status='ACCEPTED'
 			GROUP BY subject_type, subject_id
@@ -743,7 +744,8 @@ func (s *PostgresStore) Scoreboard(ctx context.Context, boardID uuid.UUID) ([]Sc
 		SELECT s.subject_type, s.subject_id, s.name,
 			COALESCE(a.score,0) + COALESCE(adj.delta,0) AS score,
 			a.first_accepted,
-			COALESCE(fb.first_blood_count, 0) AS first_blood_count
+			COALESCE(fb.first_blood_count, 0) AS first_blood_count,
+			COALESCE(a.solved_count, 0) AS solved_count
 		FROM subjects s
 		LEFT JOIN accepted a ON a.subject_type=s.subject_type AND a.subject_id=s.subject_id
 		LEFT JOIN adjustments adj ON adj.subject_type=s.subject_type AND adj.subject_id=s.subject_id
@@ -758,7 +760,7 @@ func (s *PostgresStore) Scoreboard(ctx context.Context, boardID uuid.UUID) ([]Sc
 		var item ScoreboardItem
 		var score int64
 		var first *time.Time
-		if err := rows.Scan(&item.Subject.Type, &item.Subject.ID, &item.Name, &score, &first, &item.FirstBloodCount); err != nil {
+		if err := rows.Scan(&item.Subject.Type, &item.Subject.ID, &item.Name, &score, &first, &item.FirstBloodCount, &item.SolvedCount); err != nil {
 			return nil, fmt.Errorf("scan scoreboard: %w", err)
 		}
 		item.Score = int(score)

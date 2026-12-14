@@ -533,8 +533,7 @@ function nextColumns() {
           not a sum of the columns shown here.
         </p>
         <p v-if="!matrix.historyAvailable" data-slot="matrix-history-note">
-          Score history, first blood and rank movement are not available for this board, so none are
-          shown.
+          Score history is unavailable for this board.
         </p>
       </div>
     </template>

@@ -27233,6 +27233,11 @@ definitions:
         minimum: 0
         description: Number of tasks in this board where this subject owns the First
           Blood achievement. Zero until an eligible FLAG task has been solved first.
+      solvedCount:
+        type: integer
+        minimum: 0
+        description: Number of distinct tasks this subject has an accepted submission for
+          in this board.
   ScoreboardResponse:
     type: object
     required:

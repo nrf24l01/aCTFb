@@ -242,6 +242,41 @@ func TestFirstBloodExcludedForManualAndAttributedToTeam(t *testing.T) {
 	}
 }
 
+// V4 release fix RF05: the module task listing projects the caller's own
+// First Blood ownership so challenge tiles can show the achievement without
+// extra fetches or any other participant's data.
+func TestListTasksProjectsOwnFirstBlood(t *testing.T) {
+	dsn := testDSN()
+	if dsn == "" {
+		t.Skip("set ACTFB_TEST_POSTGRES_DSN to run board integration")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
+	defer cancel()
+	db, cleanup := openIsolatedBoardDB(t, ctx, dsn)
+	defer cleanup()
+	service, admin, boardID, moduleID, taskID, p1 := newFirstBloodFixture(t, ctx, db)
+	p2 := createBoardUser(t, ctx, db, "v4_fbown_p2", []string{"user"})
+	if err := service.AdminAddParticipant(ctx, admin, boardID, p2); err != nil {
+		t.Fatalf("add p2: %v", err)
+	}
+	submitFlag(t, ctx, service, boardID, moduleID, taskID, p1, "v4-fbown-first-0001")
+
+	own, err := service.ListTasks(ctx, authorization.Principal{UserID: p1, GlobalRoles: []string{"user"}}, boardID, moduleID, ListQuery{})
+	if err != nil {
+		t.Fatalf("own list: %v", err)
+	}
+	if !own.Items[0].FirstBloodOwn {
+		t.Fatalf("owner's listing must project firstBloodOwn on the solved task")
+	}
+	other, err := service.ListTasks(ctx, authorization.Principal{UserID: p2, GlobalRoles: []string{"user"}}, boardID, moduleID, ListQuery{})
+	if err != nil {
+		t.Fatalf("other list: %v", err)
+	}
+	if other.Items[0].FirstBloodOwn {
+		t.Fatalf("a different subject must not inherit the achievement flag")
+	}
+}
+
 func TestFirstBloodVisibilityOnTaskRead(t *testing.T) {
 	dsn := testDSN()
 	if dsn == "" {

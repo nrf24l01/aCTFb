@@ -510,10 +510,34 @@ describe('ScoreboardPage scope and stale-response guards', () => {
   })
 })
 
+  async function mountMatrixPage() {
+    const wrapper = mountPage()
+    await flushPromises()
+    // RF06: the matrix is opt-in from the ranking default.
+    await wrapper
+      .findAll('button')
+      .find((button) => button.text() === 'Matrix')!
+      .trigger('click')
+    await flushPromises()
+    return wrapper
+  }
+
 describe('ScoreboardPage matrix view', () => {
-  it('opens on the matrix for a wide viewport and requests the bounded defaults', async () => {
+  it('defaults to the canonical ranking on a wide viewport; the matrix loads on opt-in', async () => {
     setViewportWidth(1440)
     const wrapper = mountPage()
+    await flushPromises()
+
+    // RF06: the ranking is the entry view — the matrix loads only when asked.
+    expect(getScoreboardMatrix).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('Board ranking')
+    expect(wrapper.findAll('tbody tr')).toHaveLength(3)
+    expect(wrapper.find('[data-slot="scoreboard-scroll"]').exists()).toBe(true)
+
+    await wrapper
+      .findAll('button')
+      .find((button) => button.text() === 'Matrix')!
+      .trigger('click')
     await flushPromises()
 
     expect(getScoreboardMatrix).toHaveBeenCalledWith('board-1', {
@@ -526,7 +550,6 @@ describe('ScoreboardPage matrix view', () => {
     expect(wrapper.get('[data-slot="matrix-module-group"]').text()).toBe('Web')
     expect(wrapper.get('[data-slot="matrix-column"]').text()).toContain('Intro')
     expect(wrapper.findAll('[data-slot="matrix-cell"]')).toHaveLength(6)
-    // The ranking table is not rendered beside the matrix.
     expect(wrapper.find('[data-slot="scoreboard-scroll"]').exists()).toBe(false)
     wrapper.unmount()
   })
@@ -553,9 +576,16 @@ describe('ScoreboardPage matrix view', () => {
     wrapper.unmount()
   })
 
-  it('switches back to the canonical ranking on request', async () => {
+  it('switches to the matrix and back to the ranking without losing data', async () => {
     setViewportWidth(1440)
     const wrapper = mountPage()
+    await flushPromises()
+    expect(wrapper.find('[data-slot="matrix-scroll"]').exists()).toBe(false)
+
+    await wrapper
+      .findAll('button')
+      .find((button) => button.text() === 'Matrix')!
+      .trigger('click')
     await flushPromises()
     expect(wrapper.find('[data-slot="matrix-scroll"]').exists()).toBe(true)
 
@@ -581,6 +611,12 @@ describe('ScoreboardPage matrix view', () => {
     const wrapper = mountPage()
     await flushPromises()
 
+    await wrapper
+      .findAll('button')
+      .find((button) => button.text() === 'Matrix')!
+      .trigger('click')
+    await flushPromises()
+
     expect(wrapper.get('[data-slot="matrix-fallback"]').text()).toContain('no tasks are readable')
     expect(wrapper.findAll('tbody tr')).toHaveLength(3)
     // No module or task metadata is rendered without readable columns.
@@ -595,6 +631,12 @@ describe('ScoreboardPage matrix view', () => {
     const wrapper = mountPage()
     await flushPromises()
 
+    await wrapper
+      .findAll('button')
+      .find((button) => button.text() === 'Matrix')!
+      .trigger('click')
+    await flushPromises()
+
     expect(wrapper.get('[data-slot="matrix-fallback"]').text()).toContain(
       'matrix is not available for your account',
     )
@@ -606,7 +648,7 @@ describe('ScoreboardPage matrix view', () => {
   it('keeps the ranking reachable when the matrix request fails', async () => {
     setViewportWidth(1440)
     getScoreboardMatrix.mockRejectedValue(new NetworkError())
-    const wrapper = mountPage()
+    const wrapper = await mountMatrixPage()
     await flushPromises()
 
     expect(wrapper.get('[data-slot="matrix-error"]').text()).toContain('Could not load the matrix')
@@ -625,7 +667,7 @@ describe('ScoreboardPage matrix view', () => {
   it('hides every score surface when the matrix reports a hidden rating', async () => {
     setViewportWidth(1440)
     getScoreboardMatrix.mockRejectedValue(apiError(403, 'RATING_HIDDEN', 'Rating hidden'))
-    const wrapper = mountPage()
+    const wrapper = await mountMatrixPage()
     await flushPromises()
 
     expect(wrapper.text()).toContain('Rating is hidden')
@@ -636,7 +678,7 @@ describe('ScoreboardPage matrix view', () => {
 
   it('keeps the matrix and its canonical timestamp when an update fails', async () => {
     setViewportWidth(1440)
-    const wrapper = mountPage()
+    const wrapper = await mountMatrixPage()
     await flushPromises()
 
     getScoreboardMatrix.mockRejectedValueOnce(new NetworkError())
@@ -651,7 +693,7 @@ describe('ScoreboardPage matrix view', () => {
 
   it('searches matrix participants locally without renumbering places', async () => {
     setViewportWidth(1440)
-    const wrapper = mountPage()
+    const wrapper = await mountMatrixPage()
     await flushPromises()
 
     await wrapper.get('input[type="search"]').setValue('null')
@@ -666,7 +708,7 @@ describe('ScoreboardPage matrix view', () => {
 
   it('reloads the matrix for a different account and drops the previous rows', async () => {
     setViewportWidth(1440)
-    const wrapper = mountPage()
+    const wrapper = await mountMatrixPage()
     await flushPromises()
     expect(wrapper.text()).toContain('Kernel Panic')
 
@@ -696,7 +738,7 @@ describe('ScoreboardPage matrix view', () => {
   it('shows the sign-in state when the matrix request loses the session', async () => {
     setViewportWidth(1440)
     getScoreboardMatrix.mockRejectedValue(apiError(401, 'UNAUTHORIZED', 'Authentication required'))
-    const wrapper = mountPage()
+    const wrapper = await mountMatrixPage()
     await flushPromises()
 
     expect(wrapper.text()).toContain('Sign in to see the scoreboard')
@@ -731,8 +773,7 @@ describe('ScoreboardPage sorting', () => {
   it('drops a task sort when the task column page changes', async () => {
     setViewportWidth(1440)
     getScoreboardMatrix.mockResolvedValue({ ...matrix, columnsTotal: 320 })
-    const wrapper = mountPage()
-    await flushPromises()
+    const wrapper = await mountMatrixPage()
 
     await wrapper.get('[data-slot="matrix-sort"][data-sort-key="task:t-1"]').trigger('click')
     expect(wrapper.get('[data-slot="matrix-sort-note"]').text()).toContain('awarded points for “Intro”')

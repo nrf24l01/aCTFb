@@ -89,6 +89,7 @@ function indicator(target: SortTarget): string {
               <span aria-hidden="true" class="text-xs">{{ indicator({ kind: 'score' }) }}</span>
             </button>
           </TableHead>
+          <TableHead scope="col" class="w-20 text-right font-medium">Solved</TableHead>
           <TableHead scope="col" class="w-24 text-right">
             <span class="inline-flex items-center gap-1 font-medium">
               First blood
@@ -126,6 +127,7 @@ function indicator(target: SortTarget): string {
             </span>
           </TableCell>
           <TableCell class="text-right font-semibold tabular-nums">{{ entry.score }}</TableCell>
+          <TableCell class="text-right tabular-nums text-muted-foreground">{{ entry.solvedCount ?? '—' }}</TableCell>
           <TableCell class="text-right tabular-nums" :class="entry.firstBloodCount ? 'text-first-blood' : 'text-muted-foreground'">
             <span class="inline-flex items-center justify-end gap-1">
               <DropletIcon v-if="entry.firstBloodCount" aria-hidden="true" class="size-3" />

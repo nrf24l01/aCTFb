@@ -49,15 +49,7 @@ type ScoreboardView = 'ranking' | 'matrix'
  * opt-in there and then scrolls inside its own named region instead of the
  * document.
  */
-const WIDE_VIEWPORT = '(min-width: 1024px)'
-
-function prefersWideViewport(): boolean {
-  return typeof window !== 'undefined' && typeof window.matchMedia === 'function'
-    ? window.matchMedia(WIDE_VIEWPORT).matches
-    : false
-}
-
-const view = ref<ScoreboardView>(prefersWideViewport() ? 'matrix' : 'ranking')
+const view = ref<ScoreboardView>('ranking')
 
 // The matrix is only requested for its own view and only while the board is
 // readable; a hidden rating, a denial or a signed-out reader never requests it.
@@ -256,107 +248,135 @@ function update() {
     </ErrorAlert>
 
     <template v-else-if="board">
-      <div class="mb-3 flex flex-wrap items-center gap-x-4 gap-y-2">
-        <div
-          v-if="showViewSwitch"
-          class="flex items-center gap-1"
-          role="group"
-          aria-label="Scoreboard view"
-          data-slot="scoreboard-view-switch"
-        >
-          <Button
-            variant="ghost"
-            size="sm"
-            :aria-pressed="view === 'ranking'"
-            :class="view === 'ranking' ? 'bg-muted text-foreground' : ''"
-            @click="view = 'ranking'"
+      <!-- RF06: the ranking view aligns controls and table to one centered,
+           bounded container; the matrix keeps the fluid width it needs. -->
+      <div :class="view === 'ranking' ? 'mx-auto w-full max-w-[1140px]' : ''">
+        <div class="mb-3 flex flex-wrap items-center gap-x-4 gap-y-2">
+          <div
+            v-if="showViewSwitch"
+            class="flex items-center gap-1"
+            role="group"
+            aria-label="Scoreboard view"
+            data-slot="scoreboard-view-switch"
           >
-            Ranking
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            :aria-pressed="view === 'matrix'"
-            :class="view === 'matrix' ? 'bg-muted text-foreground' : ''"
-            @click="view = 'matrix'"
+            <Button
+              variant="ghost"
+              size="sm"
+              :aria-pressed="view === 'ranking'"
+              :class="view === 'ranking' ? 'bg-muted text-foreground' : ''"
+              @click="view = 'ranking'"
+            >
+              Ranking
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              :aria-pressed="view === 'matrix'"
+              :class="view === 'matrix' ? 'bg-muted text-foreground' : ''"
+              @click="view = 'matrix'"
+            >
+              Matrix
+            </Button>
+          </div>
+
+          <Input
+            v-if="showSearch"
+            v-model="searchQuery"
+            type="search"
+            class="min-h-11 w-full max-w-xs bg-card"
+            aria-label="Search participants by name"
+            placeholder="Search participants"
+          />
+          <p
+            v-if="countLabel && !showMatrix"
+            class="text-xs text-muted-foreground"
+            data-slot="ranking-count"
+            aria-live="polite"
           >
-            Matrix
-          </Button>
+            {{ countLabel }}
+          </p>
+          <p
+            v-if="activeUpdatedAt"
+            class="text-xs text-muted-foreground sm:ml-auto"
+            data-slot="ranking-updated"
+          >
+            Updated {{ formatDateTime(activeUpdatedAt) }}
+          </p>
         </div>
 
-        <Input
-          v-if="showSearch"
-          v-model="searchQuery"
-          type="search"
-          class="min-h-11 w-full max-w-xs bg-card"
-          aria-label="Search participants by name"
-          placeholder="Search participants"
-        />
-        <p
-          v-if="countLabel && !showMatrix"
-          class="text-xs text-muted-foreground"
-          data-slot="ranking-count"
-          aria-live="polite"
+        <ErrorAlert
+          v-if="!showMatrix && error && items.length > 0"
+          :error="error"
+          title="Could not update the ranking"
+          class="mb-3"
         >
-          {{ countLabel }}
+          <p class="mt-1 text-xs text-muted-foreground">
+            Showing the last successful ranking from {{ formatDateTime(updatedAt) }}.
+          </p>
+          <Button variant="ghost" class="mt-2" @click="refresh">Retry update</Button>
+        </ErrorAlert>
+
+        <p v-if="fallbackNote" class="mb-3 text-sm text-muted-foreground" data-slot="matrix-fallback">
+          {{ fallbackNote }}
         </p>
-        <p
-          v-if="activeUpdatedAt"
-          class="text-xs text-muted-foreground sm:ml-auto"
-          data-slot="ranking-updated"
+
+        <div
+          v-if="notJoined || ownError || ownNotRanked || (ownEntry && (!ownPresent || ownFilteredOut))"
+          class="mb-3 space-y-1 text-sm"
+          data-slot="own-standing"
         >
-          Updated {{ formatDateTime(activeUpdatedAt) }}
-        </p>
-      </div>
+          <p v-if="notJoined && board.preview" class="text-muted-foreground">
+            This is a staff preview, so the ranking is shown without your own participant place.
+          </p>
+          <p v-else-if="notJoined" class="text-muted-foreground">
+            You are not participating in this board yet, so the ranking has no row for you.
+            <RouterLink
+              :to="`/boards/${boardUuid}`"
+              class="text-foreground underline decoration-border underline-offset-4"
+            >
+              Open the board
+            </RouterLink>
+            for its participation details.
+          </p>
+          <p v-else-if="ownError" class="text-muted-foreground">
+            Your own place could not be loaded: {{ errorMessage(ownError) }}. The ranking below is
+            unaffected.
+          </p>
+          <p v-else-if="ownNotRanked" class="text-muted-foreground">
+            You have no accepted score yet, so you are not ranked.
+          </p>
+          <p v-else-if="ownEntry" data-slot="own-place">
+            <span class="font-medium">Your place: {{ ownEntry.place }} · {{ ownEntry.score }} pts</span>
+            <span v-if="ownFilteredOut" class="text-muted-foreground"> — hidden by your search</span>
+            <span v-else-if="!ownPresent" class="text-muted-foreground">
+              — {{ showMatrix ? 'not in the returned matrix page' : 'not in the returned ranking list' }}
+            </span>
+          </p>
+        </div>
 
-      <ErrorAlert
-        v-if="!showMatrix && error && items.length > 0"
-        :error="error"
-        title="Could not update the ranking"
-        class="mb-3"
-      >
-        <p class="mt-1 text-xs text-muted-foreground">
-          Showing the last successful ranking from {{ formatDateTime(updatedAt) }}.
-        </p>
-        <Button variant="ghost" class="mt-2" @click="refresh">Retry update</Button>
-      </ErrorAlert>
-
-      <p v-if="fallbackNote" class="mb-3 text-sm text-muted-foreground" data-slot="matrix-fallback">
-        {{ fallbackNote }}
-      </p>
-
-      <div
-        v-if="notJoined || ownError || ownNotRanked || (ownEntry && (!ownPresent || ownFilteredOut))"
-        class="mb-3 space-y-1 text-sm"
-        data-slot="own-standing"
-      >
-        <p v-if="notJoined && board.preview" class="text-muted-foreground">
-          This is a staff preview, so the ranking is shown without your own participant place.
-        </p>
-        <p v-else-if="notJoined" class="text-muted-foreground">
-          You are not participating in this board yet, so the ranking has no row for you.
-          <RouterLink
-            :to="`/boards/${boardUuid}`"
-            class="text-foreground underline decoration-border underline-offset-4"
+        <template v-if="!showMatrix">
+          <ErrorAlert
+            v-if="error && items.length === 0"
+            :error="error"
+            title="Could not load the scoreboard"
           >
-            Open the board
-          </RouterLink>
-          for its participation details.
-        </p>
-        <p v-else-if="ownError" class="text-muted-foreground">
-          Your own place could not be loaded: {{ errorMessage(ownError) }}. The ranking below is
-          unaffected.
-        </p>
-        <p v-else-if="ownNotRanked" class="text-muted-foreground">
-          You have no accepted score yet, so you are not ranked.
-        </p>
-        <p v-else-if="ownEntry" data-slot="own-place">
-          <span class="font-medium">Your place: {{ ownEntry.place }} · {{ ownEntry.score }} pts</span>
-          <span v-if="ownFilteredOut" class="text-muted-foreground"> — hidden by your search</span>
-          <span v-else-if="!ownPresent" class="text-muted-foreground">
-            — {{ showMatrix ? 'not in the returned matrix page' : 'not in the returned ranking list' }}
-          </span>
-        </p>
+            <Button variant="ghost" class="mt-2" @click="refresh">Retry</Button>
+          </ErrorAlert>
+
+          <EmptyState
+            v-else-if="items.length === 0"
+            title="No ranked participants yet"
+            description="The ranking appears once participants join and their answers are accepted."
+          />
+          <EmptyState
+            v-else-if="visibleItems.length === 0"
+            :title="searchEmptyTitle"
+            description="Search only covers the participants in this ranking response."
+          >
+            <Button variant="ghost" @click="searchQuery = ''">Clear search</Button>
+          </EmptyState>
+          <ScoreboardTable v-else :items="visibleItems" :own="ownEntry" />
+        </template>
       </div>
 
       <ScoreboardMatrix
@@ -372,30 +392,6 @@ function update() {
         @row-page="setRowOffset"
         @column-page="setColumnOffset"
       />
-
-      <template v-else>
-        <ErrorAlert
-          v-if="error && items.length === 0"
-          :error="error"
-          title="Could not load the scoreboard"
-        >
-          <Button variant="ghost" class="mt-2" @click="refresh">Retry</Button>
-        </ErrorAlert>
-
-        <EmptyState
-          v-else-if="items.length === 0"
-          title="No ranked participants yet"
-          description="The ranking appears once participants join and their answers are accepted."
-        />
-        <EmptyState
-          v-else-if="visibleItems.length === 0"
-          :title="searchEmptyTitle"
-          description="Search only covers the participants in this ranking response."
-        >
-          <Button variant="ghost" @click="searchQuery = ''">Clear search</Button>
-        </EmptyState>
-        <ScoreboardTable v-else :items="visibleItems" :own="ownEntry" />
-      </template>
     </template>
   </PageContainer>
 </template>

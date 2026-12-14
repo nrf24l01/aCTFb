@@ -57,6 +57,7 @@ defineExpose({ focus })
         rel="noopener"
         class="challenge-header__standalone shrink-0"
         :aria-label="`Open ${task.title} in new tab`"
+        :title="`Open ${task.title} in new tab`"
       >
         <ExternalLinkIcon aria-hidden="true" class="size-4" />
         <span class="sr-only sm:not-sr-only sm:text-sm">Open in new tab</span>
@@ -66,8 +67,15 @@ defineExpose({ focus })
 </template>
 
 <style scoped>
+/*
+ * RF01: the dialog chrome owns one absolute close control at the top right.
+ * The header explicitly reserves that footprint so the action group can never
+ * extend underneath it at any width; the title column shrinks (min-w-0) and
+ * long titles wrap instead of pushing the controls.
+ */
 .challenge-header {
   padding-top: max(0.75rem, env(safe-area-inset-top));
+  padding-right: 3.25rem;
 }
 
 .challenge-header__category {

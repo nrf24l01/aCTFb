@@ -267,11 +267,12 @@ describe('ScoreboardMatrix pagination and honest states', () => {
     wrapper.unmount()
   })
 
-  it('states that history, first blood and rank movement are unavailable', () => {
+  it('states precisely that score history is unavailable (no blanket claim over first blood)', () => {
     const wrapper = mountMatrix()
-    expect(wrapper.get('[data-slot="matrix-history-note"]').text()).toContain(
-      'not available for this board',
-    )
+    const note = wrapper.get('[data-slot="matrix-history-note"]').text()
+    expect(note).toContain('Score history is unavailable for this board.')
+    // No blanket claim over First Blood, which is supported and visible above.
+    expect(note).not.toContain('first blood')
     expect(wrapper.get('[data-slot="matrix-score-semantics"]').text()).toContain(
       'not a sum of the columns',
     )

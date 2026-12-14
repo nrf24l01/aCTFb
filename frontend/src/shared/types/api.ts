@@ -325,6 +325,8 @@ export interface ScoreboardItem {
   score: number
   /** Board-wide number of tasks this subject owns First Blood for. */
   firstBloodCount?: number
+  /** Distinct tasks with an accepted submission in this board. */
+  solvedCount?: number
 }
 
 export interface ScoreboardResponse {

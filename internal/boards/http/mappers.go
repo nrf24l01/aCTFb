@@ -563,8 +563,9 @@ func scoreboardItemModel(item boards.ScoreboardItem) *oapimodels.ScoreboardItem 
 	place := int64(item.Place)
 	score := int64(item.Score)
 	firstBloodCount := int64(item.FirstBloodCount)
+	solvedCount := int64(item.SolvedCount)
 	return &oapimodels.ScoreboardItem{
-		Place: &place, Score: &score, FirstBloodCount: &firstBloodCount,
+		Place: &place, Score: &score, FirstBloodCount: &firstBloodCount, SolvedCount: &solvedCount,
 		Subject: scoreSubjectModel(item.Subject, item.UserID, item.Name),
 	}
 }

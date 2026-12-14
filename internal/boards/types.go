@@ -396,6 +396,7 @@ type ScoreboardItem struct {
 	Score           int
 	FirstAt         *time.Time
 	FirstBloodCount int
+	SolvedCount     int
 }
 
 // Scoreboard is a scoreboard snapshot plus its observation time.

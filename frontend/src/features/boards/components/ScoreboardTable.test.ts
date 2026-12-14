@@ -4,9 +4,9 @@ import ScoreboardTable from '@/features/boards/components/ScoreboardTable.vue'
 import type { ScoreboardItem } from '@/shared/types/api'
 
 const items: ScoreboardItem[] = [
-  { place: 1, subject: { type: 'TEAM', uuid: 't-1', name: 'Kernel Panic' }, score: 1500, firstBloodCount: 2 },
-  { place: 1, subject: { type: 'TEAM', uuid: 't-2', name: 'Null Pointer' }, score: 1500, firstBloodCount: 0 },
-  { place: 3, subject: { type: 'TEAM', uuid: 't-3', name: 'Your team' }, score: 1100, firstBloodCount: 1 },
+  { place: 1, subject: { type: 'TEAM', uuid: 't-1', name: 'Kernel Panic' }, score: 1500, solvedCount: 6, firstBloodCount: 2 },
+  { place: 1, subject: { type: 'TEAM', uuid: 't-2', name: 'Null Pointer' }, score: 1500, solvedCount: 6, firstBloodCount: 0 },
+  { place: 3, subject: { type: 'TEAM', uuid: 't-3', name: 'Your team' }, score: 1100, solvedCount: 4, firstBloodCount: 1 },
 ]
 
 function mountTable(own: ScoreboardItem | null = null) {
@@ -38,7 +38,8 @@ describe('ScoreboardTable', () => {
       'Your team',
     ])
     expect(rows.map((row) => row.findAll('td')[2]?.text())).toEqual(['1500', '1500', '1100'])
-    expect(wrapper.text()).not.toContain('Solved')
+    // RF06: the ranking shows the authoritative solved count per subject.
+    expect(rows.map((row) => row.findAll('td')[3]?.text())).toEqual(['6', '6', '4'])
     expect(wrapper.text()).not.toContain('Trend')
     wrapper.unmount()
   })

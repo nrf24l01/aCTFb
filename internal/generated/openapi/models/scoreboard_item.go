@@ -31,6 +31,10 @@ type ScoreboardItem struct {
 	// Required: true
 	Score *int64 `json:"score"`
 
+	// Number of distinct tasks this subject has an accepted submission for in this board.
+	// Minimum: 0
+	SolvedCount *int64 `json:"solvedCount,omitempty"`
+
 	// subject
 	// Required: true
 	Subject *ScoreSubject `json:"subject"`
@@ -49,6 +53,10 @@ func (m *ScoreboardItem) Validate(formats strfmt.Registry) error {
 	}
 
 	if err := m.validateScore(formats); err != nil {
+		res = append(res, err)
+	}
+
+	if err := m.validateSolvedCount(formats); err != nil {
 		res = append(res, err)
 	}
 
@@ -90,6 +98,18 @@ func (m *ScoreboardItem) validatePlace(formats strfmt.Registry) error {
 func (m *ScoreboardItem) validateScore(formats strfmt.Registry) error {
 
 	if err := validate.Required("score", "body", m.Score); err != nil {
+		return err
+	}
+
+	return nil
+}
+
+func (m *ScoreboardItem) validateSolvedCount(formats strfmt.Registry) error {
+	if typeutils.IsZero(m.SolvedCount) { // not required
+		return nil
+	}
+
+	if err := validate.MinimumInt("solvedCount", "body", *m.SolvedCount, 0, false); err != nil {
 		return err
 	}
 
