@@ -548,7 +548,8 @@ describe('ScoreboardPage matrix view', () => {
     })
     expect(wrapper.text()).toContain('Board matrix')
     expect(wrapper.get('[data-slot="matrix-module-group"]').text()).toBe('Web')
-    expect(wrapper.get('[data-slot="matrix-column"]').text()).toContain('Intro')
+    // Compact default: the full title lives in the header tooltip.
+    expect(wrapper.get('[data-slot="matrix-column"]').attributes('title')).toContain('Intro')
     expect(wrapper.findAll('[data-slot="matrix-cell"]')).toHaveLength(6)
     expect(wrapper.find('[data-slot="scoreboard-scroll"]').exists()).toBe(false)
     wrapper.unmount()
@@ -731,6 +732,8 @@ describe('ScoreboardPage matrix view', () => {
 
     expect(wrapper.text()).toContain('Other account')
     expect(wrapper.text()).not.toContain('Kernel Panic')
+    // Helper opt-in + account-switch reload (the test's own click is folded
+    // into mountMatrixPage).
     expect(getScoreboardMatrix).toHaveBeenCalledTimes(2)
     wrapper.unmount()
   })

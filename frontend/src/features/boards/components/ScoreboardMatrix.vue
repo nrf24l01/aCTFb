@@ -79,6 +79,17 @@ const cellIndex = computed(() => buildMatrixCellIndex(items.value, columns.value
 const firstBloodIndex = computed(() => buildMatrixFirstBloodIndex(items.value, columns.value))
 
 /**
+ * RF07: compact is the default representation — 48px task columns with state
+ * icons and stable ordinal labels — and detailed restores full titles and
+ * awarded scores. Both read the same canonical cell data; only presentation
+ * changes.
+ */
+const density = ref<'compact' | 'detailed'>('compact')
+function ordinalFor(index: number): string {
+  return String(index + 1).padStart(2, '0')
+}
+
+/**
  * Local sort of the loaded page. Header activation cycles
  * server order -> natural direction -> opposite -> server order, and a task sort
  * is dropped as soon as its column leaves the returned page so the table can
@@ -270,9 +281,38 @@ function nextColumns() {
       </div>
 
       <template v-else>
-        <p class="mb-2 text-xs text-muted-foreground" data-slot="matrix-hint">
-          Scroll inside the table for more tasks. Rank, participant and score stay pinned.
-        </p>
+        <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+          <p class="text-xs text-muted-foreground" data-slot="matrix-hint">
+            Scroll inside the table for more tasks. Rank, participant and score stay pinned.
+          </p>
+          <div
+            class="flex items-center gap-1"
+            role="group"
+            aria-label="Matrix density"
+            data-slot="matrix-density-toggle"
+          >
+            <Button
+              variant="ghost"
+              size="sm"
+              data-slot="matrix-density"
+              aria-pressed="true"
+              :class="density === 'compact' ? 'bg-muted text-foreground' : ''"
+              @click="density = 'compact'"
+            >
+              Compact
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              data-slot="matrix-density"
+              aria-pressed="false"
+              :class="density === 'detailed' ? 'bg-muted text-foreground' : ''"
+              @click="density = 'detailed'"
+            >
+              Detailed
+            </Button>
+          </div>
+        </div>
         <div
           data-slot="matrix-scroll"
           class="max-h-[70vh] overflow-auto border border-border focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
@@ -362,11 +402,12 @@ function nextColumns() {
               </TableRow>
               <TableRow class="border-border hover:bg-transparent">
                 <TableHead
-                  v-for="column in columns"
+                  v-for="(column, columnIndex) in columns"
                   :key="column.taskUuid"
                   scope="col"
                   data-slot="matrix-column"
                   class="sticky top-16 z-30 h-12 border-l border-border bg-card px-1 align-bottom"
+                  :class="density === 'compact' ? 'w-12' : 'w-[150px]'"
                   :aria-sort="ariaSortFor(sort, { kind: 'task', taskUuid: column.taskUuid })"
                   :title="`${column.title} — ${column.points} points`"
                 >
@@ -378,15 +419,25 @@ function nextColumns() {
                     :title="sortTitle({ kind: 'task', taskUuid: column.taskUuid }, `${column.title} awarded points; unsolved sorts last`)"
                     @click="toggleSort({ kind: 'task', taskUuid: column.taskUuid })"
                   >
-                    <span class="block max-w-[9rem] truncate text-xs font-medium">
-                      {{ column.title }}
-                    </span>
-                    <span class="block text-[10px] font-normal text-muted-foreground">
-                      {{ column.points }} pts
-                      <span aria-hidden="true">
+                    <template v-if="density === 'compact'">
+                      <span class="block text-center text-xs font-medium tabular-nums">
+                        {{ ordinalFor(columnIndex) }}
+                      </span>
+                      <span aria-hidden="true" class="block text-center text-[10px] text-muted-foreground">
                         {{ sortIndicator({ kind: 'task', taskUuid: column.taskUuid }) }}
                       </span>
-                    </span>
+                    </template>
+                    <template v-else>
+                      <span class="block max-w-[9rem] truncate text-xs font-medium">
+                        {{ column.title }}
+                      </span>
+                      <span class="block text-[10px] font-normal text-muted-foreground">
+                        {{ column.points }} pts
+                        <span aria-hidden="true">
+                          {{ sortIndicator({ kind: 'task', taskUuid: column.taskUuid }) }}
+                        </span>
+                      </span>
+                    </template>
                   </button>
                 </TableHead>
               </TableRow>
@@ -437,7 +488,7 @@ function nextColumns() {
                 >
                   <span
                     v-if="awarded(row, column) !== null"
-                    class="inline-flex items-center gap-0.5"
+                    class="inline-flex items-center justify-center gap-0.5"
                     :class="ownsFirstBlood(row, column) ? 'text-first-blood' : 'text-challenge-solved-text'"
                     :title="cellLabel(row, column)"
                   >
@@ -448,14 +499,18 @@ function nextColumns() {
                       class="size-3.5 shrink-0"
                     />
                     <CheckIcon v-else aria-hidden="true" class="size-3.5 shrink-0" />
-                    <span aria-hidden="true" class="text-[10px] font-medium tabular-nums">
+                    <span
+                      aria-hidden="true"
+                      class="text-[10px] font-medium tabular-nums"
+                      :class="density === 'compact' ? 'sr-only' : ''"
+                    >
                       {{ awarded(row, column) }}
                     </span>
-                    <span class="sr-only">{{ cellLabel(row, column) }}</span>
+                    <span class="sr-only" data-slot="cell-label">{{ cellLabel(row, column) }}</span>
                   </span>
                   <span v-else class="text-muted-foreground" :title="cellLabel(row, column)">
                     <span aria-hidden="true">–</span>
-                    <span class="sr-only">{{ cellLabel(row, column) }}</span>
+                    <span class="sr-only" data-slot="cell-label">{{ cellLabel(row, column) }}</span>
                   </span>
                 </TableCell>
               </TableRow>

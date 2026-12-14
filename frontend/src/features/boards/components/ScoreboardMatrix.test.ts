@@ -49,6 +49,21 @@ const base: ScoreboardMatrixResponse = {
   historyAvailable: false,
 }
 
+const withFirstBlood: ScoreboardMatrixResponse = {
+  ...base,
+  items: [
+    {
+      ...base.items[0]!,
+      firstBloodCount: 1,
+      cells: [
+        { taskUuid: 't-1', awardedPoints: 100, firstBlood: true },
+        { taskUuid: 't-2', awardedPoints: 40 },
+      ],
+    },
+    ...base.items.slice(1),
+  ],
+}
+
 function mountMatrix(overrides: Partial<ScoreboardMatrixResponse> = {}, props: Record<string, unknown> = {}) {
   return mount(ScoreboardMatrix, {
     props: { matrix: { ...base, ...overrides }, ...props },
@@ -56,20 +71,7 @@ function mountMatrix(overrides: Partial<ScoreboardMatrixResponse> = {}, props: R
 }
 
 describe('ScoreboardMatrix First Blood', () => {
-  const withFirstBlood: ScoreboardMatrixResponse = {
-    ...base,
-    items: [
-      {
-        ...base.items[0]!,
-        firstBloodCount: 1,
-        cells: [
-          { taskUuid: 't-1', awardedPoints: 100, firstBlood: true },
-          { taskUuid: 't-2', awardedPoints: 40 },
-        ],
-      },
-      ...base.items.slice(1),
-    ],
-  }
+
 
   it('renders a gold droplet cell for the First Blood owner, distinct without colour', () => {
     const wrapper = mountMatrix(withFirstBlood)
@@ -77,14 +79,14 @@ describe('ScoreboardMatrix First Blood', () => {
     // The droplet icon is the non-colour cue alongside the check.
     expect(cell.find('[data-icon="droplet"]').exists()).toBe(true)
     expect(cell.text()).toContain('100')
-    const label = cell.find('.sr-only').text()
+    const label = cell.find('[data-slot="cell-label"]').text()
     expect(label).toContain('First blood')
     wrapper.unmount()
   })
 
   it('names the achievement in the accessible cell label', () => {
     const wrapper = mountMatrix(withFirstBlood)
-    const label = wrapper.get('[data-slot="matrix-cell"][data-first-blood="true"]').find('.sr-only').text()
+    const label = wrapper.get('[data-slot="matrix-cell"][data-first-blood="true"]').find('[data-slot="cell-label"]').text()
     expect(label).toContain('First blood')
     expect(label).toContain('Intro')
     wrapper.unmount()
@@ -99,9 +101,46 @@ describe('ScoreboardMatrix First Blood', () => {
   })
 })
 
+describe('ScoreboardMatrix density (RF07)', () => {
+  it('defaults to compact: ordinal headers, 48px columns, icon-only cells', () => {
+    const wrapper = mountMatrix(withFirstBlood)
+    const headers = wrapper.findAll('[data-slot="matrix-column"]')
+    // Stable ordinals unique within the visible page, full title in the tooltip.
+    expect(headers[0]!.text()).toContain('01')
+    expect(headers[0]!.attributes('title')).toContain('Intro')
+    expect(headers[0]!.classes()).toContain('w-12')
+    // Compact cells show the state icon only; the score stays accessible.
+    const fbCell = wrapper.get('[data-slot="matrix-cell"][data-first-blood="true"]')
+    expect(fbCell.find('[data-icon="droplet"]').exists()).toBe(true)
+    expect(fbCell.find('.tabular-nums:not(.sr-only)').exists()).toBe(false)
+    expect(fbCell.find('.sr-only').text()).toContain('100')
+    // Toggle exists with the two densities.
+    expect(wrapper.get('[data-slot="matrix-density"][aria-pressed="true"]').text()).toBe('Compact')
+    wrapper.unmount()
+  })
+
+  it('detailed mode restores full titles and awarded points per cell', async () => {
+    const wrapper = mountMatrix(withFirstBlood)
+    await wrapper.get('[data-slot="matrix-density"][aria-pressed="false"]').trigger('click')
+    await wrapper.vm.$nextTick()
+
+    const headers = wrapper.findAll('[data-slot="matrix-column"]')
+    expect(headers[0]!.text()).toContain('Intro')
+    expect(headers[0]!.classes()).not.toContain('w-12')
+    const fbCell = wrapper.get('[data-slot="matrix-cell"][data-first-blood="true"]')
+    expect(fbCell.text()).toContain('100')
+    // Same canonical award in both densities.
+    expect(fbCell.find('[data-slot="cell-label"]').text()).toContain('100')
+    wrapper.unmount()
+  })
+})
+
+
 describe('ScoreboardMatrix structure', () => {
-  it('groups task columns by module and category in server order', () => {
+  it('groups task columns by module and category in server order', async () => {
     const wrapper = mountMatrix()
+    await wrapper.get('[data-slot="matrix-density"][aria-pressed="false"]').trigger('click')
+    await wrapper.vm.$nextTick()
 
     const modules = wrapper.findAll('[data-slot="matrix-module-group"]')
     expect(modules.map((cell) => cell.text())).toEqual(['Web', 'Crypto'])
