@@ -142,9 +142,11 @@ test('v3 real modal/standalone, 20 stable cycles, canonical verdicts and dense S
   await expect(target).toContainText('Solved')
   expect((await call(request, `/boards/${board.uuid}/me`, learner.accessToken)).score).toBe(50)
 
-  // Deliberate fault injection: the REAL backend accepts the next write, but its
-  // response is lost. No successful response is fabricated; retry must reuse the
-  // original idempotency key and the score may only increase once.
+  // Deliberate fault injection (RF02 contract): the REAL backend accepts the
+  // next write, but its response is lost. No successful response is fabricated;
+  // the dock must show the ambiguous-transport state and then resolve through
+  // the authoritative reconciliation to exactly one accepted outcome — no
+  // obsolete network error, no unsafe duplicate retry, score only counted once.
   const second = first.tasks[0]!
   await page.locator(`[data-task-uuid="${second.uuid}"]`).click()
   const submissionUrl = `**/api/v2${root}/tasks/${second.uuid}/submissions`
@@ -156,9 +158,16 @@ test('v3 real modal/standalone, 20 stable cycles, canonical verdicts and dense S
   })
   await page.getByRole('dialog').getByLabel('Flag', { exact: true }).fill(flag)
   await page.getByRole('button', { name: 'Submit flag', exact: true }).click()
-  await expect(page.getByRole('button', { name: 'Retry same submission', exact: true })).toBeVisible()
-  await page.getByRole('button', { name: 'Retry same submission', exact: true }).click()
-  await expect(page.getByText('Accepted · +50 points', { exact: true })).toBeVisible()
+  // Ambiguous transport: the dock asks the parent to reconcile instead of
+  // claiming rejection. A task read alone cannot prove THIS attempt's verdict
+  // or points, so the honest resolved presentation is the solved state plus
+  // the refreshed authoritative history (which carries the awarded points) —
+  // never a fabricated 'Accepted' from the lost response.
+  await expect(page.getByRole('dialog').getByText('Solved', { exact: true }).first()).toBeVisible({ timeout: 15000 })
+  await expect(page.getByRole('dialog').getByText('Network error', { exact: false })).toHaveCount(0)
+  await expect(page.getByRole('dialog').getByRole('button', { name: 'Retry same submission' })).toHaveCount(0)
+  await page.getByRole('dialog').locator('[data-slot="dock-history"] summary').click()
+  await expect(page.getByRole('dialog').locator('[data-slot="dock-history"]')).toContainText('+50')
   expect((await call(request, `/boards/${board.uuid}/me`, learner.accessToken)).score).toBe(100)
   await page.getByRole('button', { name: 'Close task', exact: true }).click()
   const matrix = await call(request, `/boards/${board.uuid}/scoreboard/matrix`, learner.accessToken)
