@@ -1159,7 +1159,7 @@ describe('ModulePage category anchors', () => {
     const wrapper = await mountPage()
     const nav = wrapper.get('[data-slot="category-anchors"]')
     const links = nav.findAll('a')
-    expect(links.map((link) => link.text())).toEqual(['Web2', 'Pwn1'])
+    expect(links.map((link) => link.text().replace(/\s+/g, ' ').trim())).toEqual(['Web0/2', 'Pwn0/1'])
 
     const headings = wrapper.findAll('.module-task-group__heading')
     expect(headings.map((heading) => heading.attributes('id'))).toEqual([
@@ -1199,7 +1199,9 @@ describe('ModulePage category anchors', () => {
     await nextTick()
 
     const links = wrapper.get('[data-slot="category-anchors"]').findAll('a')
-    expect(links.map((link) => link.text())).toEqual(['Web1', 'Pwn1'])
+    // RF14: anchors show solved/total from the loaded scope; the search
+    // narrows rows but the denominator stays the loaded category total.
+    expect(links.map((link) => link.text().replace(/\s+/g, ' ').trim())).toEqual(['Web0/1', 'Pwn0/1'])
     wrapper.unmount()
   })
 })

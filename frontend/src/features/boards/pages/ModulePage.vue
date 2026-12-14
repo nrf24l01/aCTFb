@@ -327,7 +327,11 @@ defineExpose({ refreshProgress })
               @click.prevent="jumpToCategory(anchor.id)"
             >
               <span class="module-categories__label">{{ anchor.label }}</span>
-              <span class="module-categories__count">{{ anchor.tasks.length }}</span>
+              <!-- RF14: solved/total per category from the authorized loaded
+                   scope; filtering narrows rows but never the denominator. -->
+              <span class="module-categories__count">
+                {{ anchor.tasks.filter((task) => task.solved).length }}/{{ anchor.tasks.length }}
+              </span>
             </a>
           </nav>
 

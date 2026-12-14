@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { CircleCheckIcon, DropletIcon, FlagIcon, LockIcon } from '@lucide/vue'
+import { ChevronDownIcon, CircleCheckIcon, DropletIcon, FlagIcon, LockIcon } from '@lucide/vue'
 import ErrorAlert from '@/components/layout/ErrorAlert.vue'
 import { boardsApi } from '@/features/boards/api/boards'
 import { createIdempotencyKey } from '@/shared/api/idempotency'
@@ -218,8 +218,14 @@ async function retry() {
 <template>
   <section class="submission-dock" data-slot="submission-dock" aria-labelledby="dock-heading">
     <h2 id="dock-heading" class="dock-heading">
-      <FlagIcon aria-hidden="true" class="size-4 shrink-0" />
-      Submit flag
+      <template v-if="!task.solved && !acceptedVerdict">
+        <FlagIcon aria-hidden="true" class="size-4 shrink-0" />
+        Submit flag
+      </template>
+      <template v-else>
+        <CircleCheckIcon aria-hidden="true" class="size-4 shrink-0 text-status-success-ink" />
+        Solved
+      </template>
     </h2>
 
     <p v-if="fieldError" class="dock-field-error" role="status">{{ fieldError }}</p>
@@ -297,7 +303,10 @@ async function retry() {
 
     <!-- Compact collapsible submission history: statuses and scores only. -->
     <details v-if="submissions?.length" data-slot="dock-history" class="dock-history">
-      <summary>Your submissions · {{ submissions.length }}</summary>
+      <summary>
+        <ChevronDownIcon aria-hidden="true" class="dock-history__chevron size-3.5" />
+        Your submissions · {{ submissions.length }}
+      </summary>
       <ul>
         <li v-for="submission in submissions" :key="submission.uuid">
           <span class="dock-history__when">{{ formatDateTime(submission.createdAt) }}</span>
@@ -493,8 +502,25 @@ async function retry() {
 }
 
 .dock-history summary {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
   cursor: pointer;
   color: var(--muted-foreground);
+}
+
+.dock-history__chevron {
+  transition: transform 120ms ease;
+}
+
+.dock-history[open] .dock-history__chevron {
+  transform: rotate(180deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dock-history__chevron {
+    transition: none;
+  }
 }
 
 .dock-history summary:focus-visible {
