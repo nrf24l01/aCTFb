@@ -98,11 +98,6 @@ const outcomeTone = computed(() => {
   return 'text-muted-foreground'
 })
 
-/** The concise solved line when the parent's authoritative read says solved. */
-const solvedLine = computed(() =>
-  props.task.solved && !verdict.value ? 'Solved' : null,
-)
-
 function clearFeedback() {
   fieldError.value = undefined
   serverError.value = null
@@ -227,6 +222,8 @@ async function retry() {
         Solved
       </template>
     </h2>
+    <!-- Fix D: the standing solved line is the only check+Solved pair; the
+         verdict alert (a fresh acceptance) renders at most once below it. -->
 
     <p v-if="fieldError" class="dock-field-error" role="status">{{ fieldError }}</p>
 
@@ -280,11 +277,6 @@ async function retry() {
         First blood
       </span>
     </div>
-    <div v-else-if="solvedLine" class="dock-verdict text-status-success-ink" role="status">
-      <CircleCheckIcon aria-hidden="true" class="size-4 shrink-0" />
-      <span>{{ solvedLine }}</span>
-    </div>
-
     <!-- Server failure: exactly one inline failure surface. -->
     <ErrorAlert v-if="serverError" :error="serverError" title="Submission failed" />
 
@@ -398,6 +390,7 @@ async function retry() {
 }
 
 .dock-submit {
+  height: 2.75rem;
   padding: 0 1rem;
   border: 1px solid transparent;
   border-radius: var(--radius);

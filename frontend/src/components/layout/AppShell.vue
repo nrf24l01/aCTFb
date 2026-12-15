@@ -157,10 +157,10 @@ async function completeSignOut() {
   </div>
 
   <div v-else class="min-h-dvh bg-black">
-    <header class="sticky top-0 z-30 flex flex-wrap items-stretch border-b border-border bg-background" :class="participant ? 'min-h-14' : 'h-12 max-md:h-14'">
+    <header class="sticky top-0 z-30 flex flex-wrap items-center border-b border-border bg-background" :class="participant ? 'min-h-14' : 'h-12 max-md:h-14'">
       <Sheet v-model:open="mobileOpen">
         <SheetTrigger as-child>
-          <Button variant="ghost" class="h-full w-12 shrink-0 rounded-none border-r border-border md:hidden" aria-label="Open navigation">
+          <Button variant="ghost" class="h-14 min-h-11 w-12 shrink-0 rounded-none border-r border-border md:hidden" aria-label="Open navigation">
             <MenuIcon class="size-5" />
           </Button>
         </SheetTrigger>

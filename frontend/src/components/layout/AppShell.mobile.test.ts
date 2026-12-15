@@ -14,7 +14,9 @@ const participantHeader = () => readFileSync(resolve(process.cwd(), 'src/compone
 describe('V4 mobile participant shell', () => {
   it('lets the context row wrap below the top bar on narrow screens', () => {
     const source = shell()
-    expect(source).toMatch(/class="sticky top-0 z-30 flex flex-wrap items-stretch[^"]*"/)
+    // Fix D: items-center keeps the menu trigger on the brand axis even when
+    // the context row wraps below.
+    expect(source).toMatch(/class="sticky top-0 z-30 flex flex-wrap items-center[^"]*"/)
     // The participant header wraps onto its own full-width row on mobile and
     // returns inline from md up.
     expect(source).toMatch(/max-md:order-last max-md:basis-full max-md:w-full/)
