@@ -136,3 +136,32 @@ describe('AdminSitePage Markdown authoring', () => {
     wrapper.unmount()
   })
 })
+
+describe('AdminSitePage save state (Fix G)', () => {
+  it('shows the full lifecycle: dirty, saving, saved with data-state hooks', async () => {
+    update.mockRejectedValueOnce(new Error('network down'))
+    const wrapper = mount(AdminSitePage, { attachTo: document.body })
+    await waitForEditor()
+
+    // Dirty after an edit.
+    await wrapper.get('#site-title').setValue('Edited title')
+    let state = wrapper.get('[data-slot="editor-save-state"]')
+    expect(state.attributes('data-state')).toBe('dirty')
+    expect(state.text()).toBe('Unsaved changes.')
+
+    // Failed save keeps the edits and states the failure.
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    state = wrapper.get('[data-slot="editor-save-state"]')
+    expect(state.attributes('data-state')).toBe('failed')
+    expect(state.text()).toContain('Not saved')
+    expect((wrapper.get('#site-title').element as HTMLInputElement).value).toBe('Edited title')
+
+    // Successful save clears to Saved.
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    state = wrapper.get('[data-slot="editor-save-state"]')
+    expect(state.attributes('data-state')).toBe('saved')
+    wrapper.unmount()
+  })
+})

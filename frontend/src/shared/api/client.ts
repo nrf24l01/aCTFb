@@ -244,6 +244,10 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
   let response: Response
   try {
     response = await fetch(`${apiV2BaseUrl}${path}`, {
+      // Authorized responses are per-account: never serve one principal's
+      // data from the HTTP cache to another (the backend varies only on
+      // Origin). no-store keeps memory/disk caches out of account switches.
+      cache: 'no-store',
       method,
       credentials: 'include',
       headers: requestHeaders,

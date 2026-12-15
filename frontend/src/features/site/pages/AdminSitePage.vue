@@ -30,6 +30,7 @@ const saveError = ref<unknown>(null)
 const problems = ref<Record<string, string | undefined>>({})
 const pending = ref(false)
 const saved = ref(false)
+// Fix G: the dirty state drives the inline save status (baseline vs current).
 const baseline = ref('')
 const snapshot = () => JSON.stringify(form)
 const dirty = computed(() => !loading.value && baseline.value !== snapshot())
@@ -184,7 +185,39 @@ void load()
 
             <div class="flex flex-wrap items-center gap-3">
               <Button type="submit" :disabled="pending">{{ pending ? 'Saving…' : 'Save changes' }}</Button>
-              <span v-if="saved" role="status" aria-live="polite" class="text-xs text-muted-foreground">Saved.</span>
+              <!-- Fix G: full save lifecycle beside the action — dirty before
+                   the first save, saving in flight, saved for the acknowledged
+                   revision, failed with the error shown below. -->
+              <span
+                v-if="pending"
+                role="status"
+                aria-live="polite"
+                class="text-xs text-muted-foreground"
+                data-slot="editor-save-state"
+                data-state="saving"
+              >Saving…</span>
+              <span
+                v-else-if="saved"
+                role="status"
+                aria-live="polite"
+                class="text-xs text-status-success-ink"
+                data-slot="editor-save-state"
+                data-state="saved"
+              >Saved.</span>
+              <span
+                v-else-if="saveError"
+                role="status"
+                aria-live="polite"
+                class="text-xs text-status-error-ink"
+                data-slot="editor-save-state"
+                data-state="failed"
+              >Not saved — fix the error and retry.</span>
+              <span
+                v-else-if="dirty"
+                class="text-xs text-muted-foreground"
+                data-slot="editor-save-state"
+                data-state="dirty"
+              >Unsaved changes.</span>
             </div>
           </div>
         </div>
