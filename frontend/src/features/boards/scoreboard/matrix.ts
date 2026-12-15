@@ -51,10 +51,19 @@ export interface MatrixModuleGroup {
  */
 export function groupMatrixColumns(columns: ScoreboardMatrixColumn[]): MatrixModuleGroup[] {
   const groups: MatrixModuleGroup[] = []
+  const moduleIndex = new Map<string, MatrixModuleGroup>()
+  const categoryIndex = new Map<string, MatrixCategoryGroup>()
 
   for (const column of columns) {
-    let module = groups.at(-1)
-    if (!module || module.moduleUuid !== column.moduleUuid) {
+    // Fix B: buckets are scoped to module AND category identity, never to
+    // adjacency in the source array. An interleaved source order (A1, B1,
+    // A2, B2) still yields one A bucket and one B bucket per module, in
+    // first-appearance order, with source order preserved inside each bucket.
+    // Distinct categories that merely share a label keep separate identities
+    // because the key includes the module UUID. Uncategorized columns get an
+    // explicit per-module bucket (the empty category string is its key).
+    let module = moduleIndex.get(column.moduleUuid)
+    if (!module) {
       module = {
         key: `${column.moduleUuid}:${column.taskUuid}`,
         moduleUuid: column.moduleUuid,
@@ -62,23 +71,36 @@ export function groupMatrixColumns(columns: ScoreboardMatrixColumn[]): MatrixMod
         columns: [],
         categories: [],
       }
+      moduleIndex.set(column.moduleUuid, module)
       groups.push(module)
     }
     module.columns.push(column)
 
-    let category = module.categories.at(-1)
-    if (!category || category.category !== column.category) {
+    const categoryKey = `${column.moduleUuid}::${column.category}`
+    let category = categoryIndex.get(categoryKey)
+    if (!category) {
       category = {
-        key: `${column.moduleUuid}:${column.category}:${column.taskUuid}`,
+        key: `${categoryKey}:${column.taskUuid}`,
         category: column.category,
         columns: [],
       }
+      categoryIndex.set(categoryKey, category)
       module.categories.push(category)
     }
     category.columns.push(column)
   }
 
   return groups
+}
+
+/**
+ * Fix B: the one ordered column list. Headers, spans, ordinals, jump options
+ * AND the body cells all derive from this flattened bucket order, so a header
+ * can never sit over a different task's cells. Awards are looked up by task
+ * UUID (never by array index), so reordering is presentation-only.
+ */
+export function flattenMatrixGroups(groups: MatrixModuleGroup[]): ScoreboardMatrixColumn[] {
+  return groups.flatMap((group) => group.categories.flatMap((category) => category.columns))
 }
 
 /** Canonical subject identity: the server owns `type` and `uuid`. */

@@ -190,17 +190,21 @@ function update() {
 
 <template>
   <PageContainer fluid>
-    <div class="mb-4 text-sm">
-      <RouterLink
-        :to="`/boards/${boardUuid}`"
-        class="inline-flex items-center gap-1 text-muted-foreground underline decoration-border underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-      >
-        <ChevronLeftIcon aria-hidden="true" class="size-3.5 shrink-0" />
-        {{ board?.name ?? 'Board' }}
-      </RouterLink>
-    </div>
+    <!-- Fix A: breadcrumb, title, actions, controls and ranking table share
+         one centered bounded container with matching left edges. The matrix
+         view remains fluid and is rendered outside this wrapper. -->
+    <div :class="view === 'ranking' ? 'mx-auto w-full max-w-[1140px]' : ''">
+      <div class="mb-4 text-sm">
+        <RouterLink
+          :to="`/boards/${boardUuid}`"
+          class="inline-flex items-center gap-1 text-muted-foreground underline decoration-border underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+        >
+          <ChevronLeftIcon aria-hidden="true" class="size-3.5 shrink-0" />
+          {{ board?.name ?? 'Board' }}
+        </RouterLink>
+      </div>
 
-    <PageHeader title="Scoreboard">
+      <PageHeader title="Scoreboard">
       <template #description>
         <span v-if="board">
           {{ board.name }} · Board {{ showMatrix ? 'matrix' : 'ranking' }} ·
@@ -248,9 +252,6 @@ function update() {
     </ErrorAlert>
 
     <template v-else-if="board">
-      <!-- RF06: the ranking view aligns controls and table to one centered,
-           bounded container; the matrix keeps the fluid width it needs. -->
-      <div :class="view === 'ranking' ? 'mx-auto w-full max-w-[1140px]' : ''">
         <div class="mb-3 flex flex-wrap items-center gap-x-4 gap-y-2">
           <div
             v-if="showViewSwitch"
@@ -377,6 +378,8 @@ function update() {
           </EmptyState>
           <ScoreboardTable v-else :items="visibleItems" :own="ownEntry" />
         </template>
+
+    </template>
       </div>
 
       <ScoreboardMatrix
@@ -392,6 +395,5 @@ function update() {
         @row-page="setRowOffset"
         @column-page="setColumnOffset"
       />
-    </template>
   </PageContainer>
 </template>

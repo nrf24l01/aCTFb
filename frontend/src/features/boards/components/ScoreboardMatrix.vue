@@ -10,6 +10,7 @@ import {
   buildMatrixCellIndex,
   buildMatrixFirstBloodIndex,
   filterMatrixRows,
+  flattenMatrixGroups,
   groupMatrixColumns,
   matrixAwardedPoints,
   matrixColumnBounds,
@@ -71,10 +72,13 @@ const emit = defineEmits<{
   columnPage: [offset: number]
 }>()
 
-const columns = computed(() => props.matrix?.columns ?? [])
-const items = computed(() => props.matrix?.items ?? [])
-const moduleGroups = computed(() => groupMatrixColumns(columns.value))
+const serverColumns = computed(() => props.matrix?.columns ?? [])
+const moduleGroups = computed(() => groupMatrixColumns(serverColumns.value))
 const categoryGroups = computed(() => moduleGroups.value.flatMap((group) => group.categories))
+// Fix B: one ordered list — headers, spans, ordinals and body cells all read
+// this, so header order and cell order can never diverge.
+const columns = computed(() => flattenMatrixGroups(moduleGroups.value))
+const items = computed(() => props.matrix?.items ?? [])
 const cellIndex = computed(() => buildMatrixCellIndex(items.value, columns.value))
 const firstBloodIndex = computed(() => buildMatrixFirstBloodIndex(items.value, columns.value))
 
@@ -344,7 +348,7 @@ function nextColumns() {
           tabindex="0"
           :aria-busy="busy ? 'true' : undefined"
         >
-          <Table class="w-auto">
+          <Table class="w-auto" :class="density === 'compact' ? '!table-fixed' : ''">
             <caption class="sr-only">
               Scoreboard matrix: solved tasks per participant
             </caption>
@@ -383,7 +387,7 @@ function nextColumns() {
                   rowspan="3"
                   scope="col"
                   data-frozen="true"
-                  class="sticky top-0 left-[10.5rem] z-40 h-8 w-16 bg-card px-1 text-right align-bottom text-xs"
+                  class="sticky top-0 left-[10.5rem] z-40 h-8 w-16 bg-card px-1 text-right align-bottom text-xs max-md:hidden"
                   :aria-sort="ariaSortFor(sort, { kind: 'score' })"
                 >
                   <button
@@ -418,9 +422,10 @@ function nextColumns() {
                   :colspan="group.columns.length"
                   scope="colgroup"
                   data-slot="matrix-category-group"
-                  class="sticky top-8 z-30 h-8 border-l border-border bg-card px-1 text-left text-xs font-normal text-muted-foreground whitespace-nowrap"
+                  class="sticky top-8 z-30 h-8 border-l border-border bg-card px-1 text-left text-xs font-normal text-muted-foreground"
+                  :title="`${group.category || 'Uncategorized'} — ${group.columns.length} ${group.columns.length === 1 ? 'task' : 'tasks'}`"
                 >
-                  {{ group.category || 'Uncategorized' }}
+                  <span class="block max-w-full truncate" tabindex="0">{{ group.category || 'Uncategorized' }}</span>
                 </TableHead>
               </TableRow>
               <TableRow class="border-border hover:bg-transparent">
@@ -489,7 +494,7 @@ function nextColumns() {
                 </TableCell>
                 <TableCell
                   data-frozen="true"
-                  class="sticky left-[10.5rem] z-20 h-9 w-16 bg-card px-1 text-right"
+                  class="sticky left-[10.5rem] z-20 h-9 w-16 bg-card px-1 text-right max-md:hidden"
                 >
                   <span aria-hidden="true" class="block font-semibold tabular-nums">
                     {{ row.score }}
@@ -505,6 +510,7 @@ function nextColumns() {
                 <TableCell
                   v-for="column in columns"
                   :key="column.taskUuid"
+                  :data-task-uuid="column.taskUuid"
                   data-slot="matrix-cell"
                   class="h-9 border-l border-border px-1 text-center"
                   :data-solved="awarded(row, column) === null ? undefined : 'true'"

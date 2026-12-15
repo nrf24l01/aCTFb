@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   buildMatrixCellIndex,
   filterMatrixRows,
+  flattenMatrixGroups,
   findOwnMatrixRow,
   groupMatrixColumns,
   matrixAwardedPoints,
@@ -65,10 +66,12 @@ describe('matrix column grouping', () => {
     )
   })
 
-  it('keeps a repeated non-adjacent category as separate contiguous runs', () => {
-    // The server orders by task creation time, not by category, so the same
-    // category can reappear later. Merging the runs would reorder the table and
-    // produce a wrong colspan.
+  it('buckets a repeated category by module+category identity in first-appearance order (Fix B)', () => {
+    // Fix B replaced the old adjacency runs: the same category reappearing
+    // later merges into ONE bucket scoped to module+category identity, with
+    // source order preserved inside the bucket. The body derives from the same
+    // flattened list as the headers, so the reorder is consistent by design
+    // and awards map by task UUID, never by position.
     const repeated: ScoreboardMatrixColumn[] = [
       { taskUuid: 't-1', moduleUuid: 'm-1', moduleName: 'Web', category: 'Warmup', title: 'A', points: 10 },
       { taskUuid: 't-2', moduleUuid: 'm-1', moduleName: 'Web', category: 'Injection', title: 'B', points: 20 },
@@ -76,29 +79,24 @@ describe('matrix column grouping', () => {
     ]
     const groups = groupMatrixColumns(repeated)
     expect(groups).toHaveLength(1)
-    expect(groups[0]!.categories.map((category) => category.category)).toEqual([
-      'Warmup',
-      'Injection',
-      'Warmup',
-    ])
+    expect(groups[0]!.categories.map((category) => category.category)).toEqual(['Warmup', 'Injection'])
     expect(groups[0]!.categories.map((category) => category.columns.map((column) => column.taskUuid)))
-      .toEqual([['t-1'], ['t-2'], ['t-3']])
-    // Header keys stay unique, so repeated headers cannot collide.
+      .toEqual([['t-1', 't-3'], ['t-2']])
+    // Header keys stay unique per bucket.
     const keys = groups[0]!.categories.map((category) => category.key)
-    expect(new Set(keys).size).toBe(3)
-    expect(keys).toEqual(['m-1:Warmup:t-1', 'm-1:Injection:t-2', 'm-1:Warmup:t-3'])
-    // The columns themselves are untouched and still in exact server order.
-    expect(groups[0]!.columns.map((column) => column.taskUuid)).toEqual(['t-1', 't-2', 't-3'])
+    expect(new Set(keys).size).toBe(2)
+    // The flattened order is bucket order: Warmup tasks first, then Injection.
+    expect(flattenMatrixGroups(groups).map((column) => column.taskUuid)).toEqual(['t-1', 't-3', 't-2'])
   })
 
-  it('treats a page split inside a category as a partial run, not a merge', () => {
+  it('buckets a page-scoped category into one group regardless of page splits', () => {
     const split: ScoreboardMatrixColumn[] = [
       { taskUuid: 't-2', moduleUuid: 'm-1', moduleName: 'Web', category: 'Warmup', title: 'B', points: 20 },
       { taskUuid: 't-5', moduleUuid: 'm-1', moduleName: 'Web', category: 'Warmup', title: 'E', points: 50 },
     ]
     const groups = groupMatrixColumns(split)
     expect(groups[0]!.categories).toHaveLength(1)
-    expect(groups[0]!.categories[0]!.key).toBe('m-1:Warmup:t-2')
+    expect(groups[0]!.categories[0]!.key).toBe('m-1::Warmup:t-2')
     expect(groups[0]!.categories[0]!.columns).toHaveLength(2)
   })
 
@@ -108,16 +106,18 @@ describe('matrix column grouping', () => {
     expect(groups[0]!.columns).toHaveLength(2)
   })
 
-  it('does not merge a non-adjacent repeated module', () => {
+  it('buckets a non-adjacent repeated module by module identity (Fix B)', () => {
     const interleaved: ScoreboardMatrixColumn[] = [
       { taskUuid: 't-1', moduleUuid: 'm-1', moduleName: 'Web', category: 'Warmup', title: 'A', points: 10 },
       { taskUuid: 't-2', moduleUuid: 'm-2', moduleName: 'Crypto', category: 'Classic', title: 'B', points: 20 },
       { taskUuid: 't-3', moduleUuid: 'm-1', moduleName: 'Web', category: 'Warmup', title: 'C', points: 30 },
     ]
     const groups = groupMatrixColumns(interleaved)
-    expect(groups.map((group) => group.moduleName)).toEqual(['Web', 'Crypto', 'Web'])
-    expect(new Set(groups.map((group) => group.key)).size).toBe(3)
-    expect(groups.map((group) => group.columns.length)).toEqual([1, 1, 1])
+    // One bucket per module UUID, first-appearance order, source order kept.
+    expect(groups.map((group) => group.moduleName)).toEqual(['Web', 'Crypto'])
+    expect(new Set(groups.map((group) => group.key)).size).toBe(2)
+    expect(groups.map((group) => group.columns.map((column) => column.taskUuid)))
+      .toEqual([['t-1', 't-3'], ['t-2']])
   })
 
   it('returns no groups for an empty column page', () => {

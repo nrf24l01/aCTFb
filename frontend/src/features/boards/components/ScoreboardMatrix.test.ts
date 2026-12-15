@@ -178,6 +178,69 @@ describe('ScoreboardMatrix grouping (RF08)', () => {
 })
 
 describe('ScoreboardMatrix structure', () => {
+  it('buckets columns by module and category identity in workspace order (Fix B)', () => {
+    // Source order A1, B1, A2, B2 plus uncategorized U, then another module's A.
+    const interleaved: ScoreboardMatrixResponse = {
+      ...base,
+      columns: [
+        { taskUuid: 't-a1', moduleUuid: 'm-1', moduleName: 'Web', category: 'A', title: 'A1', points: 100 },
+        { taskUuid: 't-b1', moduleUuid: 'm-1', moduleName: 'Web', category: 'B', title: 'B1', points: 100 },
+        { taskUuid: 't-a2', moduleUuid: 'm-1', moduleName: 'Web', category: 'A', title: 'A2', points: 100 },
+        { taskUuid: 't-b2', moduleUuid: 'm-1', moduleName: 'Web', category: 'B', title: 'B2', points: 100 },
+        { taskUuid: 't-u', moduleUuid: 'm-1', moduleName: 'Web', category: '', title: 'U', points: 100 },
+        { taskUuid: 't-oa', moduleUuid: 'm-2', moduleName: 'Crypto', category: 'A', title: 'A', points: 100 },
+      ],
+      items: [
+        {
+          place: 1,
+          subject: { type: 'USER', uuid: 'u-1', name: 'Kernel Panic' },
+          score: 100,
+          solvedCount: 1,
+          firstBloodCount: 1,
+          cells: [{ taskUuid: 't-a1', awardedPoints: 100, firstBlood: true }],
+        },
+      ],
+    }
+    const wrapper = mountMatrix(interleaved)
+    const moduleSpans = wrapper.findAll('[data-slot="matrix-module-group"]').map((group) => group.attributes('colspan'))
+    expect(moduleSpans).toEqual(['5', '1'])
+    const categoryTexts = wrapper.findAll('[data-slot="matrix-category-group"]').map((group) => group.text())
+    expect(categoryTexts).toEqual(['A', 'B', 'Uncategorized', 'A'])
+    // The award sits on A1's own column, never moved by reordering.
+    expect(wrapper.get('[data-task-uuid="t-a1"]').find('[data-icon="droplet"]').exists()).toBe(true)
+    expect(wrapper.get('[data-task-uuid="t-b1"]').find('[data-icon="droplet"]').exists()).toBe(false)
+    // Unique jump targets, one per bucket.
+    const jumpOptions = wrapper.findAll('[data-slot="matrix-category-jump"] option')
+      .map((option) => option.attributes('value')).filter(Boolean)
+    expect(new Set(jumpOptions).size).toBe(jumpOptions.length)
+    expect(jumpOptions).toHaveLength(4)
+    wrapper.unmount()
+  })
+
+  it('maps awards by task id when a bucket is split across pages (Fix B)', () => {
+    const page2: ScoreboardMatrixResponse = {
+      ...base,
+      columns: [
+        { taskUuid: 't-b2', moduleUuid: 'm-1', moduleName: 'Web', category: 'B', title: 'B2', points: 100 },
+        { taskUuid: 't-u', moduleUuid: 'm-1', moduleName: 'Web', category: '', title: 'U', points: 100 },
+      ],
+      items: [
+        {
+          place: 1,
+          subject: { type: 'USER', uuid: 'u-1', name: 'Kernel Panic' },
+          score: 100,
+          solvedCount: 1,
+          cells: [{ taskUuid: 't-u', awardedPoints: 100 }],
+        },
+      ],
+    }
+    const wrapper = mountMatrix(page2)
+    const uCell = wrapper.get('[data-task-uuid="t-u"] [data-slot="cell-label"]')
+    expect(uCell.text()).toContain('Solved: U')
+    expect(wrapper.get('[data-task-uuid="t-b2"]').find('[data-icon="droplet"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
   it('groups task columns by module and category in server order', async () => {
     const wrapper = mountMatrix()
     await wrapper.get('[data-slot="matrix-density"][aria-pressed="false"]').trigger('click')

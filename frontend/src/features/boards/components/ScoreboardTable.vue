@@ -52,8 +52,73 @@ function indicator(target: SortTarget): string {
 </script>
 
 <template>
+  <!-- Fix A phone layout: rank | identity | score on one line, solved and
+       first blood on a second line under the name — no clipped columns. -->
+  <div class="md:hidden" data-slot="ranking-compact">
+    <div class="mb-2 flex items-center gap-2" role="group" aria-label="Sort ranking">
+      <button
+        type="button"
+        data-slot="ranking-sort"
+        data-sort-key="participant"
+        class="inline-flex min-h-11 items-center gap-1 rounded-sm border border-border px-3 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+        :aria-pressed="sort?.kind === 'participant' ? 'true' : 'false'"
+        @click="toggle({ kind: 'participant' })"
+      >
+        Sort by name
+        <span aria-hidden="true" class="text-xs">{{ indicator({ kind: 'participant' }) }}</span>
+      </button>
+      <button
+        type="button"
+        data-slot="ranking-sort"
+        data-sort-key="score"
+        class="inline-flex min-h-11 items-center gap-1 rounded-sm border border-border px-3 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+        :aria-pressed="sort?.kind === 'score' ? 'true' : 'false'"
+        @click="toggle({ kind: 'score' })"
+      >
+        Sort by score
+        <span aria-hidden="true" class="text-xs">{{ indicator({ kind: 'score' }) }}</span>
+      </button>
+    </div>
+    <ul class="divide-y divide-border border border-border" data-slot="ranking-compact-list">
+      <li
+        v-for="entry in rows"
+        :key="`c-${entry.subject.type}:${entry.subject.uuid}`"
+        class="p-3"
+        :class="isSameSubject(entry.subject, ownSubject) ? 'bg-scoreboard-self text-scoreboard-self-text' : ''"
+        :data-own="isSameSubject(entry.subject, ownSubject) ? 'true' : undefined"
+      >
+        <div class="flex items-baseline justify-between gap-3">
+          <span class="flex min-w-0 items-baseline gap-2">
+            <span class="font-semibold tabular-nums">{{ entry.place }}</span>
+            <span class="min-w-0 break-words font-medium">{{ entry.subject.name }}</span>
+            <span
+              v-if="isSameSubject(entry.subject, ownSubject)"
+              class="shrink-0 text-xs font-semibold text-scoreboard-self-text"
+            >
+              You
+            </span>
+          </span>
+          <span class="shrink-0 text-right">
+            <span class="block font-semibold tabular-nums">{{ entry.score }}</span>
+            <span class="sr-only">points</span>
+          </span>
+        </div>
+        <p class="mt-1 flex items-center gap-3 text-xs text-muted-foreground">
+          <span>
+            {{ entry.solvedCount ?? '—' }} solved
+            <span class="sr-only">tasks with an accepted submission</span>
+          </span>
+          <span class="inline-flex items-center gap-1" :class="entry.firstBloodCount ? 'text-first-blood' : ''">
+            <DropletIcon v-if="entry.firstBloodCount" aria-hidden="true" class="size-3" />
+            {{ entry.firstBloodCount ?? 0 }} first blood
+          </span>
+        </p>
+      </li>
+    </ul>
+  </div>
+
   <div
-    class="w-full max-w-full overflow-x-auto border border-border focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+    class="hidden w-full max-w-full overflow-x-auto border border-border focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring md:block"
     data-slot="scoreboard-scroll"
     role="region"
     aria-label="Board ranking, horizontally scrollable"
@@ -116,7 +181,7 @@ function indicator(target: SortTarget): string {
         >
           <TableCell class="text-right font-medium tabular-nums">{{ entry.place }}</TableCell>
           <TableCell>
-            <span class="block max-w-[14rem] truncate" :title="entry.subject.name">
+            <span class="block max-w-[16rem] truncate" :title="entry.subject.name">
               {{ entry.subject.name }}
             </span>
             <span

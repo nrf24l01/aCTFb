@@ -88,7 +88,7 @@ describe('ScoreboardTable', () => {
     const nameCell = wrapper.findAll('tbody tr')[0]!.findAll('td')[1]!
     expect(nameCell.classes()).not.toContain('w-full')
     expect(nameCell.get('span').classes()).toContain('truncate')
-    expect(nameCell.get('span').classes()).toContain('max-w-[14rem]')
+    expect(nameCell.get('span').classes()).toContain('max-w-[16rem]')
     wrapper.unmount()
   })
 })
@@ -179,10 +179,14 @@ describe('ScoreboardTable sorting', () => {
     const wrapper = mountTable(items[2]!)
     await header(wrapper, 'participant').trigger('click')
 
-    const own = wrapper.get('[data-own="true"]')
-    expect(own.text()).toContain('Your team')
-    expect(own.text()).toContain('You')
-    expect(own.findAll('td')[0]?.text()).toBe('3')
+    // Both layouts (compact + desktop table) carry the own marker; assert the
+    // desktop table row keeps its canonical place after sorting.
+    const ownRows = wrapper.findAll('[data-own="true"]')
+    expect(ownRows.length).toBeGreaterThanOrEqual(2)
+    const tableRow = ownRows.find((row) => row.findAll('td').length > 0)!
+    expect(tableRow.text()).toContain('Your team')
+    expect(tableRow.text()).toContain('You')
+    expect(tableRow.findAll('td')[0]?.text()).toBe('3')
     wrapper.unmount()
   })
 })
