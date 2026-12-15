@@ -60,6 +60,13 @@ const stateLabel = computed(() => {
     <span class="task-tile__title">{{ task.title }}</span>
     <span class="task-tile__line">
       <span class="task-tile__points">{{ task.points }}<span class="task-tile__unit"> pts</span></span>
+      <!-- Fix E: an own-FB tile is BOTH solved and an achievement — show the
+           success check + Solved (the non-colour solved cue) and the gold
+           droplet + First blood together. -->
+      <span v-if="task.firstBloodOwn" class="task-tile__state task-tile__state--solved">
+        <CircleCheckIcon aria-hidden="true" class="size-3.5 shrink-0" />
+        Solved
+      </span>
       <span v-if="task.firstBloodOwn" class="task-tile__state task-tile__state--first-blood">
         <DropletIcon aria-hidden="true" data-icon="droplet" class="size-3.5 shrink-0" />
         First blood

@@ -128,11 +128,13 @@ describe('TaskCard compact tile', () => {
     rejected.unmount()
   })
 
-  it('marks own First Blood with a droplet label, distinct without colour', () => {
+  it('marks own First Blood with solved + achievement labels, distinct without colour', () => {
     const wrapper = mountCard({ ...baseTask, solved: true, firstBloodOwn: true })
     expect(wrapper.get('a').classes()).toContain('task-tile--first-blood')
+    expect(wrapper.get('a').classes()).toContain('task-tile--solved')
+    // Both cues: the success check + Solved and the gold droplet + First blood.
+    expect(wrapper.text()).toContain('Solved')
     expect(wrapper.text()).toContain('First blood')
-    // The droplet icon is the non-colour cue.
     expect(wrapper.find('.task-tile__state [data-icon="droplet"]').exists()).toBe(true)
     wrapper.unmount()
   })

@@ -322,7 +322,8 @@ function nextColumns() {
               variant="ghost"
               size="sm"
               data-slot="matrix-density"
-              aria-pressed="true"
+              data-density="compact"
+              :aria-pressed="density === 'compact'"
               :class="density === 'compact' ? 'bg-muted text-foreground' : ''"
               @click="density = 'compact'"
             >
@@ -332,7 +333,8 @@ function nextColumns() {
               variant="ghost"
               size="sm"
               data-slot="matrix-density"
-              aria-pressed="false"
+              data-density="detailed"
+              :aria-pressed="density === 'detailed'"
               :class="density === 'detailed' ? 'bg-muted text-foreground' : ''"
               @click="density = 'detailed'"
             >
@@ -348,7 +350,7 @@ function nextColumns() {
           tabindex="0"
           :aria-busy="busy ? 'true' : undefined"
         >
-          <Table class="w-auto" :class="density === 'compact' ? '!table-fixed' : ''">
+          <Table class="w-auto" :class="density === 'compact' ? '!table-fixed !w-max' : ''">
             <caption class="sr-only">
               Scoreboard matrix: solved tasks per participant
             </caption>
@@ -436,7 +438,7 @@ function nextColumns() {
                   scope="col"
                   data-slot="matrix-column"
                   class="sticky top-16 z-30 h-12 border-l border-border bg-card px-1 align-bottom"
-                  :class="density === 'compact' ? 'w-12' : 'w-[150px]'"
+                  :class="density === 'compact' ? 'w-12' : 'w-[150px] min-w-[150px]'"
                   :aria-sort="ariaSortFor(sort, { kind: 'task', taskUuid: column.taskUuid })"
                   :title="`${column.title} — ${column.points} points`"
                 >

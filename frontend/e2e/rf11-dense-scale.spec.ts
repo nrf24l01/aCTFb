@@ -94,7 +94,7 @@ test('RF11 dense 100x150 and 500x150 compact matrix measurements', async ({ page
   test.setTimeout(1200000)
   const dsnValue = dsn()
   expect(dsnValue, 'ACTFB_TEST_POSTGRES_DSN required for the bulk seed').not.toBe('')
-  const suffix = Date.now().toString(36)
+  const suffix = `${Date.now().toString(36)}${Math.floor(Math.random() * 1296).toString(36)}`
   let admin = await call(request, '/auth/login', '', {
     username: process.env.E2E_ADMIN_USERNAME, password: process.env.E2E_ADMIN_PASSWORD,
   })
@@ -103,8 +103,12 @@ test('RF11 dense 100x150 and 500x150 compact matrix measurements', async ({ page
   await db.connect()
 
   const configurations = [
+    { participants: 100, tasks: 150, density: 0.3 },
     { participants: 100, tasks: 150, density: 0.6 },
+    { participants: 100, tasks: 150, density: 0.9 },
+    { participants: 500, tasks: 150, density: 0.3 },
     { participants: 500, tasks: 150, density: 0.6 },
+    { participants: 500, tasks: 150, density: 0.9 },
   ]
   const report: Array<Record<string, unknown>> = []
 
@@ -113,7 +117,7 @@ test('RF11 dense 100x150 and 500x150 compact matrix measurements', async ({ page
       username: process.env.E2E_ADMIN_USERNAME, password: process.env.E2E_ADMIN_PASSWORD,
     })
     const board = await call(request, '/admin/boards', admin.accessToken, {
-      name: `RF11 ${config.participants}x${config.tasks}`, slug: `rf11-${config.participants}-${suffix}-${config.participants}`,
+      name: `RF11 ${config.participants}x${config.tasks}`, slug: `rf11-${config.participants}-${Math.round(config.density * 100)}-${suffix}`,
       participationMode: 'INDIVIDUAL', visibility: 'PUBLIC', registrationMode: 'OPEN',
       rating: { visibility: 'PUBLIC' },
     })
@@ -135,14 +139,14 @@ test('RF11 dense 100x150 and 500x150 compact matrix measurements', async ({ page
     // Two login-capable accounts via the API; the remaining population is a
     // transactional SQL seed (they never authenticate) — RF11 forbids hammering
     // hundreds of registration requests through the API.
-    const solver = await makeUser(request, admin.accessToken, `own${config.participants}_${suffix}`)
-    const helper = await makeUser(request, admin.accessToken, `hlp${config.participants}_${suffix}`)
+    const solver = await makeUser(request, admin.accessToken, `own${config.participants}${Math.round(config.density * 100)}_${suffix}`)
+    const helper = await makeUser(request, admin.accessToken, `hlp${config.participants}${Math.round(config.density * 100)}_${suffix}`)
     const users = [solver, helper]
     const passwordHash = await db.query(`SELECT password FROM users WHERE username=$1`, [process.env.E2E_ADMIN_USERNAME])
     const hash = passwordHash.rows[0]!.password as string
     const bulk: Array<[string, string]> = []
     for (let i = 0; i < config.participants - 2; i++) {
-      const username = `rf11x_${config.participants}_${suffix}_${i}`.slice(0, 32)
+      const username = `rf11x_${config.participants}_${suffix}_${i}`.slice(0, 32) // unique via suffix
       bulk.push([username, `${username}@actfb.test`])
     }
     const inserted = await db.query(`
@@ -198,34 +202,57 @@ test('RF11 dense 100x150 and 500x150 compact matrix measurements', async ({ page
     await page.getByRole('button', { name: 'Matrix', exact: true }).click()
     await expect(page.locator('[data-slot="matrix-cell"]').first()).toBeVisible({ timeout: 30000 })
 
-    const runs: Array<{ requestMs: number; bytes: number; renderMs: number; domNodes: number }> = []
+    // Fix F: separated timing boundaries. requestMs = Playwright request
+    // timing (startTime->responseEnd, server work). firstCellMs = navigation
+    // start -> first visible cell (page load + boot + request + render).
+    const runs: Array<{
+      requestMs: number; bytes: number; firstCellMs: number; longTasksMs: number;
+      domNodes: number; warm: boolean
+    }> = []
     const RUNS = 5
     for (let run = 0; run < RUNS; run++) {
       await page.reload()
-      await page.getByRole('button', { name: 'Matrix', exact: true }).click()
-      const cellPromise = page.locator('[data-slot="matrix-cell"]').first().waitFor({ state: 'visible', timeout: 60000 })
-      const start = Date.now()
+      // Arm the response listener BEFORE switching views: the click fires the
+      // matrix request immediately.
       const responsePromise = page.waitForResponse((response) =>
-        response.url().includes('/scoreboard/matrix') && response.request().method() === 'GET', { timeout: 60000 })
-      await cellPromise
+        response.url().includes('/scoreboard/matrix') && response.request().method() === 'GET'
+        && response.status() === 200, { timeout: 60000 })
+      await page.getByRole('button', { name: 'Matrix', exact: true }).click()
+      const navStart = Date.now()
+      await page.locator('[data-slot="matrix-cell"]').first().waitFor({ state: 'visible', timeout: 60000 })
+      const firstCellMs = Date.now() - navStart
       const response = await responsePromise
-      const requestMs = Date.now() - start
       // The dev proxy strips content-length (chunked); measure the real body.
       const body = await response.body()
       const bytes = body.length
-      const renderMs = await page.evaluate(() => {
-        const entries = performance.getEntriesByType('longtask') as PerformanceEntry[]
+      const timing = response.request().timing() as { startTime: number; responseEnd: number }
+      const requestMs = Math.max(1, Math.round(timing.responseEnd - timing.startTime))
+      // Long tasks during real horizontal + vertical scrolling.
+      const longTasksMs = await page.evaluate(async () => {
+        const entries: PerformanceEntry[] = []
+        new PerformanceObserver((list) => { entries.push(...list.getEntries()) }).observe({ entryTypes: ['longtask'] })
+        const scroller = document.querySelector('[data-slot="matrix-scroll"]')!
+        scroller.scrollLeft = scroller.scrollWidth
+        scroller.scrollTop = scroller.scrollHeight
+        scroller.scrollLeft = 0
+        scroller.scrollTop = 0
+        await new Promise((resolveScroll) => setTimeout(resolveScroll, 600))
         return entries.reduce((sum, entry) => sum + entry.duration, 0)
       })
       const domNodes = await page.evaluate(() => document.querySelectorAll('*').length)
-      runs.push({ requestMs, bytes, renderMs: Math.round(renderMs), domNodes })
+      runs.push({ requestMs, bytes, firstCellMs, longTasksMs: Math.round(longTasksMs), domNodes, warm: run > 0 })
     }
 
     // DB validation: accepted rows and the solver's score agree with the API.
     const me = await call(request, `/boards/${board.uuid}/me`, solver.token)
     expect(me.score).toBeGreaterThan(0)
 
-    const renderTimes = runs.map((run) => run.requestMs).sort((a, b) => a - b)
+    const warm = runs.filter((run) => run.warm)
+    const cellTimes = warm.map((run) => run.firstCellMs).sort((a, b) => a - b)
+    // Nearest-rank p95 over warm runs; n=4 is a weak tail estimate, reported
+    // as observed values, never as an SLA claim (Fix F).
+    const nearestRankP95 = cellTimes[Math.min(cellTimes.length - 1, Math.max(0, Math.ceil(cellTimes.length * 0.95) - 1))]
+    const deviceMemory = await page.evaluate(() => (navigator as unknown as { deviceMemory?: number }).deviceMemory ?? null)
     report.push({
       fixture: `${config.participants}x${config.tasks}`,
       density: config.density,
@@ -235,12 +262,23 @@ test('RF11 dense 100x150 and 500x150 compact matrix measurements', async ({ page
       // which adds exactly one more accepted pair on top.
       validation: { seededMatchesExpected: acceptedRows === expected },
       ownSubmissionUpdateMs: updateMs,
+      environment: {
+        browser: 'chromium (Playwright-bundled)', dpr: 1, viewport: '1440x900',
+        deviceMemoryGB: deviceMemory, samples: RUNS, warmSamples: warm.length,
+        estimator: 'nearest-rank p95 over warm runs; small sample — weak tail estimate, reported as observed values',
+        timingBoundaries: {
+          requestMs: 'Playwright request timing startTime->responseEnd (server work only)',
+          firstCellMs: 'reload start -> first visible matrix cell (page load + JS boot + request + render)',
+          longTasksMs: 'long-task durations during one full horizontal+vertical scroll',
+        },
+      },
       runs,
-      requestMsP50: renderTimes[Math.floor(renderTimes.length / 2)],
-      requestMsMax: renderTimes.at(-1),
+      requestMsP50: warm.map((run) => run.requestMs).sort((a, b) => a - b)[Math.floor(warm.length / 2)],
+      firstCellMsP50: cellTimes[Math.floor(cellTimes.length / 2)],
+      firstCellMsP95NearestRank: nearestRankP95,
       responseBytesMax: Math.max(...runs.map((run) => run.bytes)),
-      renderNote: 'first usable render measured from reload through matrix request to first visible cell (includes full page load)',
       domNodesMax: Math.max(...runs.map((run) => run.domNodes)),
+      longTasksMaxMs: Math.max(...runs.map((run) => run.longTasksMs)),
     })
   }
 
@@ -248,11 +286,17 @@ test('RF11 dense 100x150 and 500x150 compact matrix measurements', async ({ page
   await mkdir(resultsDir, { recursive: true })
   await writeFile(resolve(resultsDir, 'dense-measurements.json'), JSON.stringify({
     capturedAt: new Date().toISOString(),
-    environment: { browser: 'chromium', dpr: 1, viewport: '1440x900' },
-    runsPerConfiguration: 5,
+    commit: process.env.ACTFB_CAPTURE_COMMIT || 'working-tree',
+    environment: {
+      browser: 'chromium (Playwright-bundled)', dpr: 1, viewport: '1440x900',
+      runsPerConfiguration: 5, cacheState: 'no-store on all API fetches; page reloads are cold navigation',
+      note: 'CPU/RAM not readable from the browser sandbox; host: Linux CI workstation. Percentiles are nearest-rank over n=4 warm runs — weak tail estimates, reported as observed values not SLA claims.',
+    },
     configurations: report,
   }, null, 2))
   console.log('RF11_REPORT ' + JSON.stringify(report.map((entry) => ({
-    fixture: entry.fixture, p50: entry.requestMsP50, max: entry.requestMsMax, update: entry.ownSubmissionUpdateMs,
+    fixture: entry.fixture, density: entry.density, p50Request: entry.requestMsP50,
+    p50FirstCell: entry.firstCellMsP50, p95FirstCell: entry.firstCellMsP95NearestRank,
+    update: entry.ownSubmissionUpdateMs, domNodes: entry.domNodesMax,
   }))))
 })
