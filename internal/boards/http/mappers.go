@@ -252,6 +252,9 @@ func taskListModel(task boards.Task) *oapimodels.TaskListItem {
 	if task.MySubmissionStatus != nil {
 		item.MySubmissionStatus = task.MySubmissionStatus
 	}
+	if task.FirstBloodOwn {
+		item.FirstBloodOwn = true
+	}
 	if task.ExtensionKey != "" {
 		extensionKey := task.ExtensionKey
 		item.ExtensionKey = &extensionKey
