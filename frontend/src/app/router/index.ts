@@ -128,6 +128,16 @@ const router = createRouter({
           component: () => import('@/features/admin/pages/AdminTemplatesPage.vue'),
         },
         {
+          path: 'admin/projects',
+          name: 'admin-projects-library',
+          component: () => import('@/features/admin/pages/AdminLibraryPage.vue'),
+        },
+        {
+          path: 'admin/projects/:projectUuid',
+          name: 'admin-project-workspace',
+          component: () => import('@/features/admin/pages/AdminProjectPage.vue'),
+        },
+        {
           path: 'admin/templates/:templateUuid',
           name: 'admin-template-editor',
           component: () => import('@/features/admin/pages/AdminTemplateEditorPage.vue'),

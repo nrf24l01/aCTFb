@@ -1424,3 +1424,121 @@ export interface UserDirectoryResponse {
   offset: number
   total: number
 }
+
+// Authoring projects (agent pack): private Git-backed drafts, releases and
+// package imports. Source is never exposed to use-only roles.
+export type ProjectKind =
+  | 'TASK'
+  | 'PENTEST'
+  | 'ATTACK_DEFENSE'
+  | 'ENVIRONMENT'
+  | 'COMPONENT'
+  | 'TEST_SUITE'
+
+export type ProjectAccessScope = 'PRIVATE' | 'BOARD_GROUP' | 'PLATFORM_LIBRARY'
+
+export interface Project {
+  id: string
+  ownerId: string
+  slug: string
+  name: string
+  kind: ProjectKind
+  accessScope: ProjectAccessScope
+  description?: string
+  createdAt: string
+  updatedAt: string
+  archivedAt?: string | null
+}
+
+export interface ProjectListResponse {
+  items: Project[]
+  total: number
+  limit: number
+  offset: number
+}
+
+export interface ProjectCreateRequest {
+  slug: string
+  name: string
+  kind: ProjectKind
+  accessScope?: ProjectAccessScope
+  description?: string
+}
+
+export interface ProjectDraftPath {
+  path: string
+  mode?: '100644' | '100755'
+  content?: string
+  deleted?: boolean
+  size?: number
+}
+
+export interface ProjectDraft {
+  projectId: string
+  revision: number
+  paths: ProjectDraftPath[]
+  updatedAt?: string
+}
+
+export interface ProjectDraftSaveRequest {
+  expectedRevision: number
+  paths: ProjectDraftPath[]
+}
+
+export interface ProjectCommit {
+  sha: string
+  note?: string
+  treeDigest: string
+  createdAt?: string
+}
+
+export interface ProjectHistoryResponse {
+  items: ProjectCommit[]
+}
+
+export interface ProjectSourceDiffEntry {
+  path: string
+  status: 'added' | 'modified' | 'deleted'
+  old?: string
+  new?: string
+}
+
+export interface ProjectSourceDiffResponse {
+  items: ProjectSourceDiffEntry[]
+}
+
+export interface ProjectRelease {
+  id: string
+  version: number
+  commitSha: string
+  notes?: string
+  publishedAt?: string
+}
+
+export interface ProjectReleaseListResponse {
+  items: ProjectRelease[]
+}
+
+export interface PackageDiagnostic {
+  path?: string
+  line?: number
+  column?: number
+  severity: 'error' | 'warning'
+  code: string
+  message: string
+  repair?: string
+}
+
+export interface PackageClassification {
+  root: {
+    kind?: 'Task' | 'Pentest' | 'AttackDefense' | 'Environment' | 'Component' | 'TestSuite'
+    file?: string
+    slug?: string
+    name?: string
+  }
+  learnerFiles: string[]
+  staffFiles: string[]
+  buildFiles: string[]
+  dependencies: string[]
+  diagnostics?: PackageDiagnostic[]
+}

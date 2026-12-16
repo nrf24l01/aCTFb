@@ -26,7 +26,8 @@ export function buildShellNavigation(context: NavigationContext): ShellEntry[] {
   if (context.mode === 'platform' && context.isAdmin) return [
     link('Boards', '/admin/boards'), link('Users', '/admin/users'),
     link('Access groups', '/admin/access-groups'), link('Integrations', '/admin/integrations'),
-    link('Templates', '/admin/templates'), link('Instances', '/admin/instances'),
+    link('Templates', '/admin/templates'), link('Library', '/admin/projects'),
+    link('Instances', '/admin/instances'),
     link('Plugins', '/admin/plugins'), link('Site settings', '/admin/site'),
     link('Participant view', '/boards'),
   ]

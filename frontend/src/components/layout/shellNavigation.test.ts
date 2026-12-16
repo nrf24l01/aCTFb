@@ -11,7 +11,7 @@ describe('capability-driven shell navigation', () => {
   it('gives global administration real destinations instead of a generic card hub', () => {
     const nav = buildShellNavigation({ mode: 'platform', authenticated: true, isAdmin: true })
     expect(nav.map((entry) => entry.label)).toEqual([
-      'Boards', 'Users', 'Access groups', 'Integrations', 'Templates', 'Instances', 'Plugins', 'Site settings', 'Participant view',
+      'Boards', 'Users', 'Access groups', 'Integrations', 'Templates', 'Library', 'Instances', 'Plugins', 'Site settings', 'Participant view',
     ])
     expect(buildShellNavigation({ mode: 'platform', authenticated: true, isAdmin: false }).some((entry) => entry.to.startsWith('/admin'))).toBe(false)
   })
