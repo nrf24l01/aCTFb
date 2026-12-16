@@ -1,0 +1,18 @@
+apiVersion: actfb.dev/v1
+kind: TestSuite
+metadata:
+  name: Staff
+  slug: staff
+visibility: private
+component:
+  runtime: container
+  source:
+    type: library
+    ref: course-checker@1
+  execution:
+    mode: job
+    timeoutSeconds: 30
+groups:
+- id: staff-functional
+  type: functional
+  required: true

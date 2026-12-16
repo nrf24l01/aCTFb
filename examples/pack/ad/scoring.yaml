@@ -1,0 +1,6 @@
+revision: 1
+groups:
+- id: public-functional
+  points: 20
+- id: staff-functional
+  points: 80

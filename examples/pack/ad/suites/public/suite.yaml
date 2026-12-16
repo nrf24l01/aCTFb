@@ -1,0 +1,18 @@
+apiVersion: actfb.dev/v1
+kind: TestSuite
+metadata:
+  name: Public
+  slug: public
+visibility: public
+component:
+  runtime: container
+  source:
+    type: library
+    ref: course-checker@1
+  execution:
+    mode: job
+    timeoutSeconds: 30
+groups:
+- id: public-functional
+  type: functional
+  required: true

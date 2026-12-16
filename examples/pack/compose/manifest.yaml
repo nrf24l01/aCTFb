@@ -1,0 +1,12 @@
+apiVersion: actfb.dev/v1
+kind: Environment
+metadata:
+  name: Two Services
+  slug: two-services
+compose: compose.yaml
+endpoints:
+- name: web
+  service: web
+  protocol: http
+  port: 8080
+  exposure: participant

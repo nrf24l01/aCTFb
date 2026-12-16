@@ -1,0 +1,10 @@
+apiVersion: actfb.dev/v1
+kind: AttackDefense
+metadata: {slug: service-course, name: Service course}
+repository: {mode: personal_single, branch: main, starter: starter}
+trigger: manual
+environment: environment.yaml
+suites:
+  - {path: suites/public/suite.yaml, visibility: public}
+  - {path: suites/staff/suite.yaml, visibility: private}
+scoring: scoring.yaml

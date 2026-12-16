@@ -1,0 +1,21 @@
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+
+class Handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        routes = {"/": b"Welcome", "/health": b"ready"}
+        for name in ("main", "extra"):
+            path = Path("/run/actfb") / name
+            if path.is_file():
+                routes["/lesson/" + name] = path.read_bytes()
+        body = routes.get(self.path, b"missing")
+        self.send_response(200 if self.path in routes else 404)
+        self.send_header("Content-Type", "text/plain")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
+if __name__ == "__main__":
+    ThreadingHTTPServer(("0.0.0.0", 8080), Handler).serve_forever()

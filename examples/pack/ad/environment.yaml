@@ -1,0 +1,33 @@
+apiVersion: actfb.dev/v1
+kind: Environment
+metadata:
+  name: Assessment
+  slug: assessment
+components:
+  candidate:
+    runtime: container
+    source:
+      type: participant
+      path: .
+    build:
+      type: dockerfile
+      context: .
+      dockerfile: recipe/Dockerfile
+      recipeSource: instructor
+    execution:
+      mode: service
+    resources:
+      cpuMillicores: 250
+      memoryMiB: 128
+      diskMiB: 128
+    networks:
+      course: {}
+    endpoints:
+    - name: web
+      protocol: http
+      port: 8080
+      exposure: internal
+networks:
+  course:
+    dhcp: true
+    internet: false

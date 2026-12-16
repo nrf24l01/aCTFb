@@ -1,0 +1,1 @@
+Visit /lesson/main on your assigned web endpoint.

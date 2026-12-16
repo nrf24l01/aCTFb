@@ -1,0 +1,12 @@
+apiVersion: actfb.dev/v1
+kind: Task
+metadata: {slug: welcome, name: Welcome}
+description: description.md
+scoring: {type: static, points: 100}
+attachments:
+  - {path: attachments/guide.txt}
+hints:
+  - {path: hints/01.md, cost: 0}
+solution: solution/writeup.md
+environment: instance/manifest.yaml
+answer: {type: flag, source: web.main, scope: subject}
