@@ -196,6 +196,8 @@ func Generation(labels map[string]string) int64 {
 
 // NetworkClaim is the trusted allocation claim copied from
 // instance_network_leases.claim by the orchestrator, never from a manifest.
+// Fabric is the operator-owned isolation identity shared by the paired
+// integrations of one placement profile; Key stays the logical network name.
 type NetworkClaim struct {
 	Kind      string `json:"kind"`
 	Key       string `json:"key"`
@@ -203,6 +205,7 @@ type NetworkClaim struct {
 	CIDR      string `json:"cidr,omitempty"`
 	VLAN      int    `json:"vlan,omitempty"`
 	Namespace string `json:"namespace,omitempty"`
+	Fabric    string `json:"fabric,omitempty"`
 }
 
 // NetworkPool is the administrator-supplied trusted network allocation pool.

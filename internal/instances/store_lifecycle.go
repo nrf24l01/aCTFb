@@ -29,6 +29,10 @@ type leasePlan struct {
 	IntegrationID uuid.UUID
 	Kind          deployment.Kind
 	Claim         runtime.NetworkClaim
+	// NetworkKey and Fabric are set for named-network manifests (agent pack);
+	// legacy single-claim manifests leave them empty.
+	NetworkKey string
+	Fabric     string
 }
 
 // ttlClamp carries the task-scope lifetime in seconds. The database computes the
@@ -170,15 +174,39 @@ func (s *store) createInstance(ctx context.Context, p createParams) (uuid.UUID, 
 func allocateLease(ctx context.Context, tx pgx.Tx, instanceID uuid.UUID, lease leasePlan) error {
 	claim, _ := json.Marshal(lease.Claim)
 	baseKey := lease.Claim.Key
+	networkKey := lease.NetworkKey
+	fabric := lease.Fabric
 	for attempt := 0; attempt < 20; attempt++ {
 		key := baseKey
 		if attempt > 0 {
 			key = fmt.Sprintf("%s-%d", baseKey, attempt)
 		}
+		if fabric != "" {
+			// Fabric rows allocate per (instance, logical network): every live
+			// subject owns its own segment on the fabric, so repeated CIDRs
+			// across subjects never collide. The uniqueness makes a crash
+			// retry of the SAME instance idempotent instead of duplicating.
+			key = instanceID.String() + ":" + networkKey
+			tag, err := tx.Exec(ctx, `
+				INSERT INTO instance_network_leases (instance_id, integration_id, kind, allocation_key, network_key, fabric, claim)
+				VALUES ($1,$2,$3,$4,$5,$6,$7)
+				ON CONFLICT (fabric, integration_id, network_key, allocation_key) WHERE released_at IS NULL AND fabric <> '' DO NOTHING
+			`, instanceID, lease.IntegrationID, string(lease.Kind), key, networkKey, fabric, claim)
+			if err != nil {
+				return err
+			}
+			if tag.RowsAffected() == 1 {
+				return nil
+			}
+			// Same instance, same network already live: idempotent replay.
+			return nil
+		}
+		// Legacy rows target the integration-local uniqueness exactly as
+		// before; legacy manifests never observe the new columns.
 		tag, err := tx.Exec(ctx, `
 			INSERT INTO instance_network_leases (instance_id, integration_id, kind, allocation_key, claim)
 			VALUES ($1,$2,$3,$4,$5)
-			ON CONFLICT (integration_id, allocation_key) WHERE released_at IS NULL DO NOTHING
+			ON CONFLICT (integration_id, allocation_key) WHERE released_at IS NULL AND fabric = '' DO NOTHING
 		`, instanceID, lease.IntegrationID, string(lease.Kind), key, claim)
 		if err != nil {
 			return err
