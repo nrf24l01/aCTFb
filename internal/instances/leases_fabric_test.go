@@ -2,13 +2,10 @@ package instances
 
 import (
 	"context"
-	"errors"
-	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/nrf24l01/actfb/internal/deployment"
 	"github.com/nrf24l01/actfb/internal/platform/postgres"
@@ -152,15 +149,3 @@ func TestNetworkLeaseAllocationFabricUnique(t *testing.T) {
 	}
 }
 
-// fabricConflictExpected accepts either the raw unique violation or the
-// domain error raised after the retry suffixes are exhausted.
-func fabricConflictExpected(err error) bool {
-	if err == nil {
-		return false
-	}
-	var pgErr *pgconn.PgError
-	if errors.As(err, &pgErr) {
-		return pgErr.Code == "23505"
-	}
-	return strings.Contains(err.Error(), "no free network claim")
-}
