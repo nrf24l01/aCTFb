@@ -480,9 +480,11 @@ lifecycle:
       const reportText = `durable pentest report ${suffix}`
       await studentPage.locator('#pentest-report-text').fill(reportText)
       await studentPage.getByRole('button', { name: 'Submit report' }).click()
-      await expect(studentPage.getByText(/PENDING_REVIEW|Awaiting review/).first()).toBeVisible({ timeout: 20_000 })
+      // The submitted report appears in "My reports" with the shared status
+      // label for PENDING_REVIEW.
+      await expect(studentPage.getByText('Needs review', { exact: true }).first()).toBeVisible({ timeout: 20_000 })
       await studentPage.reload()
-      await expect(studentPage.getByText(/PENDING_REVIEW|Awaiting review/).first()).toBeVisible({ timeout: 20_000 })
+      await expect(studentPage.getByText('Needs review', { exact: true }).first()).toBeVisible({ timeout: 20_000 })
       const reports = await api(studentPage, studentToken, 'GET',
         `/api/v2/boards/${boardUuid}/modules/${pentestModuleUuid}/pentest/submissions?limit=100&offset=0`)
       const report = (reports.items as Array<Record<string, unknown>>)[0]
