@@ -234,8 +234,9 @@ test.describe('full-stage acceptance', () => {
         await signIn(reviewerPage, reviewerUser, reviewerPass)
         await reviewerPage.goto(`/boards/${boardUuid}/staff`)
         // The review workspace is queue-first: open the submission, then decide.
+        // The subject of a TEAM-board submission is the team, not the account.
         await reviewerPage.getByRole('tab', { name: 'Reviews' }).click()
-        await reviewerPage.getByRole('button', { name: new RegExp(studentUser) }).first().click()
+        await reviewerPage.getByRole('button', { name: /E2E Team/ }).first().click()
         await expect(reviewerPage.getByRole('button', { name: 'Accept…' })).toBeVisible({ timeout: 20_000 })
         await reviewerPage.getByRole('button', { name: 'Accept…' }).click()
         const dialog = reviewerPage.getByRole('dialog')
