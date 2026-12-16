@@ -426,9 +426,9 @@ lifecycle:
 
     // Real admin UI: bind the exact approved version. The browser never sends
     // a provider integration, image, target or secret. The pentest panel lives
-    // in Board Studio behind the module picker.
+    // in Board Studio behind the desktop module list.
     await page.goto(`/admin/boards/${boardUuid}?section=content`)
-    await page.locator('#studio-module-picker').selectOption(pentestModuleUuid)
+    await page.locator('button.studio-module-option', { hasText: 'Pentest Lab Module' }).click()
     await expect(page.locator('#pentest-template')).toBeVisible({ timeout: 20_000 })
     await page.locator('#pentest-template').click()
     await page.getByRole('option', { name: /E2E Pentest/ }).click()
