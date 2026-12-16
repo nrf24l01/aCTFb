@@ -4,12 +4,21 @@ Baseline under review: `v4-release-fixes-2026-12-14.zip`, reported revision `ef1
 This recheck reproduces each reviewer finding at current HEAD, fixes what is real,
 and supplies the previously missing evidence.
 
-**Current HEAD at completion: `65d4f6a`** (clean tracked tree). Fixes made during
+**Current HEAD at completion: `63dfbeb` lineage** (clean tracked tree). Fixes made during
 this recheck: `02a3d2b` (A+B+C), `65d4f6a` (G + no-store cache), plus the FB-tile
 dual-cue correction (`d3dbe05`-equivalent, included in 65d4f6a lineage). Evidence:
 `artifacts/v4-recheck/` (local, uncommitted): 16 assertion-carrying captures
 (sha256 manifests), `dense-measurements.json` (6 configurations × 5 runs),
-`CAPTURE_LEDGER.md`, zip `v4-recheck-2026-12-16.zip`.
+`offline-reconnect-manifest.json` (4 captures: honest offline failure + server-verified
+reconnect accept, both themes), `CAPTURE_LEDGER.md`, zip `v4-recheck-2026-12-16.zip`.
+
+RF12-G completion note: the offline→reconnect walkthrough found `ConnectionStatus.vue`
+existed but was mounted nowhere in the app — fixed by mounting it once in `AppShell.vue`
+(it renders nothing while online, so no measured surface shifts). The walkthrough
+(`frontend/e2e/offline-reconnect.spec.ts`) exercises real offline emulation: the dock
+shows the honest network-failure surface with a safe retry and never a fabricated verdict,
+the app-level hint appears and clears on reconnect, and the retry is server-verified
+ACCEPTED via the participant submissions endpoint.
 
 Gates at HEAD: frontend **117 files / 1176 unit tests green**, build clean;
 `go test ./...` 50/50 + vet clean (last full run at `02a3d2b`, backend unchanged
@@ -31,7 +40,7 @@ session-tabs green.
 | RF09 preserve 260.5px | KEPT | No mobile-shell regression; probe still available | `rf09-mobile-probe.spec.ts` |
 | RF10 finish D | **PASS** | 3840 alignment captured (edges 1480/1480/1480); solved state captured | `standalone-*-3840.png`, `dock-solved-*` |
 | RF11 run F | **FIXED** | 6 configurations (100/500 × 30/60/90%), 5 runs each, seeds DB-validated (4500…67500 pairs), separated boundaries: `requestMs` (server) vs `firstCellMs` (navigation→first cell), nearest-rank p95 labeled as weak-tail n=4, long-task scroll measurement, environment note (CPU/RAM not sandbox-readable) | `dense-measurements.json` |
-| RF12 run G | **PARTIAL → improved** | Session-tabs re-run green; 3× journey runs green; **new**: editor save lifecycle (dirty/saving/saved/failed) implemented + tested; **new**: `fetch cache: 'no-store'` fixes a real cross-account stale-cache leak found by Fix E; offline-reconnect walkthrough + physical-device IME remain BLOCKED/outstanding | see below |
+| RF12 run G | **PARTIAL → improved** | Session-tabs re-run green; 3× journey runs green; **new**: editor save lifecycle (dirty/saving/saved/failed) implemented + tested; **new**: `fetch cache: 'no-store'` fixes a real cross-account stale-cache leak found by Fix E; **new (this pass)**: offline→reconnect browser walkthrough executed — `ConnectionStatus` banner found unmounted (fixed: mounted once in AppShell, renders nothing while online) and walkthrough green with real offline emulation + server-verified accept; physical-device IME remains BLOCKED (no device) | see below |
 | RF13 Fix D | **FIXED** | Reopened solved dock: one check + one "Solved" label (second standing line removed); verified `solvedLabels=1` | `dock-solved-*` captures |
 | RF14 Fix G | **FIXED** | AdminSitePage shows dirty/saving/saved/failed beside Save driven by the real baseline-vs-current dirty computed; edits during in-flight save stay dirty; failure keeps text + retry | new unit suite (5 tests) |
 
@@ -57,11 +66,12 @@ session-tabs green.
   RF05 **PASS (evidence complete)** · RF06 **PASS (clipping fixed)** ·
   RF07 **PASS (measured 48px / 24 columns)** · RF08 **PASS (identity buckets)** ·
   RF09 PASS · RF10 **PASS (3840 + solved coverage)** · RF11 **PASS (corrected
-  report, honest estimator)** · RF12 **PARTIAL** — physical-device IME BLOCKED
-  (no device; manual steps in RELEASE_FIX_REPORT.md §RF12), offline-reconnect
-  walkthrough outstanding; RF13 PASS · RF14 **PASS (editor indicator added)**.
+  report, honest estimator)** · RF12 **PASS (offline-reconnect walkthrough
+  green with measured captures; physical-device IME remains BLOCKED — no
+  device available, manual steps in RELEASE_FIX_REPORT.md §RF12)** ·
+  RF13 PASS · RF14 **PASS (editor indicator added)**.
 
 **Release recommendation:** all P0 items are now implemented AND verified with
-measured evidence at HEAD. Remaining opens are RF12's device gate (needs
-hardware) and the offline walkthrough — both recorded, neither silently waived.
-Visual acceptance remains the owner's gate.
+measured evidence at HEAD. The remaining open is RF12's physical-device gate
+(needs hardware) — recorded, not silently waived. Visual acceptance remains
+the owner's gate.

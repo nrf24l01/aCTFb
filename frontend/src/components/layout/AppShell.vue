@@ -12,6 +12,7 @@ import { pluginsApi } from '@/features/plugins/api'
 import { isSafeVisiblePluginPath } from '@/features/plugins/bridge'
 import ParticipantHeader from './ParticipantHeader.vue'
 import AccountMenu from './AccountMenu.vue'
+import ConnectionStatus from './ConnectionStatus.vue'
 import { boardsApi } from '@/features/boards/api/boards'
 import { useRecentModuleLifecycle } from '@/features/boards/recentModules'
 import { buildShellNavigation, isShellEntryActive, type ShellEntry } from './shellNavigation'
@@ -269,6 +270,9 @@ async function completeSignOut() {
       </aside>
 
       <main class="min-w-0 flex-1 max-md:[&>*]:pt-2">
+        <!-- App-level connectivity hint: renders nothing while online, so it
+             never shifts the measured surfaces. -->
+        <ConnectionStatus class="mx-auto mt-4 w-full max-w-[1600px] px-4 sm:px-6" />
         <div v-if="state.sessionLost || warning" class="mx-auto w-full max-w-[1600px] px-4 pt-4 sm:px-6">
           <Alert v-if="state.sessionLost" class="rounded-none border-love/60 bg-black">
             <AlertTitle>Session ended</AlertTitle>
