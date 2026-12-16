@@ -81,17 +81,18 @@ test.describe('full-stage acceptance', () => {
 
     await page.goto('/admin/plugins')
     await page.getByRole('row', { name: /Example Hello/ }).getByRole('button', { name: 'Manage' }).click()
-    // Upgrade lives behind the detail panel's More actions dialog.
+    await page.getByRole('button', { name: 'Enable' }).click()
+    await expect(page.getByText('Enabled', { exact: true }).first()).toBeVisible({ timeout: 15_000 })
+    // Upgrade preserves enablement only when the plugin is enabled before the
+    // upgrade; a disabled upgrade stays disabled by contract.
     await page.getByRole('button', { name: 'More actions for Example Hello' }).click()
     await page.getByRole('button', { name: 'Upgrade plugin…' }).click()
     const upgradeDialog = page.getByRole('dialog').filter({ hasText: 'Upgrade Example Hello' })
     await upgradeDialog.locator('input').fill(pluginUpgrade)
     await upgradeDialog.getByRole('button', { name: 'Upgrade', exact: true }).click()
     await expect(page.getByText('1.1.0').first()).toBeVisible({ timeout: 20_000 })
-    // The upgrade restarts the runtime; a monitor tick inside the stop→start
-    // window can transiently flag the row unhealthy, and the new runtime's
-    // monitor restores `enabled` within one tick. Wait for real visibility
-    // instead of racing it.
+    // Wait for real participant visibility: the runtime restart must be
+    // healthy and the row must report enabled again.
     await expect.poll(async () => {
       const response = await page.request.get(`${base}/api/v2/plugins`, {
         headers: { Authorization: `Bearer ${token}` },
