@@ -88,6 +88,18 @@ test.describe('full-stage acceptance', () => {
     await upgradeDialog.locator('input').fill(pluginUpgrade)
     await upgradeDialog.getByRole('button', { name: 'Upgrade', exact: true }).click()
     await expect(page.getByText('1.1.0').first()).toBeVisible({ timeout: 20_000 })
+    // The upgrade restarts the runtime; a monitor tick inside the stop→start
+    // window can transiently flag the row unhealthy, and the new runtime's
+    // monitor restores `enabled` within one tick. Wait for real visibility
+    // instead of racing it.
+    await expect.poll(async () => {
+      const response = await page.request.get(`${base}/api/v2/plugins`, {
+        headers: { Authorization: `Bearer ${token}` },
+      })
+      const items = ((await response.json()) as { items: Array<Record<string, unknown>> }).items
+      const upgraded = items.find((item) => item.id === 'example.hello') as { pages?: unknown[] } | undefined
+      return upgraded?.pages?.length ?? 0
+    }, { timeout: 30_000 }).toBeGreaterThan(0)
     await page.goto(`${pluginPath}?boardUuid=${boardUuid}`)
     const upgradedFrame = page.frameLocator('iframe[title="Plugin page"]')
     await expect(upgradedFrame.getByRole('heading', { name: 'Example Hello' })).toBeVisible()
