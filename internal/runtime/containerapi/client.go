@@ -159,6 +159,10 @@ type NetworkSpec struct {
 	Labels   map[string]string
 	Internal bool
 	Driver   string
+	// Subnet and Gateway configure the IPAM pool for per-instance segments
+	// (agent pack named networks). Empty keeps the default docker IPAM.
+	Subnet  string
+	Gateway string
 }
 
 // EnsureNetwork creates the network if it does not exist and verifies that an
@@ -179,6 +183,15 @@ func (c *Client) EnsureNetwork(ctx context.Context, spec NetworkSpec) (string, e
 	}
 	if c.name == "podman" {
 		payload["Options"] = map[string]string{}
+	}
+	if spec.Subnet != "" {
+		ipam := map[string]any{
+			"Config": []map[string]any{{"Subnet": spec.Subnet}},
+		}
+		if spec.Gateway != "" {
+			ipam["Config"].([]map[string]any)[0]["Gateway"] = spec.Gateway
+		}
+		payload["IPAM"] = ipam
 	}
 	body, _ := json.Marshal(payload)
 	response, err := c.do(ctx, http.MethodPost, "/networks/create", body, nil)
@@ -264,7 +277,10 @@ type ContainerSpec struct {
 	StopSignal string
 
 	NetworkMode     string
-	Mounts          []Mount
+	// StaticIPv4 requests an exact address on the NetworkMode network at
+	// creation (agent pack named networks with platform-owned addressing).
+	StaticIPv4  string
+	Mounts      []Mount
 	ReadOnlyRootFS  bool
 	CPUMillicores   int
 	MemoryMiB       int
@@ -381,6 +397,15 @@ func (c *Client) CreateContainer(ctx context.Context, spec ContainerSpec) (strin
 		"Env":        spec.Env,
 		"Labels":     spec.Labels,
 		"HostConfig": hostConfig,
+	}
+	if spec.NetworkMode != "" && !strings.Contains(spec.NetworkMode, ":") && spec.StaticIPv4 != "" {
+		payload["NetworkingConfig"] = map[string]any{
+			"EndpointsConfig": map[string]any{
+				spec.NetworkMode: map[string]any{
+					"IPAMConfig": map[string]any{"IPv4Address": spec.StaticIPv4},
+				},
+			},
+		}
 	}
 	if len(spec.Cmd) > 0 {
 		payload["Cmd"] = spec.Cmd
@@ -690,4 +715,45 @@ func defaultString(value, fallback string) string {
 		return fallback
 	}
 	return value
+}
+
+// ConnectContainerToNetwork attaches an existing container to one more
+// network with an optional static IP. Idempotent: an existing endpoint with
+// the same static IP succeeds.
+func (c *Client) ConnectContainerToNetwork(ctx context.Context, containerID, networkRef, staticIPv4 string) error {
+	endpoint := map[string]any{}
+	if staticIPv4 != "" {
+		endpoint["IPAMConfig"] = map[string]any{"IPv4Address": staticIPv4}
+	}
+	payload := map[string]any{"Container": containerID, "EndpointConfig": endpoint}
+	body, _ := json.Marshal(payload)
+	_, err := c.do(ctx, http.MethodPost, "/networks/"+url.PathEscape(networkRef)+"/connect", body, nil)
+	if err != nil {
+		if errors.Is(err, ErrConflict) {
+			// Already connected: verify the endpoint exists on this network.
+			network, inspectErr := c.NetworkInspect(ctx, networkRef)
+			if inspectErr != nil {
+				return err
+			}
+			if _, connected := network.Containers[containerID]; connected {
+				return nil
+			}
+		}
+		return err
+	}
+	return nil
+}
+
+// DisconnectContainerFromNetwork detaches a container from one network;
+// a missing attachment is success.
+func (c *Client) DisconnectContainerFromNetwork(ctx context.Context, containerID, networkRef string) error {
+	payload := map[string]any{"Container": containerID}
+	body, _ := json.Marshal(payload)
+	if _, err := c.do(ctx, http.MethodPost, "/networks/"+url.PathEscape(networkRef)+"/disconnect", body, nil); err != nil {
+		if errors.Is(err, ErrConflict) || errors.Is(err, ErrNotFound) {
+			return nil
+		}
+		return err
+	}
+	return nil
 }

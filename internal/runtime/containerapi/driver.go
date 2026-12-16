@@ -439,6 +439,34 @@ func (d *Driver) Apply(ctx context.Context, target runtime.Target, desired deplo
 		}
 	}
 
+	// Named-network attachments: one additional docker bridge per extra
+	// logical network claim, with the manifest's static address. Each claim
+	// creates a per-instance subnet so repeated CIDRs across subjects stay
+	// isolated; internal-ness follows the claim's isolation.
+	extraClaims := extraNetworkClaims(instanceSettings.Allocation, networkName)
+	for _, claim := range extraClaims {
+		networkID, err := client.EnsureNetwork(ctx, NetworkSpec{
+			Name:     runtime.SanitizeName("actfb-net", op.InstanceID.String(), claim.Key),
+			Internal: !strings.Contains(claim.Kind, "internet"),
+			Subnet:   claim.CIDR,
+			Labels: map[string]string{
+				runtime.LabelManaged:  "true",
+				runtime.LabelInstance: op.InstanceID.String(),
+				runtime.LabelDriver:   d.name,
+				"actfb.kind":          "instance-network",
+				"actfb.network":       claim.Key,
+			},
+		})
+		if err != nil {
+			return runtime.ProviderResource{}, fmt.Errorf("containerapi: ensure network %q: %w", claim.Key, err)
+		}
+		_ = networkID
+		staticIP := desiredNetworkAddress(desired, claim.Key)
+		if err := client.ConnectContainerToNetwork(ctx, containerID, runtime.SanitizeName("actfb-net", op.InstanceID.String(), claim.Key), staticIP); err != nil {
+			return runtime.ProviderResource{}, fmt.Errorf("containerapi: attach network %q: %w", claim.Key, err)
+		}
+	}
+
 	state, err := client.InspectContainer(ctx, containerID)
 	if err != nil {
 		return runtime.ProviderResource{}, err
@@ -1060,4 +1088,28 @@ func endpointLabel(endpoints []deployment.Endpoint) string {
 	}
 	raw, _ := json.Marshal(projected)
 	return string(raw)
+}
+
+// extraNetworkClaims returns the named-network claims beyond the primary
+// instance network. The legacy single claim never produces extras.
+func extraNetworkClaims(allocation *runtime.Allocation, primaryNetworkName string) []runtime.NetworkClaim {
+	if allocation == nil {
+		return nil
+	}
+	claims := allocation.Networks
+	if len(claims) <= 1 {
+		return nil
+	}
+	// The first named claim maps onto the primary instance network (legacy
+	// compatibility); claims beyond the first become additional bridges.
+	return claims[1:]
+}
+
+// desiredNetworkAddress reads the manifest's static address for one logical
+// network key.
+func desiredNetworkAddress(desired deployment.Node, networkKey string) string {
+	if attachment, ok := desired.Networks[networkKey]; ok {
+		return attachment.IPv4
+	}
+	return ""
 }

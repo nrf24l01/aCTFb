@@ -228,9 +228,22 @@ type PortBinding struct {
 // Allocation is the core-owned network/endpoint allocation for one instance.
 // Public ports are chosen by the orchestrator from the integration publication
 // policy and persisted in instance_endpoints before the provider is called.
+// Networks carries one claim per logical named network (agent pack); Network
+// stays the legacy single-claim field and is always included in Networks when
+// only the legacy field is used.
 type Allocation struct {
-	Network NetworkClaim           `json:"network"`
-	Ports   map[string]PortBinding `json:"ports,omitempty"`
+	Network  NetworkClaim           `json:"network"`
+	Networks []NetworkClaim         `json:"networks,omitempty"`
+	Ports    map[string]PortBinding `json:"ports,omitempty"`
+}
+
+// NetworkClaims returns every claim for the node: the named-network list when
+// present, otherwise the legacy single claim.
+func (a Allocation) NetworkClaims() []NetworkClaim {
+	if len(a.Networks) > 0 {
+		return a.Networks
+	}
+	return []NetworkClaim{a.Network}
 }
 
 // Material is the rendered, secret-bearing node input produced by the trusted
