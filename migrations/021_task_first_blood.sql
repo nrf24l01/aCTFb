@@ -16,3 +16,6 @@ CREATE TABLE task_first_blood (
 
 CREATE INDEX idx_task_first_blood_board ON task_first_blood(board_id);
 CREATE INDEX idx_task_first_blood_subject ON task_first_blood(subject_type, subject_id);
+
+-- +goose Down
+DROP TABLE IF EXISTS task_first_blood;
