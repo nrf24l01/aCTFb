@@ -460,9 +460,8 @@ lifecycle:
       await studentPage.locator('#join-board-code').fill(pentestJoinCode)
       await studentPage.getByRole('button', { name: 'Join', exact: true }).click()
       await expect(studentPage.getByText('Joined', { exact: true })).toBeVisible({ timeout: 15_000 })
+      // A PENTEST module card links straight to the lab workspace.
       await studentPage.getByRole('link', { name: /Pentest Lab Module/ }).click()
-      await expect(studentPage.getByRole('link', { name: 'Open Pentest lab' })).toBeVisible()
-      await studentPage.getByRole('link', { name: 'Open Pentest lab' }).click()
       await expect(studentPage).toHaveURL(new RegExp(`/boards/${boardUuid}/modules/${pentestModuleUuid}/pentest$`))
       await studentPage.getByRole('button', { name: 'Start environment' }).click()
       await expect(studentPage.getByText('Running', { exact: true })).toBeVisible({ timeout: 90_000 })
