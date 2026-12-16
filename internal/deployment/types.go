@@ -178,6 +178,23 @@ type Lifecycle struct {
 	Reset string `json:"reset,omitempty" yaml:"reset,omitempty"`
 }
 
+// NodeNetwork is one attachment of a node to a named network. IPv4 is the
+// desired static address; address mode static/dhcp follows the network.
+type NodeNetwork struct {
+	Network string `json:"network" yaml:"network"`
+	IPv4    string `json:"ipv4,omitempty" yaml:"ipv4,omitempty"`
+	DHCP    bool   `json:"dhcp,omitempty" yaml:"dhcp,omitempty"`
+}
+
+// NetworkSpec declares one named lab network. Names are project-local keys;
+// fabric identifiers, VLANs and bridges are operator-owned allocation inputs
+// and never part of the manifest.
+type NetworkSpec struct {
+	IPv4     string `json:"ipv4,omitempty" yaml:"ipv4,omitempty"`
+	DHCP     bool   `json:"dhcp,omitempty" yaml:"dhcp,omitempty"`
+	Internet bool   `json:"internet,omitempty" yaml:"internet,omitempty"`
+}
+
 // Node is one logical VM or container. DriverOptions is namespaced by driver;
 // only the block for the selected integration driver may ever be forwarded.
 type Node struct {
@@ -190,6 +207,7 @@ type Node struct {
 	Bootstrap     *Bootstrap                 `json:"bootstrap,omitempty" yaml:"bootstrap,omitempty"`
 	Files         []FileSpec                 `json:"files,omitempty" yaml:"files,omitempty"`
 	Endpoints     []Endpoint                 `json:"endpoints,omitempty" yaml:"endpoints,omitempty"`
+	Networks      map[string]NodeNetwork     `json:"networks,omitempty" yaml:"networks,omitempty"`
 	DriverOptions map[string]json.RawMessage `json:"driverOptions,omitempty" yaml:"driverOptions,omitempty"`
 }
 
@@ -202,6 +220,7 @@ type Template struct {
 	Metadata   Metadata         `json:"metadata" yaml:"metadata"`
 	Parameters []Parameter      `json:"parameters,omitempty" yaml:"parameters,omitempty"`
 	Generated  []GeneratedValue `json:"generated,omitempty" yaml:"generated,omitempty"`
+	Networks   map[string]NetworkSpec `json:"networks,omitempty" yaml:"networks,omitempty"`
 	Nodes      []Node           `json:"nodes" yaml:"nodes"`
 	Checks     []Check          `json:"checks,omitempty" yaml:"checks,omitempty"`
 	Lifecycle  Lifecycle        `json:"lifecycle,omitempty" yaml:"lifecycle,omitempty"`

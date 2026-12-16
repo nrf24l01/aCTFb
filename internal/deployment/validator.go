@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net"
 	"regexp"
 	"sort"
 	"strconv"
@@ -62,11 +63,96 @@ func ValidateTemplate(ctx context.Context, template *Template, files map[string]
 		}
 	}
 	validateDriverOptionsAndCapabilities(ctx, template, provider, metadata, &result.Findings)
-	if hasMixedKinds(template) {
-		result.Findings = append(result.Findings, errorFinding("nodes", "MIXED_KIND_UNSUPPORTED", "mixed VM and CONTAINER nodes are rejected until a supported inter-node network policy exists"))
+	validateNetworks(template, &result.Findings)
+	if hasMixedKinds(template) && !hasCompleteNamedNetworks(template) {
+		result.Findings = append(result.Findings, errorFinding("nodes", "MIXED_KIND_UNSUPPORTED", "mixed VM and CONTAINER nodes require declared named networks with an attachment on every node"))
 	}
 	result.Valid = !result.HasErrors()
 	return result, nil
+}
+
+// hasCompleteNamedNetworks reports whether every node attaches to at least one
+// network declared in the manifest's networks block.
+func hasCompleteNamedNetworks(template *Template) bool {
+	if len(template.Networks) == 0 {
+		return false
+	}
+	for _, node := range template.Nodes {
+		if len(node.Networks) == 0 {
+			return false
+		}
+		for name := range node.Networks {
+			if _, ok := template.Networks[name]; !ok {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// validateNetworks checks declared networks and every node attachment: CIDR
+// form, duplicate static addresses per segment, dangling references and
+// addresses outside the declared CIDR.
+func validateNetworks(template *Template, findings *[]Finding) {
+	declared := template.Networks
+	for name, spec := range declared {
+		path := "networks." + name
+		if !validNetworkName(name) {
+			*findings = append(*findings, errorFinding(path, "NETWORK_NAME_INVALID", "network names are lowercase keys with digits and dashes"))
+		}
+		if spec.IPv4 != "" {
+			if _, _, err := net.ParseCIDR(spec.IPv4); err != nil {
+				*findings = append(*findings, errorFinding(path+".ipv4", "NETWORK_CIDR_INVALID", "ipv4 must be a CIDR like 10.10.1.0/24"))
+			}
+		} else if !spec.DHCP {
+			*findings = append(*findings, errorFinding(path+".ipv4", "NETWORK_ADDRESSING_REQUIRED", "declare a CIDR or enable DHCP"))
+		}
+	}
+
+	seen := map[string]string{} // network+address → node key
+	for _, node := range template.Nodes {
+		for name, attachment := range node.Networks {
+			path := fmt.Sprintf("nodes.%s.networks.%s", node.Key, name)
+			if _, ok := declared[name]; !ok {
+				*findings = append(*findings, errorFinding(path, "NETWORK_UNKNOWN", "network is not declared in the networks block"))
+				continue
+			}
+			if attachment.IPv4 == "" {
+				continue
+			}
+			ip := net.ParseIP(attachment.IPv4)
+			if ip == nil {
+				*findings = append(*findings, errorFinding(path+".ipv4", "NETWORK_ADDRESS_INVALID", "ipv4 must be a plain address like 10.10.1.10"))
+				continue
+			}
+			if spec, ok := declared[name]; ok && spec.IPv4 != "" {
+				if _, cidr, err := net.ParseCIDR(spec.IPv4); err == nil && !cidr.Contains(ip) {
+					*findings = append(*findings, errorFinding(path+".ipv4", "NETWORK_ADDRESS_OUTSIDE", "address is outside the declared network CIDR"))
+				}
+			}
+			key := name + "|" + attachment.IPv4
+			if previous, duplicate := seen[key]; duplicate {
+				*findings = append(*findings, errorFinding(path+".ipv4", "NETWORK_ADDRESS_DUPLICATE",
+					fmt.Sprintf("address is already used by node %s on network %s", previous, name)))
+			} else {
+				seen[key] = node.Key
+			}
+		}
+	}
+}
+
+// validNetworkName checks the network key shape.
+func validNetworkName(name string) bool {
+	if name == "" || len(name) > 64 {
+		return false
+	}
+	for _, r := range name {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '-' {
+			continue
+		}
+		return false
+	}
+	return true
 }
 
 func validateMetadata(template *Template, findings *[]Finding) {
