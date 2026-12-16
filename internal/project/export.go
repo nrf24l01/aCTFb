@@ -6,6 +6,16 @@ import (
 	"bytes"
 )
 
+// BuildTarArchive serializes a normalized tree as a POSIX tar archive.
+func BuildTarArchive(tree map[string]CommitFile) ([]byte, error) {
+	return buildTar(tree)
+}
+
+// BuildZipArchive serializes a normalized tree as a ZIP archive.
+func BuildZipArchive(tree map[string]CommitFile) ([]byte, error) {
+	return buildZip(tree)
+}
+
 // buildTar serializes a normalized tree as a POSIX tar archive. Entries are
 // written in path order; modes carry the executable bit exactly.
 func buildTar(tree map[string]CommitFile) ([]byte, error) {

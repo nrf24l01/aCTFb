@@ -56,7 +56,7 @@ CREATE TABLE build_jobs (
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
-CREATE UNIQUE INDEX build_jobs_input_scope_uq ON build_jobs (project_id, input_hash, scope, state)
+CREATE UNIQUE INDEX build_jobs_input_scope_uq ON build_jobs (project_id, input_hash, scope)
     WHERE state IN ('QUEUED','PREPARING','BUILDING','PUSHING','VERIFYING','SUCCEEDED');
 CREATE INDEX build_jobs_state_idx ON build_jobs (state, lease_expires_at);
 

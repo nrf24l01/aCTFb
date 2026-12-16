@@ -53,11 +53,12 @@ type authorizationPrincipal = authorization.Principal
 type Handler struct {
 	service ProjectService
 	auth    httpapi.AccessTokenAuthenticator
+	staged  *stagedStore
 }
 
 // NewHandler creates the adapter.
 func NewHandler(service ProjectService, auth httpapi.AccessTokenAuthenticator) *Handler {
-	return &Handler{service: service, auth: auth}
+	return &Handler{service: service, auth: auth, staged: newStagedStore()}
 }
 
 // RegisterRoutes installs the project operations under /api/v2/admin.
@@ -83,6 +84,7 @@ func (h *Handler) RegisterRoutes(e *echo.Echo) {
 	e.GET(base+"/:projectUuid/releases", h.ListReleases, requireUser)
 	// Import analyze: bounded direct package intake producing a plan.
 	e.POST("/api/v2/admin/imports", h.AnalyzeImport, requireUser)
+	e.POST("/api/v2/admin/imports/:importUuid/apply", h.ApplyImport, requireUser)
 }
 
 func (h *Handler) principal(c *echo.Context) (authorization.Principal, bool) {
@@ -496,7 +498,46 @@ func (h *Handler) AnalyzeImport(c *echo.Context) error {
 	if err != nil {
 		return writeProblem(c, http.StatusUnprocessableEntity, oapimodels.ErrorCodeVALIDATIONFAILED, err.Error())
 	}
-	return c.JSON(http.StatusOK, classificationJSON(classification))
+	// Stage the tree server-side so apply re-checks the plan hash instead of
+	// re-uploading the archive. Staged imports expire and are never applied
+	// without the exact hash the reviewer saw.
+	staged := h.stagedImport(tree, classification)
+	return c.JSON(http.StatusOK, stagedPlanJSON(staged, classification))
+}
+
+// ApplyImport applies a staged import plan to the selected project draft.
+func (h *Handler) ApplyImport(c *echo.Context) error {
+	actor, ok := h.principal(c)
+	if !ok {
+		return writeUnauthorized(c)
+	}
+	importID := c.Param("importUuid")
+	var body struct {
+		ProjectID        string `json:"projectId"`
+		ExpectedPlanHash string `json:"expectedPlanHash"`
+		ExpectedRevision int64  `json:"expectedRevision"`
+	}
+	if err := json.NewDecoder(c.Request().Body).Decode(&body); err != nil {
+		return writeProblem(c, http.StatusBadRequest, oapimodels.ErrorCodeVALIDATIONFAILED, "Invalid request body")
+	}
+	projectID, err := uuid.Parse(body.ProjectID)
+	if err != nil {
+		return writeProblem(c, http.StatusBadRequest, oapimodels.ErrorCodeVALIDATIONFAILED, "Invalid project id")
+	}
+	paths, err := h.applyStagedImport(actor, importID, body.ExpectedPlanHash, projectID, body.ExpectedRevision)
+	if err != nil {
+		return writeServiceError(c, err)
+	}
+	return c.JSON(http.StatusOK, map[string]any{"appliedPaths": len(paths)})
+}
+
+// stagedPlanJSON is the analyze response with the staging reference.
+func stagedPlanJSON(staged *project.StagedImport, classification *project.PackageClassification) map[string]any {
+	out := classificationJSON(classification)
+	out["importId"] = staged.ID
+	out["planHash"] = staged.PlanHash
+	out["expiresAt"] = staged.ExpiresAt
+	return out
 }
 
 // -----------------------------------------------------------------------------

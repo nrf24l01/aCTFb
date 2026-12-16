@@ -30,6 +30,7 @@ type recordingService struct {
 	committed   *project.CommitRecord
 	classified  *project.PackageClassification
 	forbiddenOn map[string]bool
+	applyPlan   func(expected int64) error
 }
 
 func (s *recordingService) CreateProject(_ context.Context, _ authorization.Principal, input project.CreateProjectInput) (*project.Project, error) {
@@ -108,6 +109,14 @@ func (s *recordingService) AnalyzeTree(tree map[string]project.CommitFile) (*pro
 
 func (s *recordingService) ListReleases(context.Context, authorization.Principal, uuid.UUID) ([]*project.Release, error) {
 	return []*project.Release{{Version: 1, CommitSHA: "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0"}}, nil
+}
+
+// ApplyDraft implements the DraftApplier extension.
+func (s *recordingService) ApplyDraft(_ authorization.Principal, _ uuid.UUID, expected int64, _ []project.DraftPath) error {
+	if s.applyPlan != nil {
+		return s.applyPlan(expected)
+	}
+	return nil
 }
 
 func newTestRouter(t *testing.T, service *recordingService, user *users.User) *echo.Echo {
@@ -218,6 +227,32 @@ func TestProjectRoutesLifecycle(t *testing.T) {
 	root, _ := plan["root"].(map[string]any)
 	if root == nil || root["kind"] != "Task" {
 		t.Fatalf("plan root = %v", plan["root"])
+	}
+	importID, _ := plan["importId"].(string)
+	planHash, _ := plan["planHash"].(string)
+	if importID == "" || planHash == "" {
+		t.Fatalf("missing staging reference: %v", plan)
+	}
+
+	// Apply with the exact plan hash: the fake service records the draft.
+	service.applyPlan = func(expected int64) error { return nil }
+	rec, body = doJSON(t, e, http.MethodPost, "/api/v2/admin/imports/"+importID+"/apply", map[string]any{
+		"projectId":        projectID,
+		"expectedPlanHash": planHash,
+		"expectedRevision": 0,
+	}, "tok")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("apply status = %d body=%v", rec.Code, body)
+	}
+
+	// Apply with a wrong hash is rejected.
+	rec, _ = doJSON(t, e, http.MethodPost, "/api/v2/admin/imports/"+importID+"/apply", map[string]any{
+		"projectId":        projectID,
+		"expectedPlanHash": "deadbeef",
+		"expectedRevision": 0,
+	}, "tok")
+	if rec.Code != http.StatusConflict && rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("wrong-hash apply status = %d", rec.Code)
 	}
 }
 

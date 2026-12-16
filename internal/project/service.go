@@ -27,6 +27,7 @@ var (
 	ErrReleaseExists  = errors.New("project: release already exists")
 	ErrNoAuthorizer   = errors.New("project: no authorizer configured")
 	ErrDraftDirty     = errors.New("project: draft has unsaved changes")
+	ErrNoApplier      = errors.New("project: service does not implement draft apply")
 )
 
 // CreateProjectInput is the validated create payload.
@@ -728,4 +729,49 @@ func (s *Service) ExportCommit(ctx context.Context, actor authorization.Principa
 		return buildZip(tree)
 	}
 	return buildTar(tree)
+}
+
+// ListReleases lists the project's releases (release-lister extension).
+func (s *Service) ListReleases(ctx context.Context, actor authorization.Principal, projectID uuid.UUID) ([]*Release, error) {
+	projectRow, err := s.store.projectByID(ctx, s.store.db.Pool, projectID, false)
+	if err != nil {
+		return nil, err
+	}
+	allowed, err := s.canUse(ctx, actor, projectRow)
+	if err != nil {
+		return nil, err
+	}
+	if !allowed {
+		return nil, ErrForbidden
+	}
+	rows, err := s.store.db.Pool.Query(ctx, `
+		SELECT id, project_id, version, commit_sha, notes, published_at
+		FROM project_releases WHERE project_id = $1
+		ORDER BY version DESC
+	`, projectID)
+	if err != nil {
+		return nil, fmt.Errorf("project: releases list: %w", err)
+	}
+	defer rows.Close()
+	releases := []*Release{}
+	for rows.Next() {
+		release := &Release{}
+		if err := rows.Scan(&release.ID, &release.ProjectID, &release.Version, &release.CommitSHA, &release.Notes, &release.PublishedAt); err != nil {
+			return nil, err
+		}
+		releases = append(releases, release)
+	}
+	return releases, rows.Err()
+}
+
+// AnalyzeTree classifies a normalized package tree without applying it.
+func (s *Service) AnalyzeTree(tree map[string]CommitFile) (*PackageClassification, error) {
+	return ClassifyPackage(tree)
+}
+
+// ApplyDraft writes a full analyzed tree into the draft with CAS. It is the
+// import apply path: the caller already reviewed the plan hash.
+func (s *Service) ApplyDraft(actor authorization.Principal, projectID uuid.UUID, expectedRevision int64, paths []DraftPath) error {
+	_, err := s.SaveDraft(context.Background(), actor, projectID, SaveDraftInput{ExpectedRevision: expectedRevision, Paths: paths})
+	return err
 }

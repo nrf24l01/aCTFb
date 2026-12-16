@@ -69,6 +69,15 @@ func TestRealRepeatedCIDRTwoSubjects(t *testing.T) {
 		_ = client.RemoveNetwork(ctx, networkB)
 	}
 	defer cleanup()
+	// Remove leftovers from earlier interrupted runs (same naming scheme).
+	if out, err := exec.Command("docker", "network", "ls", "--format", "{{.Name}}").CombinedOutput(); err == nil {
+		for _, name := range strings.Split(string(out), "\n") {
+			name = strings.TrimSpace(name)
+			if strings.HasPrefix(name, "actfb-net-") {
+				_ = exec.Command("docker", "network", "rm", name).Run()
+			}
+		}
+	}
 	cleanup()
 
 	// Both subjects declare the SAME logical segment intent (10.77.1.0/24).

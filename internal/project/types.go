@@ -184,3 +184,12 @@ const (
 	ExportFormatTar ExportFormat = "tar"
 	ExportFormatZip ExportFormat = "zip"
 )
+
+// StagedImport is one analyzed package held server-side between the analyze
+// and apply steps. The plan hash proves the reviewer saw exactly this plan.
+type StagedImport struct {
+	ID        uuid.UUID
+	PlanHash  string
+	Tree      map[string]CommitFile
+	ExpiresAt time.Time
+}
