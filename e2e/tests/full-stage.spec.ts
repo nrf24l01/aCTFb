@@ -81,8 +81,10 @@ test.describe('full-stage acceptance', () => {
 
     await page.goto('/admin/plugins')
     await page.getByRole('row', { name: /Example Hello/ }).getByRole('button', { name: 'Manage' }).click()
-    await page.getByRole('button', { name: 'Upgrade' }).click()
-    const upgradeDialog = page.getByRole('dialog')
+    // Upgrade lives behind the detail panel's More actions dialog.
+    await page.getByRole('button', { name: 'More actions for Example Hello' }).click()
+    await page.getByRole('button', { name: 'Upgrade plugin…' }).click()
+    const upgradeDialog = page.getByRole('dialog').filter({ hasText: 'Upgrade Example Hello' })
     await upgradeDialog.locator('input').fill(pluginUpgrade)
     await upgradeDialog.getByRole('button', { name: 'Upgrade', exact: true }).click()
     await expect(page.getByText('1.1.0').first()).toBeVisible({ timeout: 20_000 })

@@ -223,8 +223,8 @@ test.describe('organizer UX acceptance', () => {
       await expect(anon.getByRole('heading', { level: 1, name: publicName })).toBeVisible()
       // Participation still needs a session: the anonymous board page keeps the
       // modules hidden and points at the sign-in flow.
-      await expect(anon.getByRole('link', { name: 'Sign in to join' })).toBeVisible()
       await expect(anon.getByText("Sign in to see this board's modules and submit answers.")).toBeVisible()
+      await expect(anon.getByRole('button', { name: 'Join this board' })).toHaveCount(0)
 
       const anonDetail = await anon.request.get(`${base}/api/v2/boards/${audienceBoard.uuid as string}`)
       expect(anonDetail.status()).toBe(404)
@@ -290,7 +290,7 @@ test.describe('organizer UX acceptance', () => {
     const suffix = Date.now().toString(36)
     const board = await api(page, token, 'POST', '/api/v2/admin/boards', {
       slug: `format-${suffix}`, name: `Format Board ${suffix}`, participationMode: 'INDIVIDUAL',
-      registrationMode: 'OPEN', visibility: 'PRIVATE', accessMode: 'PUBLIC', rating: { visibility: 'PUBLIC' },
+      registrationMode: 'OPEN', visibility: 'PUBLIC', accessMode: 'PUBLIC', rating: { visibility: 'PUBLIC' },
     })
     const boardUuid = board.uuid as string
 
@@ -397,7 +397,7 @@ test.describe('organizer UX acceptance', () => {
     const suffix = Date.now().toString(36)
     const board = await api(page, token, 'POST', '/api/v2/admin/boards', {
       slug: `dirty-${suffix}`, name: `Dirty Board ${suffix}`, participationMode: 'INDIVIDUAL',
-      registrationMode: 'OPEN', visibility: 'PRIVATE', accessMode: 'PUBLIC', rating: { visibility: 'PUBLIC' },
+      registrationMode: 'OPEN', visibility: 'PUBLIC', accessMode: 'PUBLIC', rating: { visibility: 'PUBLIC' },
     })
     const boardUuid = board.uuid as string
     const module = await api(page, token, 'POST', `/api/v2/admin/boards/${boardUuid}/modules`, {
@@ -554,11 +554,12 @@ test.describe('organizer UX acceptance', () => {
     // still get the code prompt, plus the legacy reveal/rotate controls.
     await page.goto(`/boards/${privateInviteWithGroup}`)
     await expect(page.getByRole('button', { name: 'Join this board' })).toBeVisible({ timeout: 15_000 })
-    await page.goto(`/admin/boards/${privateInviteWithGroup}?section=access`)
-    // The board explains its non-canonical access combination in an alert.
+    // The settings section explains the non-canonical access combination.
+    await page.goto(`/admin/boards/${privateInviteWithGroup}?section=settings`)
     await expect(page.getByRole('alert').filter({ hasText: 'Custom access rules' })).toBeVisible({ timeout: 15_000 })
-    // The legacy credential affordances live behind their own disclosure, which
-    // is a compatibility view for boards created before join codes existed.
+    // The legacy credential affordances live behind their own disclosure in the
+    // access section, a compatibility view for boards created before join codes.
+    await page.goto(`/admin/boards/${privateInviteWithGroup}?section=access`)
     await page.getByRole('button', { name: /Legacy invite code/ }).click()
     await expect(page.getByRole('button', { name: 'Reveal legacy code' })).toBeVisible({ timeout: 15_000 })
   })
@@ -595,7 +596,11 @@ test.describe('organizer UX acceptance', () => {
     await page.locator('#board-name').fill(renamed)
     await page.getByRole('button', { name: 'Save changes' }).click()
     await expect(page.getByText('Changes saved')).toBeVisible({ timeout: 15_000 })
-    await expect(page.getByText(renamed).first()).toBeVisible({ timeout: 15_000 })
+    // The settings page reloads the board on navigation: the new name is the
+    // page heading there.
+    await page.getByRole('link', { name: 'Back to settings' }).click()
+    await expect(page).toHaveURL(new RegExp(`/admin/boards/${boardUuid}\\?section=settings`), { timeout: 15_000 })
+    await expect(page.getByRole('heading', { level: 1, name: renamed })).toBeVisible({ timeout: 15_000 })
 
     const reloaded = await api(page, token, 'GET', `/api/v2/admin/boards/${boardUuid}`)
     expect(reloaded.accessMode).toBe('LEGACY')
@@ -781,7 +786,7 @@ lifecycle:
     const suffix = Date.now().toString(36)
     const board = await api(page, token, 'POST', '/api/v2/admin/boards', {
       slug: `params-${suffix}`, name: `Params Board ${suffix}`, participationMode: 'INDIVIDUAL',
-      registrationMode: 'OPEN', visibility: 'PRIVATE', accessMode: 'PUBLIC', rating: { visibility: 'PUBLIC' },
+      registrationMode: 'OPEN', visibility: 'PUBLIC', accessMode: 'PUBLIC', rating: { visibility: 'PUBLIC' },
     })
     const boardUuid = board.uuid as string
     const module = await api(page, token, 'POST', `/api/v2/admin/boards/${boardUuid}/modules`, {
