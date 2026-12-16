@@ -59,66 +59,79 @@ test.describe('P1 board to flag to score', () => {
       }
 
       await adminPage.goto('/admin/boards')
-      await adminPage.getByRole('button', { name: 'Create board' }).first().click()
-      const boardDialog = adminPage.getByRole('dialog')
-      await boardDialog.locator('#board-name').fill(boardName)
+      // The create control is a link to the dedicated /admin/boards/new page.
+      await adminPage.getByRole('link', { name: 'Create board' }).first().click()
+      await adminPage.locator('#board-name').fill(boardName)
       // The slug lives in the Advanced section and is auto-generated from the
       // name until the organizer edits it.
-      await boardDialog.getByText('Advanced', { exact: true }).click()
-      await boardDialog.locator('#board-slug').fill(slug)
+      await adminPage.getByText('Advanced', { exact: true }).click()
+      await adminPage.locator('#board-slug').fill(slug)
       // The description is raw Markdown, so it is authored in the editor's
       // Source mode. The visual editor parses formatting and does not accept
       // Markdown syntax typed as plain text.
-      await boardDialog.getByRole('button', { name: 'Source mode' }).click()
-      await boardDialog.locator('#board-description').fill('Private individual board created by real-browser E2E.')
+      await adminPage.getByRole('button', { name: 'Source mode' }).click()
+      await adminPage.locator('#board-description').fill('Private individual board created by real-browser E2E.')
       // Exactly one access control: choose the audience mode and its group.
-      await boardDialog.getByRole('radio', { name: /Selected audiences/ }).check()
-      await boardDialog
+      await adminPage.getByRole('radio', { name: /Selected audiences/ }).check()
+      await adminPage
         .locator('label')
         .filter({ hasText: `P1 Group ${slug}` })
         .getByRole('checkbox')
         .check()
-      await boardDialog.getByRole('button', { name: 'Create board' }).click()
-      await expect(boardDialog).toBeHidden()
-
-      // The admin list must load the newly created board from the real API.
-      await expect(adminPage.getByRole('link', { name: new RegExp(boardName) })).toBeVisible()
-      await expect(adminPage.getByText('Could not load admin boards')).toHaveCount(0)
-      await adminPage.getByRole('link', { name: new RegExp(boardName) }).click()
-      await expect(adminPage).toHaveURL(/\/admin\/boards\/[0-9a-f-]{36}$/)
-      const boardUuid = adminPage.url().split('/').pop() as string
+      await adminPage.getByRole('button', { name: 'Create board' }).click()
+      // Saving navigates to the board's settings route on the real API result.
+      await expect(adminPage).toHaveURL(new RegExp(`/admin/boards/[0-9a-f-]{36}/settings`))
+      const boardUuid = adminPage.url().split('/').filter(Boolean).at(-2) as string
       expect(boardUuid).toMatch(/^[0-9a-f-]{36}$/)
 
-      await adminPage.getByRole('button', { name: 'Create module' }).first().click()
-      const moduleDialog = adminPage.getByRole('dialog')
-      await moduleDialog.locator('#module-name').fill(moduleName)
-      await moduleDialog.getByRole('button', { name: 'Create module' }).click()
-      await expect(moduleDialog).toBeHidden()
-      await expect(adminPage.getByRole('heading', { name: moduleName })).toBeVisible()
+      // Modules are created from the Studio content section's dedicated page.
+      await adminPage.goto(`/admin/boards/${boardUuid}?section=content`)
+      await adminPage.getByRole('link', { name: 'Create module' }).first().click()
+      await adminPage.locator('#module-name').fill(moduleName)
+      await adminPage.getByRole('button', { name: 'Create module' }).click()
+      await expect(adminPage).toHaveURL(new RegExp(`/admin/boards/${boardUuid}/modules/[0-9a-f-]{36}/edit`))
+      const moduleUuid = adminPage.url().split('/').filter(Boolean).at(-2) as string
+      expect(moduleUuid).toMatch(/^[0-9a-f-]{36}$/)
 
-      await adminPage.getByRole('button', { name: 'Create task' }).first().click()
-      const taskDialog = adminPage.getByRole('dialog')
-      await taskDialog.locator('#task-title').fill(taskTitle)
-      await taskDialog.locator('#task-category').fill('web')
-      await taskDialog.locator('#task-description').fill('Real-browser E2E flag task.')
-      await taskDialog.locator('#task-answers').fill(flag)
+      // Tasks are authored on their own page with content/submission tabs, then
+      // published from the Studio task list menu.
+      await adminPage.goto(`/admin/boards/${boardUuid}/modules/${moduleUuid}/tasks/new`)
+      await adminPage.locator('#task-title').fill(taskTitle)
+      await adminPage.locator('#task-category').fill('web')
+      await adminPage.getByRole('button', { name: 'Source mode' }).click()
+      await adminPage.locator('#task-description').fill('Real-browser E2E flag task.')
+      await adminPage.getByRole('tab', { name: 'Submission' }).click()
+      await adminPage.locator('#task-answers').fill(flag)
       // A new task is saved as a hidden draft first.
-      await taskDialog.getByRole('button', { name: 'Save draft' }).click()
-      await expect(taskDialog).toBeHidden()
-      await expect(adminPage.getByText(taskTitle, { exact: true })).toBeVisible()
+      await adminPage.getByRole('button', { name: 'Save draft' }).click()
+      await expect(adminPage).toHaveURL(new RegExp(`/tasks/[0-9a-f-]{36}/edit`))
+      const taskUuid = adminPage.url().split('/').filter(Boolean).at(-2) as string
+      expect(taskUuid).toMatch(/^[0-9a-f-]{36}$/)
 
-      // Publishing the task is the separate, explicit step. `exact` matters: the
-      // row swaps to "Unpublish" afterwards, and the default accessible-name
-      // match is a case-insensitive substring, so a loose 'Publish' would match
-      // both controls.
-      const taskRow = adminPage.getByRole('row', { name: new RegExp(taskTitle) })
-      await expect(taskRow).toContainText('No')
-      await taskRow.getByRole('button', { name: 'Publish', exact: true }).click()
-      await expect(taskRow).toContainText('Yes')
+      // Publishing the task is the separate, explicit step: the row's action
+      // menu opens a confirmation with a "Publish task" button.
+      await adminPage.goto(`/admin/boards/${boardUuid}?section=content&module=${moduleUuid}`)
+      // The studio renders a desktop table AND a mobile compact list; only
+      // one menu trigger is visible, and role locators exclude hidden nodes.
+      const taskMenu = adminPage.getByRole('button', { name: `More actions for ${taskTitle}` })
+      await expect(taskMenu).toBeVisible()
+      await taskMenu.click()
+      const publishItem = adminPage.getByRole('menuitem', { name: 'Publish…' })
+      await expect(publishItem).toBeVisible()
+      await publishItem.click()
+      const confirmButton = adminPage.getByRole('button', { name: 'Publish task' })
+      await expect(confirmButton).toBeVisible()
+      await confirmButton.click()
+      // The row's State cell swaps from Draft to the published check.
+      const stateCell = adminPage
+        .locator(`[data-task-uuid="${taskUuid}"]`)
+        .locator('xpath=ancestor-or-self::*[contains(@class,"hover:bg-muted") or self::li]')
+        .first()
+      await expect(stateCell).toContainText('Published', { timeout: 15000 })
 
-      // Board lifecycle actions sit behind a collapsed disclosure by design, and
-      // must be scoped to it: the task row's "Unpublish" also contains the
-      // substring "publish".
+      // Board lifecycle actions sit behind a collapsed disclosure by design,
+      // on the settings section.
+      await adminPage.goto(`/admin/boards/${boardUuid}?section=settings`)
       await adminPage.getByRole('button', { name: 'Show lifecycle actions' }).click()
       const lifecycle = adminPage.getByRole('region', { name: 'Lifecycle' })
       await lifecycle.getByRole('button', { name: 'Publish', exact: true }).click()
@@ -142,17 +155,19 @@ test.describe('P1 board to flag to score', () => {
       await studentPage.getByRole('link', { name: new RegExp(taskTitle) }).click()
 
       // Phone viewport: the flag field and submit control must remain visible.
-      await expect(studentPage.locator('#task-flag')).toBeVisible()
+      await expect(studentPage.getByLabel('Flag', { exact: true })).toBeVisible()
       await expect(studentPage.getByRole('button', { name: 'Submit flag' })).toBeVisible()
       const overflow = await studentPage.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)
       expect(overflow).toBe(false)
       await studentPage.screenshot({ path: testInfo.outputPath('task-mobile.png'), fullPage: true })
 
-      await studentPage.locator('#task-flag').fill(flag)
+      await studentPage.getByLabel('Flag', { exact: true }).fill(flag)
       await studentPage.getByRole('button', { name: 'Submit flag' }).click()
-      await expect(studentPage.getByText('Accepted', { exact: true }).first()).toBeVisible()
+      await expect(studentPage.getByText('Accepted', { exact: false }).first()).toBeVisible()
       await expect(studentPage.getByText('Accepted · +100 points')).toBeVisible()
-      await expect(studentPage.getByRole('table').getByText('Accepted').first()).toBeVisible()
+      // FLAG history is the collapsible dock list, not a generic table.
+      await studentPage.locator('[data-slot="dock-history"] summary').click()
+      await expect(studentPage.locator('[data-slot="dock-history"]')).toContainText('Accepted')
       await expect(studentPage.getByRole('link', { name: 'Manage board' })).toHaveCount(0)
       await expect(studentPage.getByRole('link', { name: 'Staff & access' })).toHaveCount(0)
 
@@ -165,9 +180,9 @@ test.describe('P1 board to flag to score', () => {
       await expect(solverPage).toHaveURL(new RegExp(`/boards/${boardUuid}$`))
       await solverPage.getByRole('link', { name: new RegExp(moduleName) }).click()
       await solverPage.getByRole('link', { name: new RegExp(taskTitle) }).click()
-      await solverPage.locator('#task-flag').fill(flag)
+      await solverPage.getByLabel('Flag', { exact: true }).fill(flag)
       await solverPage.getByRole('button', { name: 'Submit flag' }).click()
-      await expect(solverPage.getByText('Accepted', { exact: true }).first()).toBeVisible()
+      await expect(solverPage.locator('[data-slot="dock-verdict"]')).toContainText('Accepted')
       await solverPage.goto(`/boards/${boardUuid}/scoreboard`)
       await expect(solverPage.getByRole('row', { name: new RegExp(scorerUser) })).toContainText('100')
       await expect(solverPage.getByRole('row', { name: new RegExp(studentUser) })).toContainText('100')

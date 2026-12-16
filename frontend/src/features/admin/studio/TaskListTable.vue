@@ -46,7 +46,10 @@ function categoryLabel(task: AdminTask): string {
 
 <template>
   <div class="hidden md:block" data-slot="studio-task-table">
-    <Table class="table-fixed">
+    <!-- Fixed layout needs an explicit width: without one the unspecified Title
+     column collapses and its content overlays the Actions button, breaking
+     pointer hit-testing on the row menu. -->
+    <Table class="table-fixed w-full">
       <TableHeader>
         <TableRow class="h-10 border-border hover:bg-transparent">
           <TableHead class="px-3">Title</TableHead>
