@@ -247,7 +247,9 @@ test.describe('full-stage acceptance', () => {
       }
 
       await studentPage.reload()
-      await expect(studentPage.getByText(/Accepted · \+/).first()).toBeVisible({ timeout: 20_000 })
+      // After a reload the accepted manual submission is readable in "Your
+      // submissions" as the shared Accepted status pill.
+      await expect(studentPage.getByText('Accepted', { exact: true }).first()).toBeVisible({ timeout: 20_000 })
     } finally {
       await studentContext.close()
     }
@@ -504,7 +506,8 @@ lifecycle:
       }
 
       await studentPage.reload()
-      await expect(studentPage.getByText(/Accepted · \+/).first()).toBeVisible({ timeout: 20_000 })
+      // The pentest lab lists "My reports" with the shared Accepted badge.
+      await expect(studentPage.getByText('Accepted', { exact: true }).first()).toBeVisible({ timeout: 20_000 })
 
       // Pentest has no independent TTL; release the Docker binding/port before
       // the next test registers another integration on the shared port.
