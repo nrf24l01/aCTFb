@@ -36,6 +36,7 @@ import (
 	platforms3 "github.com/nrf24l01/actfb/internal/platform/s3"
 	"github.com/nrf24l01/actfb/internal/platform/secrets"
 	"github.com/nrf24l01/actfb/internal/plugins"
+	"github.com/nrf24l01/actfb/internal/project"
 	"github.com/nrf24l01/actfb/internal/site"
 	"github.com/nrf24l01/actfb/internal/users"
 	usersnats "github.com/nrf24l01/actfb/internal/users/nats"
@@ -246,6 +247,17 @@ func run(ctx context.Context, logger *slog.Logger) error {
 		}
 	}
 
+	// Authoring projects (agent pack): private bare-repo projects, drafts,
+	// releases and imports. Additive to the native template catalog and gated
+	// by an explicit operator flag with its own repository root.
+	var projectService *project.Service
+	if cfg.Projects.Enabled {
+		projectService, err = project.NewService(db, authorizer, cfg.Projects.RepoRoot)
+		if err != nil {
+			return fmt.Errorf("initialize authoring projects: %w", err)
+		}
+	}
+
 	var instancesService *instances.Service
 	if cfg.Deployment.Enabled {
 		if sealer == nil {
@@ -413,6 +425,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 		access:        accessService,
 		files:         fileService,
 		deployment:    deploymentService,
+		projects:      projectService,
 		integrations:  integrationsService,
 		plugins:       pluginManager,
 		pluginSDK:     pluginSDK,

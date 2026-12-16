@@ -88,6 +88,7 @@ type Config struct {
 	Logging       LoggingConfig       `yaml:"logging"`
 	Security      SecurityConfig      `yaml:"security"`
 	Deployment    DeploymentConfig    `yaml:"deployment"`
+	Projects      ProjectsConfig      `yaml:"projects"`
 	Plugins       PluginsConfig       `yaml:"plugins"`
 	Files         FilesConfig         `yaml:"files"`
 	AttackDefense AttackDefenseConfig `yaml:"attack_defense"`
@@ -266,6 +267,15 @@ type DeploymentConfig struct {
 	CredentialKey string `yaml:"credential_key" env:"ACTFB_CREDENTIAL_ENCRYPTION_KEY"`
 	KeyVersion    uint32 `yaml:"key_version" env:"ACTFB_CREDENTIAL_KEY_VERSION"`
 	Enabled       bool   `yaml:"enabled" env:"ACTFB_RUNTIME_ENABLED"`
+}
+
+// ProjectsConfig gates the agent-pack authoring projects (Git drafts,
+// releases, imports). Authoring is additive to the native template catalog
+// and disabled by default until an operator opts in and configures the
+// persistent repository root.
+type ProjectsConfig struct {
+	Enabled  bool   `yaml:"enabled" env:"ACTFB_PROJECTS_ENABLED"`
+	RepoRoot string `yaml:"repo_root" env:"ACTFB_PROJECTS_REPO_ROOT"`
 }
 
 type PluginsConfig struct {
@@ -695,6 +705,9 @@ func (c *Config) ValidateAdmin() error {
 func (c *Config) ValidateBackend() error {
 	var problems []string
 
+	if c.Projects.Enabled && strings.TrimSpace(c.Projects.RepoRoot) == "" {
+		problems = append(problems, "projects.repo_root is required when projects are enabled")
+	}
 	if strings.TrimSpace(c.WebApp.AppHost) == "" {
 		problems = append(problems, "web_app.app_host is required")
 	}

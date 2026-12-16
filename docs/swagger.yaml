@@ -25714,6 +25714,371 @@ paths:
             $ref: '#/definitions/ApiError'
       produces:
       - application/json
+  /admin/projects:
+    get:
+      tags:
+      - Projects
+      summary: List authoring projects owned by the caller
+      operationId: adminListProjects
+      parameters:
+      - name: limit
+        in: query
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 50
+      - name: offset
+        in: query
+        type: integer
+        minimum: 0
+        default: 0
+      responses:
+        '200':
+          description: Projects.
+          schema:
+            $ref: '#/definitions/ProjectListResponse'
+        '401':
+          description: Unauthorized.
+          schema:
+            $ref: '#/definitions/Http401_Unauthorized_Error'
+        '500':
+          description: Internal error.
+          schema:
+            $ref: '#/definitions/Http500_InternalError_Error'
+      security:
+      - bearerAuth: []
+    post:
+      tags:
+      - Projects
+      summary: Create an authoring project with a fresh private repository
+      operationId: adminCreateProject
+      parameters:
+      - name: body
+        in: body
+        required: true
+        schema:
+          $ref: '#/definitions/ProjectCreateRequest'
+      responses:
+        '201':
+          description: Project.
+          schema:
+            $ref: '#/definitions/Project'
+        '401':
+          description: Unauthorized.
+          schema:
+            $ref: '#/definitions/Http401_Unauthorized_Error'
+        '409':
+          description: Slug already exists.
+          schema:
+            $ref: '#/definitions/ApiError'
+        '422':
+          description: Validation failed.
+          schema:
+            $ref: '#/definitions/Http422_ValidationFailed_Error'
+      security:
+      - bearerAuth: []
+  /admin/projects/{projectUuid}:
+    get:
+      tags:
+      - Projects
+      summary: Read one authorized project
+      operationId: adminGetProject
+      parameters:
+      - $ref: '#/parameters/ProjectUuidParam'
+      responses:
+        '200':
+          description: Project.
+          schema:
+            $ref: '#/definitions/Project'
+        '401':
+          description: Unauthorized.
+          schema:
+            $ref: '#/definitions/Http401_Unauthorized_Error'
+        '403':
+          description: Forbidden.
+          schema:
+            $ref: '#/definitions/Http403_Forbidden_Error'
+        '404':
+          description: Not found.
+          schema:
+            $ref: '#/definitions/Http404_BoardNotFound_Error'
+      security:
+      - bearerAuth: []
+  /admin/projects/{projectUuid}/draft:
+    get:
+      tags:
+      - Projects
+      summary: Read the shared active draft (source-read required)
+      operationId: adminGetProjectDraft
+      parameters:
+      - $ref: '#/parameters/ProjectUuidParam'
+      responses:
+        '200':
+          description: Draft with paths and monotonic revision.
+          schema:
+            $ref: '#/definitions/ProjectDraft'
+        '403':
+          description: Forbidden (use-only grants never read source).
+          schema:
+            $ref: '#/definitions/Http403_Forbidden_Error'
+        '404':
+          description: Not found.
+          schema:
+            $ref: '#/definitions/Http404_BoardNotFound_Error'
+      security:
+      - bearerAuth: []
+    put:
+      tags:
+      - Projects
+      summary: Apply changed paths with compare-and-swap revision
+      operationId: adminPutProjectDraft
+      parameters:
+      - $ref: '#/parameters/ProjectUuidParam'
+      - name: body
+        in: body
+        required: true
+        schema:
+          $ref: '#/definitions/ProjectDraftSaveRequest'
+      responses:
+        '200':
+          description: Updated draft with new revision.
+          schema:
+            $ref: '#/definitions/ProjectDraft'
+        '409':
+          description: Stale revision; reload and retry.
+          schema:
+            $ref: '#/definitions/ApiError'
+        '413':
+          description: Payload too large.
+          schema:
+            $ref: '#/definitions/ApiError'
+      security:
+      - bearerAuth: []
+  /admin/projects/{projectUuid}/commits:
+    post:
+      tags:
+      - Projects
+      summary: Commit the current draft into the project repository
+      operationId: adminCommitProjectDraft
+      parameters:
+      - $ref: '#/parameters/ProjectUuidParam'
+      - name: body
+        in: body
+        required: true
+        schema:
+          type: object
+          required:
+          - note
+          properties:
+            note:
+              type: string
+              maxLength: 2000
+      responses:
+        '201':
+          description: Commit with tree digest.
+          schema:
+            $ref: '#/definitions/ProjectCommit'
+        '409':
+          description: Draft is empty or out of date.
+          schema:
+            $ref: '#/definitions/ApiError'
+      security:
+      - bearerAuth: []
+  /admin/projects/{projectUuid}/history:
+    get:
+      tags:
+      - Projects
+      summary: List commits newest first
+      operationId: adminListProjectHistory
+      parameters:
+      - $ref: '#/parameters/ProjectUuidParam'
+      - name: limit
+        in: query
+        type: integer
+        minimum: 1
+        maximum: 200
+        default: 50
+      responses:
+        '200':
+          description: Commit metadata list.
+          schema:
+            $ref: '#/definitions/ProjectHistoryResponse'
+      security:
+      - bearerAuth: []
+  /admin/projects/{projectUuid}/source-diff:
+    get:
+      tags:
+      - Projects
+      summary: Compare two commits path by path
+      operationId: adminProjectSourceDiff
+      parameters:
+      - $ref: '#/parameters/ProjectUuidParam'
+      - name: from
+        in: query
+        required: true
+        type: string
+      - name: to
+        in: query
+        required: true
+        type: string
+      responses:
+        '200':
+          description: Path-level diff entries with content hashes.
+          schema:
+            $ref: '#/definitions/ProjectSourceDiffResponse'
+        '403':
+          description: Source access denied.
+          schema:
+            $ref: '#/definitions/Http403_Forbidden_Error'
+      security:
+      - bearerAuth: []
+  /admin/projects/{projectUuid}/export:
+    get:
+      tags:
+      - Projects
+      summary: Export one authorized commit as TAR or ZIP
+      operationId: adminExportProjectCommit
+      parameters:
+      - $ref: '#/parameters/ProjectUuidParam'
+      - name: sha
+        in: query
+        required: true
+        type: string
+      - name: format
+        in: query
+        type: string
+        enum:
+        - tar
+        - zip
+        default: tar
+      responses:
+        '200':
+          description: Archive bytes.
+        '403':
+          description: Source access denied.
+          schema:
+            $ref: '#/definitions/Http403_Forbidden_Error'
+      security:
+      - bearerAuth: []
+  /admin/projects/{projectUuid}/restore:
+    post:
+      tags:
+      - Projects
+      summary: Create a NEW commit from an old commit's tree
+      operationId: adminRestoreProjectCommit
+      parameters:
+      - $ref: '#/parameters/ProjectUuidParam'
+      - name: body
+        in: body
+        required: true
+        schema:
+          type: object
+          required:
+          - sourceCommit
+          properties:
+            sourceCommit:
+              type: string
+            note:
+              type: string
+              maxLength: 2000
+      responses:
+        '201':
+          description: New commit with restored content.
+          schema:
+            $ref: '#/definitions/ProjectCommit'
+      security:
+      - bearerAuth: []
+  /admin/projects/{projectUuid}/releases:
+    get:
+      tags:
+      - Projects
+      summary: List immutable releases
+      operationId: adminListProjectReleases
+      parameters:
+      - $ref: '#/parameters/ProjectUuidParam'
+      responses:
+        '200':
+          description: Releases newest version first.
+          schema:
+            $ref: '#/definitions/ProjectReleaseListResponse'
+      security:
+      - bearerAuth: []
+    post:
+      tags:
+      - Projects
+      summary: Publish one commit as the next immutable release
+      operationId: adminPublishProjectRelease
+      parameters:
+      - $ref: '#/parameters/ProjectUuidParam'
+      - name: body
+        in: body
+        required: true
+        schema:
+          type: object
+          required:
+          - commitSha
+          properties:
+            commitSha:
+              type: string
+            notes:
+              type: string
+              maxLength: 20000
+      responses:
+        '201':
+          description: Release. Republishing an already-pinned commit returns the existing release.
+          schema:
+            $ref: '#/definitions/ProjectRelease'
+        '404':
+          description: Commit not found.
+          schema:
+            $ref: '#/definitions/Http404_BoardNotFound_Error'
+      security:
+      - bearerAuth: []
+  /admin/imports:
+    post:
+      tags:
+      - Projects
+      summary: Analyze a bounded package upload and return the import plan
+      description: Accepts TAR/TAR.GZ/TGZ/ZIP up to 16 MiB. Returns the detected root, per-file
+        Learner/Staff/Build labels and diagnostics. Nothing is applied by this operation.
+      operationId: adminAnalyzeImport
+      consumes:
+      - application/x-tar
+      - application/gzip
+      - application/zip
+      - application/octet-stream
+      - application/x-zip-compressed
+      parameters:
+      - name: X-Filename
+        in: header
+        type: string
+        description: Original file name for format detection.
+      - name: body
+        in: body
+        required: true
+        schema:
+          type: string
+          format: binary
+      responses:
+        '200':
+          description: Classification plan.
+          schema:
+            $ref: '#/definitions/PackageClassification'
+        '401':
+          description: Unauthorized.
+          schema:
+            $ref: '#/definitions/Http401_Unauthorized_Error'
+        '413':
+          description: Package exceeds direct intake bound; use the resumable upload path.
+          schema:
+            $ref: '#/definitions/ApiError'
+        '422':
+          description: Archive rejected with actionable reason.
+          schema:
+            $ref: '#/definitions/Http422_ValidationFailed_Error'
+      security:
+      - bearerAuth: []
+
 securityDefinitions:
   bearerAuth:
     type: apiKey
@@ -25735,7 +26100,14 @@ securityDefinitions:
     in: header
     description: Provider-specific HMAC/signature. Server also verifies delivery ID, timestamp/freshness when
       available, expected repository, expected branch/event and payload size before enqueueing work.
+
 parameters:
+  ProjectUuidParam:
+    name: projectUuid
+    in: path
+    required: true
+    type: string
+    format: uuid
   LimitParam:
     name: limit
     in: query
@@ -25911,6 +26283,7 @@ parameters:
     enum:
     - USER
     - TEAM
+
 responses:
   BadRequest:
     description: '400 INVALID_JSON: request body is not syntactically valid JSON (including invalid JSON encoding or truncated
@@ -25975,6 +26348,301 @@ responses:
     schema:
       $ref: '#/definitions/ApiError'
 definitions:
+
+  Project:
+    type: object
+    required:
+    - id
+    - ownerId
+    - slug
+    - name
+    - kind
+    - accessScope
+    properties:
+      id:
+        $ref: '#/definitions/UUID'
+      ownerId:
+        $ref: '#/definitions/UUID'
+      slug:
+        type: string
+      name:
+        type: string
+      kind:
+        type: string
+        enum:
+        - TASK
+        - PENTEST
+        - ATTACK_DEFENSE
+        - ENVIRONMENT
+        - COMPONENT
+        - TEST_SUITE
+      accessScope:
+        type: string
+        enum:
+        - PRIVATE
+        - BOARD_GROUP
+        - PLATFORM_LIBRARY
+      description:
+        type: string
+      createdAt:
+        type: string
+        format: date-time
+      updatedAt:
+        type: string
+        format: date-time
+      archivedAt:
+        type: string
+        format: date-time
+        x-nullable: true
+    description: One authoring project. Repo paths are never exposed; participants never receive
+      project source through release ids.
+  ProjectCreateRequest:
+    type: object
+    required:
+    - slug
+    - name
+    - kind
+    properties:
+      slug:
+        type: string
+        pattern: '^[a-z0-9][a-z0-9-]{0,63}$'
+      name:
+        type: string
+        maxLength: 200
+      kind:
+        type: string
+        enum:
+        - TASK
+        - PENTEST
+        - ATTACK_DEFENSE
+        - ENVIRONMENT
+        - COMPONENT
+        - TEST_SUITE
+      accessScope:
+        type: string
+        enum:
+        - PRIVATE
+        - BOARD_GROUP
+        - PLATFORM_LIBRARY
+      description:
+        type: string
+        maxLength: 20000
+  ProjectListResponse:
+    type: object
+    required:
+    - items
+    - total
+    properties:
+      items:
+        type: array
+        items:
+          $ref: '#/definitions/Project'
+      total:
+        type: integer
+      limit:
+        type: integer
+      offset:
+        type: integer
+  ProjectDraftPath:
+    type: object
+    required:
+    - path
+    properties:
+      path:
+        type: string
+        maxLength: 255
+      mode:
+        type: string
+        enum:
+        - '100644'
+        - '100755'
+      content:
+        type: string
+        format: byte
+        description: Base64 inline content for bounded text or small binary files.
+      deleted:
+        type: boolean
+      size:
+        type: integer
+  ProjectDraft:
+    type: object
+    required:
+    - projectId
+    - revision
+    properties:
+      projectId:
+        $ref: '#/definitions/UUID'
+      revision:
+        type: integer
+        description: Monotonic compare-and-swap revision.
+      paths:
+        type: array
+        items:
+          $ref: '#/definitions/ProjectDraftPath'
+      updatedAt:
+        type: string
+        format: date-time
+  ProjectDraftSaveRequest:
+    type: object
+    required:
+    - expectedRevision
+    - paths
+    properties:
+      expectedRevision:
+        type: integer
+        minimum: 0
+      paths:
+        type: array
+        maxItems: 256
+        items:
+          $ref: '#/definitions/ProjectDraftPath'
+  ProjectCommit:
+    type: object
+    required:
+    - sha
+    - treeDigest
+    properties:
+      sha:
+        type: string
+      note:
+        type: string
+      treeDigest:
+        type: string
+      createdAt:
+        type: string
+        format: date-time
+  ProjectHistoryResponse:
+    type: object
+    required:
+    - items
+    properties:
+      items:
+        type: array
+        items:
+          $ref: '#/definitions/ProjectCommit'
+  ProjectSourceDiffResponse:
+    type: object
+    required:
+    - items
+    properties:
+      items:
+        type: array
+        items:
+          type: object
+          required:
+          - path
+          - status
+          properties:
+            path:
+              type: string
+            status:
+              type: string
+              enum:
+              - added
+              - modified
+              - deleted
+            old:
+              type: string
+              description: Content hash of the old blob.
+            new:
+              type: string
+              description: Content hash of the new blob.
+  ProjectRelease:
+    type: object
+    required:
+    - id
+    - version
+    - commitSha
+    properties:
+      id:
+        $ref: '#/definitions/UUID'
+      version:
+        type: integer
+      commitSha:
+        type: string
+      notes:
+        type: string
+      publishedAt:
+        type: string
+        format: date-time
+  ProjectReleaseListResponse:
+    type: object
+    required:
+    - items
+    properties:
+      items:
+        type: array
+        items:
+          $ref: '#/definitions/ProjectRelease'
+  PackageDiagnostic:
+    type: object
+    required:
+    - code
+    - severity
+    - message
+    properties:
+      path:
+        type: string
+      line:
+        type: integer
+      column:
+        type: integer
+      severity:
+        type: string
+        enum:
+        - error
+        - warning
+      code:
+        type: string
+      message:
+        type: string
+      repair:
+        type: string
+  PackageClassification:
+    type: object
+    required:
+    - root
+    properties:
+      root:
+        type: object
+        properties:
+          kind:
+            type: string
+            enum:
+            - Task
+            - Pentest
+            - AttackDefense
+            - Environment
+            - Component
+            - TestSuite
+          file:
+            type: string
+          slug:
+            type: string
+          name:
+            type: string
+      learnerFiles:
+        type: array
+        items:
+          type: string
+      staffFiles:
+        type: array
+        items:
+          type: string
+      buildFiles:
+        type: array
+        items:
+          type: string
+      dependencies:
+        type: array
+        items:
+          type: string
+      diagnostics:
+        type: array
+        items:
+          $ref: '#/definitions/PackageDiagnostic'
+    description: Import plan preview. Learner labels only cover listed attachment assets; unknown
+      files stay staff-only and nothing is applied by the analyze step.
   UserDirectoryEntry:
     type: object
     additionalProperties: false

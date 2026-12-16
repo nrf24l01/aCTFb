@@ -40,6 +40,8 @@ import (
 	pluginshttp "github.com/nrf24l01/actfb/internal/plugins/http"
 	"github.com/nrf24l01/actfb/internal/plugins/process"
 	pluginsdk "github.com/nrf24l01/actfb/internal/plugins/sdk"
+	"github.com/nrf24l01/actfb/internal/project"
+	projecthttp "github.com/nrf24l01/actfb/internal/project/http"
 	"github.com/nrf24l01/actfb/internal/runtime"
 	runtimedocker "github.com/nrf24l01/actfb/internal/runtime/docker"
 	runtimekubernetes "github.com/nrf24l01/actfb/internal/runtime/kubernetes"
@@ -58,6 +60,7 @@ type extendedServices struct {
 	access        *access.AccessService
 	files         *files.FileService
 	deployment    *deployment.Service
+	projects      *project.Service
 	integrations  *integrations.Service
 	plugins       *plugins.Manager
 	pluginSDK     http.Handler
@@ -77,6 +80,9 @@ func registerExtendedRoutes(e *echo.Echo, services extendedServices, userService
 	}
 	if services.deployment != nil {
 		deploymenthttp.NewHandler(services.deployment, userService).RegisterRoutes(e)
+	}
+	if services.projects != nil {
+		projecthttp.NewHandler(services.projects, userService).RegisterRoutes(e)
 	}
 	if services.integrations != nil {
 		integrationshttp.NewHandler(services.integrations, userService).RegisterRoutes(e)
