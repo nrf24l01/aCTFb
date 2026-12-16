@@ -2,6 +2,7 @@ package containerapi
 
 import (
 	"context"
+	"fmt"
 	"os/exec"
 	"strings"
 	"testing"
@@ -56,6 +57,8 @@ func TestRealRepeatedCIDRTwoSubjects(t *testing.T) {
 
 	subjectA := uuid.New()
 	subjectB := uuid.New()
+	// Per-run unique third octet keeps reruns free of stale-segment overlap.
+	segment := int(time.Now().UnixNano()/int64(time.Minute)) % 200
 	networkA := runtime.SanitizeName("actfb-net", subjectA.String(), "front")
 	networkB := runtime.SanitizeName("actfb-net", subjectB.String(), "front")
 	labelsA := managedLabels(subjectA, "front")
@@ -74,19 +77,19 @@ func TestRealRepeatedCIDRTwoSubjects(t *testing.T) {
 	// owns addressing, so subjects see identical logical topologies inside
 	// their own isolated segments.
 	if _, err := client.EnsureNetwork(ctx, NetworkSpec{
-		Name: networkA, Internal: true, Subnet: "10.77.1.0/24", Gateway: "10.77.1.1", Labels: labelsA,
+		Name: networkA, Internal: true, Subnet: subnetFor(segment, 1), Gateway: gatewayFor(segment, 1), Labels: labelsA,
 	}); err != nil {
 		t.Fatalf("ensure network A: %v", err)
 	}
 	if _, err := client.EnsureNetwork(ctx, NetworkSpec{
-		Name: networkB, Internal: true, Subnet: "10.77.2.0/24", Gateway: "10.77.2.1", Labels: labelsB,
+		Name: networkB, Internal: true, Subnet: subnetFor(segment, 2), Gateway: gatewayFor(segment, 2), Labels: labelsB,
 	}); err != nil {
 		t.Fatalf("ensure network B (distinct physical segment for the same logical intent): %v", err)
 	}
 
-	idA := createStaticNICContainer(ctx, t, client, subjectA, networkA, "10.77.1.10")
+	idA := createStaticNICContainer(ctx, t, client, subjectA, networkA, addrFor(segment, 1, 10))
 	defer func() { _ = client.RemoveContainer(ctx, idA, true) }()
-	idB := createStaticNICContainer(ctx, t, client, subjectB, networkB, "10.77.2.10")
+	idB := createStaticNICContainer(ctx, t, client, subjectB, networkB, addrFor(segment, 2, 10))
 	defer func() { _ = client.RemoveContainer(ctx, idB, true) }()
 
 	stateA, err := client.InspectContainer(ctx, idA)
@@ -97,10 +100,10 @@ func TestRealRepeatedCIDRTwoSubjects(t *testing.T) {
 	if err != nil {
 		t.Fatalf("inspect B: %v", err)
 	}
-	if got := stateA.NetworkSettings.Networks[networkA].IPAddress; got != "10.77.1.10" {
+	if got := stateA.NetworkSettings.Networks[networkA].IPAddress; got != addrFor(segment, 1, 10) {
 		t.Fatalf("A address = %q", got)
 	}
-	if got := stateB.NetworkSettings.Networks[networkB].IPAddress; got != "10.77.2.10" {
+	if got := stateB.NetworkSettings.Networks[networkB].IPAddress; got != addrFor(segment, 2, 10) {
 		t.Fatalf("B address = %q", got)
 	}
 
@@ -113,23 +116,23 @@ func TestRealRepeatedCIDRTwoSubjects(t *testing.T) {
 	// verify both endpoints exist with their exact addresses.
 	secondA := runtime.SanitizeName("actfb-net", subjectA.String(), "data")
 	if _, err := client.EnsureNetwork(ctx, NetworkSpec{
-		Name: secondA, Internal: true, Subnet: "10.77.3.0/24", Gateway: "10.77.3.1",
+		Name: secondA, Internal: true, Subnet: subnetFor(segment, 3), Gateway: gatewayFor(segment, 3),
 		Labels: managedLabels(subjectA, "data"),
 	}); err != nil {
 		t.Fatalf("ensure data network: %v", err)
 	}
 	defer func() { _ = client.RemoveNetwork(ctx, secondA) }()
-	if err := client.ConnectContainerToNetwork(ctx, idA, secondA, "10.77.3.10"); err != nil {
+	if err := client.ConnectContainerToNetwork(ctx, idA, secondA, addrFor(segment, 3, 10)); err != nil {
 		t.Fatalf("attach second NIC: %v", err)
 	}
 	stateA2, err := client.InspectContainer(ctx, idA)
 	if err != nil {
 		t.Fatalf("inspect A after attach: %v", err)
 	}
-	if got := stateA2.NetworkSettings.Networks[secondA].IPAddress; got != "10.77.3.10" {
+	if got := stateA2.NetworkSettings.Networks[secondA].IPAddress; got != addrFor(segment, 3, 10) {
 		t.Fatalf("second NIC address = %q", got)
 	}
-	if got := stateA2.NetworkSettings.Networks[networkA].IPAddress; got != "10.77.1.10" {
+	if got := stateA2.NetworkSettings.Networks[networkA].IPAddress; got != addrFor(segment, 1, 10) {
 		t.Fatalf("first NIC address lost = %q", got)
 	}
 	if len(stateA2.NetworkSettings.Networks) < 2 {
@@ -176,4 +179,17 @@ func createStaticNICContainer(ctx context.Context, t *testing.T, client *Client,
 		t.Fatalf("start container: %v", err)
 	}
 	return id
+}
+
+// subnetFor builds a unique per-run /24 in reserved test space.
+func subnetFor(segment, octet3 int) string {
+	return fmt.Sprintf("10.77.%d.%d/24", (segment+octet3)%200, 0)
+}
+
+func gatewayFor(segment, octet3 int) string {
+	return fmt.Sprintf("10.77.%d.1", (segment+octet3)%200)
+}
+
+func addrFor(segment, octet3, host int) string {
+	return fmt.Sprintf("10.77.%d.%d", (segment+octet3)%200, host)
 }
