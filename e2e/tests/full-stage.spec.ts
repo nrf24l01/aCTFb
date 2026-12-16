@@ -464,7 +464,9 @@ lifecycle:
       await studentPage.getByRole('link', { name: /Pentest Lab Module/ }).click()
       await expect(studentPage).toHaveURL(new RegExp(`/boards/${boardUuid}/modules/${pentestModuleUuid}/pentest$`))
       await studentPage.getByRole('button', { name: 'Start environment' }).click()
-      await expect(studentPage.getByText('Running', { exact: true })).toBeVisible({ timeout: 90_000 })
+      // The lab section renders the environment badge plus one badge per node.
+      const labSection = studentPage.locator('section').filter({ hasText: 'Lab environment' }).first()
+      await expect(labSection.getByText('Running', { exact: true }).first()).toBeVisible({ timeout: 90_000 })
       environmentStarted = true
       studentToken = await freshToken(studentPage)
       const environment = await api(studentPage, studentToken, 'GET',
