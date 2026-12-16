@@ -224,7 +224,9 @@ test.describe('full-stage acceptance', () => {
       ).toBeVisible({ timeout: 20_000 })
 
       await studentPage.reload()
-      await expect(studentPage.getByText('Awaiting review').first()).toBeVisible({ timeout: 20_000 })
+      // After a reload the resting review state is the prominent "Waiting for
+      // review" alert, driven by the authoritative history.
+      await expect(studentPage.getByText('Waiting for review').first()).toBeVisible({ timeout: 20_000 })
 
       const reviewerContext = await browser.newContext({ viewport: { width: 1280, height: 900 } })
       try {
