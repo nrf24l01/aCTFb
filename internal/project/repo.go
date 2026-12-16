@@ -38,8 +38,8 @@ type CommitInput struct {
 	Deletes []string
 }
 
-// CommitRecord is one row of repository history (newest first).
-type CommitRecord struct {
+// RepoCommit is one row of repository history (newest first).
+type RepoCommit struct {
 	SHA  string
 	Note string
 	Time time.Time
@@ -451,7 +451,7 @@ func (s *RepoStore) Head(ctx context.Context, name string) (string, error) {
 }
 
 // History lists commits newest-first up to limit.
-func (s *RepoStore) History(ctx context.Context, name string, limit int) ([]CommitRecord, error) {
+func (s *RepoStore) History(ctx context.Context, name string, limit int) ([]RepoCommit, error) {
 	dir, err := s.gitDir(name)
 	if err != nil {
 		return nil, err
@@ -466,14 +466,14 @@ func (s *RepoStore) History(ctx context.Context, name string, limit int) ([]Comm
 		}
 		return nil, err
 	}
-	records := make([]CommitRecord, 0, 8)
+	records := make([]RepoCommit, 0, 8)
 	for _, line := range strings.Split(out, "\n") {
 		parts := strings.SplitN(line, "\x00", 3)
 		if len(parts) != 3 || parts[0] == "" {
 			continue
 		}
 		ts, _ := time.Parse(time.RFC3339, parts[2])
-		records = append(records, CommitRecord{SHA: parts[0], Note: parts[1], Time: ts})
+		records = append(records, RepoCommit{SHA: parts[0], Note: parts[1], Time: ts})
 	}
 	return records, nil
 }

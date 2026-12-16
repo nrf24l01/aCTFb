@@ -70,7 +70,15 @@ CREATE TABLE project_releases (
 );
 CREATE UNIQUE INDEX project_releases_version_uq ON project_releases (project_id, version);
 
+CREATE TABLE project_autosaves (
+    project_id UUID PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,
+    content JSONB NOT NULL DEFAULT '[]',
+    note TEXT NOT NULL DEFAULT '' CHECK (char_length(note) <= 2000),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
 -- +goose Down
+DROP TABLE IF EXISTS project_autosaves;
 DROP TABLE IF EXISTS project_releases;
 DROP TABLE IF EXISTS project_commits;
 DROP TABLE IF EXISTS project_drafts;
