@@ -185,7 +185,9 @@ test.describe('shared Markdown renderer', () => {
       elements.flatMap((element) => Array.from(element.classList)),
     )
     for (const className of classes) {
-      expect(className).toMatch(/^(?:language-[a-z0-9+#.-]+|hljs-[a-z0-9_-]+)$/)
+      // The V4 Copy wrapper adds markdown-code-region / markdown-copy to the
+      // generated DOM; both are pipeline-generated names, never author input.
+      expect(className).toMatch(/^(?:language-[a-z0-9+#.-]+|hljs-[a-z0-9_-]+|markdown-(?:code-region|copy|table-scroll))$/)
     }
   })
 

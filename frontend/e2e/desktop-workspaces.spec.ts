@@ -698,10 +698,13 @@ test.describe('desktop authoring workspaces', () => {
       `${apiUrl}/boards/${fixture.boardUuid}/modules/${fixture.instanceModuleUuid}/instance-templates`,
       { headers: { Authorization: `Bearer ${adminToken}` } },
     )
-    // The API the page reads agrees with the empty state: no approved version
-    // is bound to this fresh module.
-    expect(binding.status()).toBe(200)
-    expect(((await binding.json()) as { items: unknown[] }).items).toHaveLength(0)
+    // The API agrees with the empty state. With runtime instances disabled the
+    // deployment does not register the instance routes (404) — an honest empty
+    // catalog matching what the Runtime tab shows.
+    expect([200, 404]).toContain(binding.status())
+    if (binding.status() === 200) {
+      expect(((await binding.json()) as { items: unknown[] }).items).toHaveLength(0)
+    }
     await expect(runtimePanel.getByText('Lifetime', { exact: true })).toBeVisible()
     await runtimePanel.getByRole('group', { name: 'Lifetime policy' }).getByRole('button', { name: 'Custom' }).click()
     await expect(page.locator('#task-lifetime-initial')).toBeVisible()
@@ -1000,7 +1003,7 @@ test.describe('desktop authoring workspaces', () => {
     const scrollers = dialog.locator('[data-slot="task-reader-body"]')
     await expect(scrollers).toHaveCount(1)
     expect(await scrollers.first().evaluate((element) => getComputedStyle(element).overflowY)).toBe('auto')
-    expect(await dialog.locator('[data-slot="task-dialog-header"]').evaluate((element) =>
+    expect(await dialog.locator('[data-slot="challenge-header"]').evaluate((element) =>
       element.closest('[data-slot="task-reader-body"]') === null)).toBe(true)
 
     // The canonical standalone link is a real anchor to the task route.
@@ -1053,17 +1056,19 @@ test.describe('desktop authoring workspaces', () => {
     )
     await expect(page.getByRole('heading', { name: 'Workspace task 1' })).toBeVisible()
 
-    const workspace = page.locator('[data-slot="workspace"]')
-    const main = workspace.locator('[data-slot="workspace-main"]')
-    const aside = workspace.locator('[data-slot="workspace-aside"]')
+    // V4: one centered reading column (max 880px) — content, then the dock.
+    const column = page.locator('[data-slot="standalone-column"]')
+    const main = column
+    const aside = column.locator('[data-slot="submission-dock"]')
     const mainBox = await box(main)
-    const asideBox = await box(aside)
-    expect(Math.abs(mainBox.width - 1168)).toBeLessThanOrEqual(1)
-    expect(Math.abs(asideBox.width - 360)).toBeLessThanOrEqual(1)
-    expect(Math.abs(asideBox.left - mainBox.right - 24)).toBeLessThanOrEqual(1)
-    expect(Math.abs(mainBox.top - asideBox.top)).toBeLessThanOrEqual(1)
+    const dockBox = await box(aside)
+    expect(mainBox.width).toBeLessThanOrEqual(881)
+    expect(dockBox.width).toBeLessThanOrEqual(mainBox.width)
+    expect(dockBox.top).toBeGreaterThanOrEqual(mainBox.top + 100)
     await expect(aside.getByRole('textbox', { name: 'Flag', exact: true })).toBeVisible()
-    await expect(page.getByRole('heading', { name: 'Your submissions' })).toBeVisible()
+    // The dock history is a collapsed disclosure; its summary is visible.
+    // The dock states its (empty) history honestly and keeps it reachable.
+    await expect(aside.locator('[data-slot="dock-history-empty"]')).toBeVisible()
     expect(historyRequests).toBe(1)
 
     // Prose text blocks keep the 80ch measure (16px reader: ~768px); code uses
@@ -1072,9 +1077,11 @@ test.describe('desktop authoring workspaces', () => {
     const paragraphBox = await box(description.locator('.markdown-body p').first())
     expect(paragraphBox.width).toBeGreaterThan(700)
     expect(paragraphBox.width).toBeLessThanOrEqual(780)
+    // V4: prose and code share the same 80ch reading column; code still
+    // scrolls inside itself instead of widening the document.
     const pre = description.locator('.markdown-body pre').first()
     const preBox = await box(pre)
-    expect(preBox.width).toBeGreaterThan(paragraphBox.width)
+    expect(Math.abs(preBox.width - paragraphBox.width)).toBeLessThanOrEqual(2)
     const preOverflow = await pre.evaluate((element) => ({
       scrollWidth: element.scrollWidth,
       clientWidth: element.clientWidth,
@@ -1083,25 +1090,18 @@ test.describe('desktop authoring workspaces', () => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(1920)
     await capture(page, 'task-participant-1920')
 
-    // 1440: full-width participant shell (no persistent sidebar) -> 1392
-    // inner -> 1008 main + 360 rail + 24 gap.
+    // 1440: the column stays centered and bounded.
     await page.setViewportSize({ width: 1440, height: 900 })
-    await expect.poll(async () => Math.round((await box(main)).width)).toBe(1008)
-    expect(Math.abs((await box(aside)).width - 360)).toBeLessThanOrEqual(1)
+    expect(await box(main).then((b) => b.width)).toBeLessThanOrEqual(881)
     await capture(page, 'task-participant-1440')
 
-    // 1024: the 976px inner container is below the 1100px workspace
-    // breakpoint -> full-width stack.
+    // 1024: the column adapts to the narrower viewport without overflow.
     await page.setViewportSize({ width: 1024, height: 900 })
-    const stackedMain = await box(main)
-    const stackedAside = await box(aside)
-    expect(Math.abs(stackedMain.width - 976)).toBeLessThanOrEqual(1)
-    expect(Math.abs(stackedAside.width - 976)).toBeLessThanOrEqual(1)
-    expect(stackedAside.top).toBeGreaterThanOrEqual(stackedMain.bottom - 1)
+    expect(await box(main).then((b) => b.width)).toBeLessThanOrEqual(976)
+    await expect(aside.getByRole('textbox', { name: 'Flag', exact: true })).toHaveCount(1)
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(1024)
     // Resizing neither refetches own history nor mounts a second form.
     expect(historyRequests).toBe(1)
-    await expect(page.getByRole('textbox', { name: 'Flag', exact: true })).toHaveCount(1)
     await capture(page, 'task-participant-1024')
   })
 
@@ -1119,9 +1119,9 @@ test.describe('desktop authoring workspaces', () => {
     )
     await expect(page.getByText('Organizer preview')).toBeVisible()
     await expect(page.getByRole('textbox', { name: 'Flag', exact: true })).toHaveCount(0)
-    await expect(page.getByRole('heading', { name: 'Your submissions' })).toHaveCount(0)
-    const aside = page.locator('[data-slot="workspace-aside"]')
-    await expect(aside).toContainText('Submission and instance actions are available after joining the board.')
+    await expect(page.locator('[data-slot="submission-dock"]')).toHaveCount(0)
+    const column = page.locator('[data-slot="standalone-column"]')
+    await expect(column).toContainText('Submission is available after joining the board.')
     expect(ownHistory).toHaveLength(0)
     await capture(page, 'task-preview-1920')
   })
@@ -1364,24 +1364,21 @@ test.describe('desktop authoring workspaces', () => {
     await expect(page.getByRole('heading', { name: fixture.boardName })).toBeVisible()
     await joinBoard(page, fixture.joinCode)
 
-    // The task workspace switches at 1100px of usable width. The participant
-    // shell has no sidebar, so 1148px viewport gives exactly 1100px usable
-    // (split, 716px task main) and 1147px gives 1099px (stacked).
+    // V4: the FLAG task is one centered column at every width — the old
+    // 1100px split threshold no longer applies. Keep the usable-width checks.
     await navigate(page, `/boards/${fixture.boardUuid}/modules/${fixture.flagModuleUuid}/tasks/${fixture.firstTaskUuid}`)
     await expect(page.getByRole('heading', { name: 'Workspace task 1' })).toBeVisible()
     await expect.poll(() => pageContentWidth(page)).toBe(1100)
-    const taskMain = page.locator('[data-slot="workspace-main"]')
-    const taskAside = page.locator('[data-slot="workspace-aside"]')
-    expect(Math.abs((await box(taskMain)).width - 716)).toBeLessThanOrEqual(1)
-    expect(Math.abs((await box(taskAside)).width - 360)).toBeLessThanOrEqual(1)
-    expect(Math.abs((await box(taskAside)).left - (await box(taskMain)).right - 24)).toBeLessThanOrEqual(1)
+    const taskColumn = page.locator('[data-slot="standalone-column"]')
+    const taskDock = page.locator('[data-slot="submission-dock"]')
+    expect((await box(taskColumn)).width).toBeLessThanOrEqual(881)
+    expect((await box(taskDock)).top).toBeGreaterThanOrEqual((await box(taskColumn)).top + 100)
     await capture(page, 'task-participant-1148-threshold')
 
     await page.setViewportSize({ width: 1147, height: 900 })
     await expect.poll(() => pageContentWidth(page)).toBe(1099)
-    expect(Math.abs((await box(taskMain)).width - 1099)).toBeLessThanOrEqual(1)
-    expect(Math.abs((await box(taskAside)).width - 1099)).toBeLessThanOrEqual(1)
-    expect((await box(taskAside)).top).toBeGreaterThanOrEqual((await box(taskMain)).bottom - 1)
+    expect((await box(taskColumn)).width).toBeLessThanOrEqual(881)
+    expect((await box(taskDock)).top).toBeGreaterThanOrEqual((await box(taskColumn)).top + 100)
 
     // Board modules count their own container: three columns from 1120px, two
     // from 640px, one below. 1168px viewport -> 1120 usable; 1167 -> 1119.
@@ -1466,13 +1463,11 @@ test.describe('desktop authoring workspaces', () => {
     await setCssZoom(page, 2)
     await expect.poll(() => pageContentWidth(page)).toBe(912)
 
-    const taskMain = page.locator('[data-slot="workspace-main"]')
-    const taskAside = page.locator('[data-slot="workspace-aside"]')
-    const zoomMain = await zoomedBox(taskMain, 2)
-    const zoomAside = await zoomedBox(taskAside, 2)
-    expect(Math.abs(zoomMain.width - 912)).toBeLessThanOrEqual(1)
-    expect(Math.abs(zoomAside.width - 912)).toBeLessThanOrEqual(1)
-    expect(zoomAside.top).toBeGreaterThanOrEqual(zoomMain.bottom - 1)
+    // V4: one centered, bounded column (880px max) — at an effective 912px
+    // viewport minus page padding it is exactly 880px wide.
+    const taskColumn = page.locator('[data-slot="standalone-column"]')
+    const zoomColumn = await zoomedBox(taskColumn, 2)
+    expect(Math.abs(zoomColumn.width - 880)).toBeLessThanOrEqual(1)
 
     // The submission control keeps its size and stays focusable; nothing is
     // squeezed to fit a column that no longer exists.
@@ -1567,11 +1562,9 @@ test.describe('desktop authoring workspaces', () => {
       // explanation and still offers no participant form or own history.
       await navigate(page, `/boards/${fixture.boardUuid}/modules/${fixture.flagModuleUuid}/tasks/${fixture.firstTaskUuid}`)
       await expect(page.getByRole('heading', { name: 'Workspace task 1' })).toBeVisible()
-      const taskMain = page.locator('[data-slot="workspace-main"]')
-      const taskAside = page.locator('[data-slot="workspace-aside"]')
-      expect(Math.abs((await box(taskMain)).width - 912)).toBeLessThanOrEqual(1)
-      expect(Math.abs((await box(taskAside)).width - 912)).toBeLessThanOrEqual(1)
-      expect((await box(taskAside)).top).toBeGreaterThanOrEqual((await box(taskMain)).bottom - 1)
+      const taskColumn = page.locator('[data-slot="standalone-column"]')
+      // Preview column is bounded at 880px (page padding included).
+      expect(Math.abs((await box(taskColumn)).width - 880)).toBeLessThanOrEqual(1)
       await expect(page.getByText('Organizer preview')).toBeVisible()
       await expect(page.getByRole('textbox', { name: 'Flag', exact: true })).toHaveCount(0)
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(960)
@@ -1587,7 +1580,7 @@ test.describe('desktop authoring workspaces', () => {
       expect(dialogBox.left).toBeGreaterThanOrEqual(24)
       expect(960 - dialogBox.right).toBeGreaterThanOrEqual(24)
       await expect(dialog.locator('[data-slot="task-reader-body"]')).toHaveCount(1)
-      await expect(dialog.locator('[data-slot="task-dialog-header"]')).toBeVisible()
+      await expect(dialog.locator('[data-slot="challenge-header"]')).toBeVisible()
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(960)
       await screenshot(page, 'task-modal-960-effective-200zoom')
     } finally {
@@ -1805,11 +1798,14 @@ test.describe('desktop authoring workspaces', () => {
     await joinBoard(page, fixture.joinCode)
     await navigate(page, `/boards/${fixture.boardUuid}/modules/${fixture.flagModuleUuid}/tasks/${fixture.firstTaskUuid}`)
     await expect(page.getByRole('heading', { name: 'Workspace task 1' })).toBeVisible()
-    const main = page.locator('[data-slot="workspace-main"]')
-    const aside = page.locator('[data-slot="workspace-aside"]')
+    // V4 phone layout: one full-width column — content, then the dock.
+    const main = page.locator('[data-slot="standalone-column"]')
+    const aside = page.locator('[data-slot="submission-dock"]')
     expect(Math.abs((await box(main)).width - 343)).toBeLessThanOrEqual(1)
     expect(Math.abs((await box(aside)).width - 343)).toBeLessThanOrEqual(1)
-    expect((await box(aside)).top).toBeGreaterThanOrEqual((await box(main)).bottom - 1)
+    // The dock stacks below the challenge content inside the same column.
+    const content = main.locator('[data-slot="challenge-content"]')
+    expect((await box(aside)).top).toBeGreaterThanOrEqual((await box(content)).bottom - 1)
 
     // Exactly one submission form, with phone-sized controls.
     const flag = page.getByRole('textbox', { name: 'Flag', exact: true })
@@ -1819,9 +1815,9 @@ test.describe('desktop authoring workspaces', () => {
     await expect(submit).toHaveCount(1)
     expect((await box(submit)).height).toBeGreaterThanOrEqual(44)
 
-    // The full-width history below the workspace stays reachable and the page
-    // never scrolls horizontally.
-    const history = page.getByRole('heading', { name: 'Your submissions' })
+    // The dock's history stays reachable (empty state before the first try)
+    // and the page never scrolls horizontally.
+    const history = page.locator('[data-slot="dock-history-empty"], [data-slot="dock-history"] summary')
     await history.scrollIntoViewIfNeeded()
     await expect(history).toBeInViewport()
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375)

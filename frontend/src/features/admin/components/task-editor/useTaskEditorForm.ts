@@ -304,7 +304,15 @@ export function useTaskEditorForm(context: TaskEditorContext) {
       ).items
     } catch (caught) {
       approvedTemplates.value = []
-      templatesError.value = caught
+      // Deployments with runtime instances disabled do not register the
+      // instance routes at all (404). That is an honest empty catalog, not a
+      // transport failure: the Runtime tab shows its empty state so authoring
+      // stays usable. Real failures (401/403/5xx/network) still surface.
+      if (isApiError(caught) && caught.status === 404) {
+        templatesError.value = null
+      } else {
+        templatesError.value = caught
+      }
     } finally {
       templatesLoading.value = false
     }

@@ -110,7 +110,8 @@ test.describe('default profile acceptance', () => {
       // Browsing the board link alone must not create a membership. The page
       // offers the code prompt and the organizer still sees no participant row.
       await participant.goto(`/boards/${boardUuid}`)
-      await expect(participant.getByRole('button', { name: 'Enter board code' })).toBeVisible()
+      // The denied page offers "Join this board", which opens the code dialog.
+      await expect(participant.getByRole('button', { name: 'Join this board' })).toBeVisible()
       const beforeJoin = await api(page, token, 'GET', `/api/v2/admin/boards/${boardUuid}/participants?limit=100&offset=0`)
       expect(JSON.stringify(beforeJoin.items)).not.toContain(participantName)
 
@@ -121,7 +122,7 @@ test.describe('default profile acceptance', () => {
       await participant.locator('#join-board-code').fill(joinCode)
       await participant.getByRole('button', { name: 'Join', exact: true }).click()
       await expect(participant).toHaveURL(new RegExp(`/boards/${boardUuid}$`), { timeout: 15_000 })
-      await expect(participant.getByText('Joined: yes')).toBeVisible()
+      await expect(participant.getByText('Joined', { exact: true })).toBeVisible()
 
       // A wrong code is a real, friendly rejection that reveals nothing about
       // the target board: no UUID, slug or name, and one generic error code.
@@ -145,10 +146,14 @@ test.describe('default profile acceptance', () => {
     await page.goto('/admin/templates')
     await expect(page.getByText('No deployment templates yet')).toBeVisible()
     await expect(page.getByText('Could not load deployment templates')).toHaveCount(0)
-    await page.getByRole('button', { name: 'Create template' }).click()
-    await expect(page).toHaveURL(/\/admin\/templates\/[0-9a-f-]{36}/)
+    // The empty catalog's action is "New template" (creates via the API and
+    // routes to the editor).
+    await page.getByRole('button', { name: 'New template' }).click()
+    await expect(page).toHaveURL(/\/admin\/templates\/[0-9a-f-]{36}/, { timeout: 15_000 })
     await expect(page.getByLabel('Template manifest YAML')).toBeVisible()
-    await expect(page.getByText('Allowlists require runtime instances and integrations.')).toBeVisible()
+    // Both unavailable variants ('disabled' and 'not-routed') end with this
+    // sentence; assert the stable substring rather than a specific reason.
+    await expect(page.getByText('Template authoring stays available without binding.')).toBeVisible()
     await expect(page.getByText('Could not load template')).toHaveCount(0)
   })
 })
@@ -212,12 +217,12 @@ test.describe('default profile: legacy code and mixed role', () => {
       const participant = await context.newPage()
       await signIn(participant, participantTwoUser, participantTwoPass)
       await participant.goto(`/boards/${legacyBoard}`)
-      await expect(participant.getByRole('button', { name: 'Enter board code' })).toBeVisible()
-      await participant.getByRole('button', { name: 'Enter board code' }).click()
+      await expect(participant.getByRole('button', { name: 'Join this board' })).toBeVisible()
+      await participant.getByRole('button', { name: 'Join this board' }).click()
       await participant.locator('#join-board-code').fill(legacyCode)
       await participant.getByRole('button', { name: 'Join', exact: true }).click()
       await expect(participant).toHaveURL(new RegExp(`/boards/${legacyBoard}$`), { timeout: 15_000 })
-      await expect(participant.getByText('Joined: yes')).toBeVisible()
+      await expect(participant.getByText('Joined', { exact: true })).toBeVisible()
     } finally {
       await context.close()
     }
@@ -317,7 +322,8 @@ test.describe('default profile: legacy code and mixed role', () => {
       rating: { visibility: 'PUBLIC' },
     })
     const boardUuid = String(board.uuid)
-    await page.goto(`/admin/boards/${boardUuid}`)
+    // The join-code panel lives in the Registration section (V4 Studio).
+    await page.goto(`/admin/boards/${boardUuid}?section=access`)
 
     // Not configured yet.
     await expect(page.getByText('not configured')).toBeVisible({ timeout: 15_000 })
@@ -389,7 +395,7 @@ test.describe('default profile: new INVITE board uses the canonical join code', 
     page.on('request', (request) => {
       if (request.url().includes('/invite-code')) legacyReads.push(request.url())
     })
-    await page.goto(`/admin/boards/${boardUuid}`)
+    await page.goto(`/admin/boards/${boardUuid}?section=access`)
     await expect(page.getByText('not configured')).toBeVisible({ timeout: 15_000 })
     await expect(page.getByText('Could not read invite code')).toHaveCount(0)
     await expect(page.getByText('Could not load the invite code')).toHaveCount(0)
@@ -407,12 +413,12 @@ test.describe('default profile: new INVITE board uses the canonical join code', 
       const participant = await participantContext.newPage()
       await signIn(participant, participantUser, participantPass)
       await participant.goto(`/boards/${boardUuid}`)
-      await expect(participant.getByRole('button', { name: 'Enter board code' })).toBeVisible({ timeout: 15_000 })
-      await participant.getByRole('button', { name: 'Enter board code' }).click()
+      await expect(participant.getByRole('button', { name: 'Join this board' })).toBeVisible({ timeout: 15_000 })
+      await participant.getByRole('button', { name: 'Join this board' }).click()
       await participant.locator('#join-board-code').fill(code)
       await participant.getByRole('button', { name: 'Join', exact: true }).click()
       await expect(participant).toHaveURL(new RegExp(`/boards/${boardUuid}$`), { timeout: 15_000 })
-      await expect(participant.getByText('Joined: yes')).toBeVisible()
+      await expect(participant.getByText('Joined', { exact: true })).toBeVisible()
     } finally {
       await participantContext.close()
     }

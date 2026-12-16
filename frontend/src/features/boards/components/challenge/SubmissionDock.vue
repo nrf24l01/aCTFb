@@ -293,8 +293,16 @@ async function retry() {
       Too many attempts. Wait {{ rateLimit.seconds ?? 'a minute' }}{{ typeof rateLimit.seconds === 'number' ? ' seconds' : '' }}, then retry.
     </p>
 
-    <!-- Compact collapsible submission history: statuses and scores only. -->
-    <details v-if="submissions?.length" data-slot="dock-history" class="dock-history">
+    <!-- Compact collapsible submission history: statuses and scores only.
+         An empty history is stated honestly instead of being omitted. -->
+    <p
+      v-if="!submissions?.length && !task.solved && !acceptedVerdict"
+      data-slot="dock-history-empty"
+      class="dock-history-empty"
+    >
+      No submissions yet.
+    </p>
+    <details v-else-if="submissions?.length" data-slot="dock-history" class="dock-history">
       <summary>
         <ChevronDownIcon aria-hidden="true" class="dock-history__chevron size-3.5" />
         Your submissions · {{ submissions.length }}
@@ -492,6 +500,14 @@ async function retry() {
   border-top: 1px solid var(--border);
   padding-top: 0.75rem;
   font-size: 0.8125rem;
+}
+
+.dock-history-empty {
+  margin: 1rem 0 0;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--border);
+  font-size: 0.8125rem;
+  color: var(--muted-foreground);
 }
 
 .dock-history summary {
