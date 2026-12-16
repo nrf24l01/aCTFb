@@ -17,7 +17,7 @@ CREATE TABLE artifacts (
     state TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (state IN ('ACTIVE','PENDING','ERROR','GC_CANDIDATE')),
     created_by UUID REFERENCES users(id) ON DELETE SET NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    UNIQUE (project_id, digest)
+    UNIQUE (digest)
 );
 CREATE INDEX artifacts_project_idx ON artifacts (project_id, state);
 
