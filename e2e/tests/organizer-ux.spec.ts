@@ -15,6 +15,11 @@ const pgDatabase = process.env.E2E_PG_DB || ''
 /**
  * Organizer UX acceptance. Everything here drives the real Vue app against the
  * real backend; no route is intercepted and no response is stubbed.
+ *
+ * The V4 admin surface is page-first: boards, modules and tasks are authored on
+ * dedicated routes (`/admin/boards/new`, `/admin/boards/:uuid/modules/:uuid/
+ * tasks/new`, …), so the acceptance drives navigation and route-leave guards
+ * instead of the retired create/edit dialogs.
  */
 test.describe('organizer UX acceptance', () => {
   test.skip(!fullStack, 'requires E2E_FULL_STACK=1 from e2e/run-full-e2e.sh')
@@ -108,13 +113,13 @@ test.describe('organizer UX acceptance', () => {
 
     await page.goto('/admin/access-groups')
     const groupName = `Picker Group ${suffix}`
-    await page.getByRole('button', { name: 'Create group' }).click()
+    await page.getByRole('button', { name: 'New group' }).click()
     const createDialog = page.getByRole('dialog')
     await createDialog.locator('#group-name').fill(groupName)
     await createDialog.getByRole('button', { name: 'Save' }).click()
     await expect(page.getByRole('row', { name: new RegExp(groupName) })).toBeVisible({ timeout: 15_000 })
 
-    await page.getByRole('row', { name: new RegExp(groupName) }).getByRole('button', { name: 'Members' }).click()
+    await page.getByRole('button', { name: `Members of ${groupName}` }).click()
     const membersDialog = page.getByRole('dialog')
     const search = membersDialog.getByRole('combobox')
 
@@ -131,8 +136,12 @@ test.describe('organizer UX acceptance', () => {
     await membersDialog.getByRole('option', { name: /bulk-/ }).first().click()
     await expect(membersDialog.locator('li').filter({ hasText: `bulk-${suffix}-7` })).toBeVisible({ timeout: 15_000 })
 
-    // Remove one by identity, never by a typed UUID.
-    await membersDialog.locator('li').filter({ hasText: target }).getByRole('button', { name: 'Remove' }).click()
+    // Remove one by identity, never by a typed UUID. Removal confirms in its
+    // own dialog on top of the members dialog.
+    await membersDialog.locator('li').filter({ hasText: target }).getByRole('button', { name: `Remove ${target}` }).click()
+    const removeDialog = page.getByRole('dialog').filter({ hasText: 'Remove member' })
+    await expect(removeDialog).toBeVisible({ timeout: 15_000 })
+    await removeDialog.getByRole('button', { name: 'Remove member' }).click()
     await expect(membersDialog.locator('li').filter({ hasText: target })).toHaveCount(0, { timeout: 15_000 })
 
     await membersDialog.getByRole('button', { name: 'Done' }).click()
@@ -143,31 +152,28 @@ test.describe('organizer UX acceptance', () => {
     const token = await freshToken(page)
     const suffix = Date.now().toString(36)
 
-    // The create modal exposes exactly one three-option access control.
-    await page.goto('/admin/boards')
-    await page.getByRole('button', { name: 'Create board' }).first().click()
-    const dialog = page.getByRole('dialog')
-    const radios = dialog.locator('input[name="board-access-mode"]')
+    // The create page exposes exactly one three-option access control.
+    await page.goto('/admin/boards/new')
+    const radios = page.locator('input[name="board-access-mode"]')
     await expect(radios).toHaveCount(3)
     expect(await radios.evaluateAll((nodes) => nodes.map((node) => (node as HTMLInputElement).value))).toEqual([
       'PUBLIC',
       'AUDIENCE',
       'INVITE',
     ])
-    await expect(dialog.getByText('Visibility')).toHaveCount(0)
-    await expect(dialog.getByText('Registration')).toHaveCount(0)
+    await expect(page.getByText('Visibility')).toHaveCount(0)
+    await expect(page.getByText('Registration')).toHaveCount(0)
 
-    // Create a PUBLIC board through the UI and publish it.
+    // Create a PUBLIC board through the dedicated page.
     const publicName = `Public Board ${suffix}`
-    await dialog.locator('#board-name').fill(publicName)
-    await dialog.locator('#board-participation').selectOption('INDIVIDUAL')
-    await dialog.getByRole('button', { name: 'Create board' }).click()
-    await expect(page.getByText(publicName)).toBeVisible({ timeout: 15_000 })
+    await page.locator('#board-name').fill(publicName)
+    await page.locator('#board-participation').selectOption('INDIVIDUAL')
+    await page.getByRole('button', { name: 'Create board' }).click()
+    // Saving navigates to the board's settings route on the real API result.
+    await expect(page).toHaveURL(new RegExp(`/admin/boards/[0-9a-f-]{36}/settings`), { timeout: 15_000 })
+    const publicUuid = page.url().split('/').filter(Boolean).at(-2) as string
+    expect(publicUuid).toMatch(/^[0-9a-f-]{36}$/)
 
-    const boards = await api(page, token, 'GET', '/api/v2/admin/boards?limit=100')
-    const publicBoard = (boards.items as Array<Record<string, unknown>>).find((item) => item.name === publicName)
-    expect(publicBoard?.accessMode).toBe('PUBLIC')
-    const publicUuid = publicBoard!.uuid as string
     // A board needs one enabled task module before PUBLISH.
     const module = await api(page, token, 'POST', `/api/v2/admin/boards/${publicUuid}/modules`, {
       name: 'Flag module', type: 'TASKS', allowedTaskTypes: ['FLAG'], enabled: true,
@@ -215,10 +221,9 @@ test.describe('organizer UX acceptance', () => {
       await expect(anon.getByText(`Invite Board ${suffix}`)).toHaveCount(0)
       await anon.goto(`/boards/${publicUuid}`)
       await expect(anon.getByRole('heading', { level: 1, name: publicName })).toBeVisible()
-      // Participation still needs a session: the anonymous participant panel
-      // offers sign-in and the modules stay hidden.
-      const participantPanel = anon.getByRole('complementary').filter({ hasText: 'Participate' })
-      await expect(participantPanel.getByRole('link', { name: 'Sign in' })).toBeVisible()
+      // Participation still needs a session: the anonymous board page keeps the
+      // modules hidden and points at the sign-in flow.
+      await expect(anon.getByRole('link', { name: 'Sign in to join' })).toBeVisible()
       await expect(anon.getByText("Sign in to see this board's modules and submit answers.")).toBeVisible()
 
       const anonDetail = await anon.request.get(`${base}/api/v2/boards/${audienceBoard.uuid as string}`)
@@ -285,14 +290,15 @@ test.describe('organizer UX acceptance', () => {
     const suffix = Date.now().toString(36)
     const board = await api(page, token, 'POST', '/api/v2/admin/boards', {
       slug: `format-${suffix}`, name: `Format Board ${suffix}`, participationMode: 'INDIVIDUAL',
-      registrationMode: 'OPEN', visibility: 'PRIVATE', rating: { visibility: 'PUBLIC' },
+      registrationMode: 'OPEN', visibility: 'PRIVATE', accessMode: 'PUBLIC', rating: { visibility: 'PUBLIC' },
     })
     const boardUuid = board.uuid as string
 
-    await page.goto(`/admin/boards/${boardUuid}`)
-    await page.getByRole('button', { name: 'Create module' }).first().click()
-    const dialog = page.getByRole('dialog')
-    const format = dialog.locator('#module-format')
+    // Modules are created on their dedicated page, not in a dialog.
+    await page.goto(`/admin/boards/${boardUuid}?section=content`)
+    await page.getByRole('link', { name: 'Create module' }).first().click()
+    await expect(page).toHaveURL(new RegExp(`/admin/boards/${boardUuid}/modules/new`))
+    const format = page.locator('#module-format')
     await expect(format).toBeVisible()
     expect(await format.locator('option').allTextContents()).toEqual([
       'Flag challenges',
@@ -302,21 +308,22 @@ test.describe('organizer UX acceptance', () => {
       'Attack & Defense',
     ])
     // No second "allowed task types" checklist for new modules.
-    await expect(dialog.getByText('Allowed task types')).toHaveCount(0)
+    await expect(page.getByText('Allowed task types')).toHaveCount(0)
 
-    await dialog.locator('#module-name').fill('Flag module')
+    await page.locator('#module-name').fill('Flag module')
     await format.selectOption('FLAG')
-    await dialog.getByRole('button', { name: 'Create module' }).click()
-    await expect(page.getByText('Flag challenges').first()).toBeVisible({ timeout: 15_000 })
+    await page.getByRole('button', { name: 'Create module' }).click()
+    await expect(page).toHaveURL(new RegExp(`/admin/boards/${boardUuid}/modules/[0-9a-f-]{36}/edit`), { timeout: 15_000 })
+    const moduleUuid = page.url().split('/').filter(Boolean).at(-2) as string
+    expect(moduleUuid).toMatch(/^[0-9a-f-]{36}$/)
 
-    // The new-task modal inherits the format: no task-type selector.
-    await page.getByRole('button', { name: 'Create task' }).first().click()
-    const taskDialog = page.getByRole('dialog')
-    await expect(taskDialog.getByText('Flag', { exact: true }).first()).toBeVisible()
-    await expect(taskDialog.locator('#task-type')).toHaveCount(0)
-    await expect(taskDialog.locator('#task-choice')).toHaveCount(0)
-    await expect(taskDialog.getByRole('button', { name: 'Save draft' })).toBeVisible()
-    await taskDialog.getByRole('button', { name: 'Cancel' }).click()
+    // The new-task page inherits the module format: no task-type selector.
+    await page.goto(`/admin/boards/${boardUuid}/modules/${moduleUuid}/tasks/new`)
+    await expect(page.getByRole('heading', { level: 1, name: /New task/ })).toBeVisible()
+    await expect(page.locator('#task-type')).toHaveCount(0)
+    await expect(page.locator('#task-choice')).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Save draft' })).toBeVisible()
+    await page.getByRole('link', { name: 'Cancel' }).click()
   })
 
   test('draft FLAG task with Markdown publishes and accepts a real submission', async ({ page, browser }) => {
@@ -325,7 +332,7 @@ test.describe('organizer UX acceptance', () => {
     const suffix = Date.now().toString(36)
     const board = await api(page, token, 'POST', '/api/v2/admin/boards', {
       slug: `draft-${suffix}`, name: `Draft Board ${suffix}`, participationMode: 'INDIVIDUAL',
-      registrationMode: 'OPEN', visibility: 'PUBLIC', rating: { visibility: 'PUBLIC' },
+      registrationMode: 'OPEN', visibility: 'PUBLIC', accessMode: 'PUBLIC', rating: { visibility: 'PUBLIC' },
     })
     const boardUuid = board.uuid as string
     const module = await api(page, token, 'POST', `/api/v2/admin/boards/${boardUuid}/modules`, {
@@ -334,26 +341,25 @@ test.describe('organizer UX acceptance', () => {
     const moduleUuid = module.uuid as string
     const flag = `actfb{draft_${suffix}}`
 
-    await page.goto(`/admin/boards/${boardUuid}`)
-    await page.getByRole('button', { name: 'Create task' }).first().click()
-    const dialog = page.getByRole('dialog')
-    await dialog.locator('#task-title').fill('Markdown flag')
-    await dialog.locator('#task-category').fill('web')
-    await dialog.locator('#task-points').fill('40')
+    // Tasks are authored on their own page; answers live on the Submission tab.
+    await page.goto(`/admin/boards/${boardUuid}/modules/${moduleUuid}/tasks/new`)
+    await page.locator('#task-title').fill('Markdown flag')
+    await page.locator('#task-category').fill('web')
     // Source mode is the documented path for authoring raw Markdown; typing
     // `##`/`**` into the visual editor is plain text by design.
-    await dialog.getByRole('button', { name: 'Source mode' }).click()
-    await dialog.locator('#task-description').fill('## Mission brief\n\nFind the **flag** in the lab.')
-    // The rendered Markdown is asserted on the participant task page below.
-    await dialog.locator('#task-answers').fill(flag)
-    await dialog.getByRole('button', { name: 'Save draft' }).click()
-    await expect(dialog).toHaveCount(0, { timeout: 15_000 })
+    await page.getByRole('button', { name: 'Source mode' }).click()
+    await page.locator('#task-description').fill('## Mission brief\n\nFind the **flag** in the lab.')
+    await page.getByRole('tab', { name: 'Submission' }).click()
+    await page.locator('#task-answers').fill(flag)
+    await page.getByRole('button', { name: 'Save draft' }).click()
+    await expect(page).toHaveURL(new RegExp(`/tasks/[0-9a-f-]{36}/edit`), { timeout: 15_000 })
+    const taskUuid = page.url().split('/').filter(Boolean).at(-2) as string
+    expect(taskUuid).toMatch(/^[0-9a-f-]{36}$/)
 
     // The draft is not visible to participants until it is published.
     const tasks = await api(page, token, 'GET', `/api/v2/admin/boards/${boardUuid}/modules/${moduleUuid}/tasks?limit=50`)
     const created = (tasks.items as Array<Record<string, unknown>>)[0]
     expect(created.visible).toBe(false)
-    const taskUuid = created.uuid as string
     await api(page, token, 'PATCH', `/api/v2/admin/boards/${boardUuid}/modules/${moduleUuid}/tasks/${taskUuid}`, {
       visible: true,
     })
@@ -376,9 +382,10 @@ test.describe('organizer UX acceptance', () => {
       // The description renders as real sanitised DOM, not raw Markdown text.
       await expect(student.getByRole('heading', { name: 'Mission brief' })).toBeVisible()
       await expect(student.locator('article strong')).toContainText('flag')
-      await student.locator('#task-flag').fill(flag)
+      // The submission dock owns the flag input and the verdict.
+      await student.getByLabel('Flag', { exact: true }).fill(flag)
       await student.getByRole('button', { name: 'Submit flag' }).click()
-      await expect(student.getByText('Accepted', { exact: true }).first()).toBeVisible({ timeout: 20_000 })
+      await expect(student.locator('[data-slot="dock-verdict"]')).toContainText('Accepted', { timeout: 20_000 })
     } finally {
       await studentContext.close()
     }
@@ -390,52 +397,57 @@ test.describe('organizer UX acceptance', () => {
     const suffix = Date.now().toString(36)
     const board = await api(page, token, 'POST', '/api/v2/admin/boards', {
       slug: `dirty-${suffix}`, name: `Dirty Board ${suffix}`, participationMode: 'INDIVIDUAL',
-      registrationMode: 'OPEN', visibility: 'PRIVATE', rating: { visibility: 'PUBLIC' },
+      registrationMode: 'OPEN', visibility: 'PRIVATE', accessMode: 'PUBLIC', rating: { visibility: 'PUBLIC' },
     })
     const boardUuid = board.uuid as string
-    await api(page, token, 'POST', `/api/v2/admin/boards/${boardUuid}/modules`, {
+    const module = await api(page, token, 'POST', `/api/v2/admin/boards/${boardUuid}/modules`, {
       name: 'Flag module', type: 'TASKS', allowedTaskTypes: ['FLAG'], enabled: true,
     })
+    const moduleUuid = module.uuid as string
 
-    const discard = (label: string) =>
-      page.getByRole('dialog').filter({ hasText: label })
-    const keepEditing = (label: string) => discard(label).getByRole('button', { name: 'Cancel' })
-    const confirmDiscard = (label: string) => discard(label).getByRole('button', { name: 'Discard changes' })
+    // Page editors guard route leaves, not dialog closes: a dirty form asks
+    // first, keeps the value while editing continues, and leaves only after an
+    // explicit discard.
+    const keepEditing = (label: RegExp) =>
+      page.getByRole('dialog').filter({ hasText: label }).getByRole('button', { name: 'Cancel' })
+    const confirmDiscard = (label: RegExp) =>
+      page.getByRole('dialog').filter({ hasText: label }).getByRole('button', { name: 'Discard changes' })
 
-    // 1. Board editor: Escape on a dirty form asks first, keeps the value while
-    //    editing continues, and closes only after an explicit discard.
-    await page.goto(`/admin/boards/${boardUuid}`)
-    await page.getByRole('button', { name: 'Edit board' }).first().click()
+    // 1. Board editor: a dirty form survives "Cancel" and leaves on discard.
+    await page.goto(`/admin/boards/${boardUuid}/settings`)
     await page.locator('#board-name').fill('Changed but unsaved')
-    await page.keyboard.press('Escape')
-    await expect(discard('Discard board changes?')).toBeVisible()
-    await keepEditing('Discard board changes?').click()
+    await page.getByRole('link', { name: 'Back to settings' }).first().click()
+    await expect(page.getByRole('dialog').filter({ hasText: 'Discard board changes?' })).toBeVisible()
+    await keepEditing(/Discard board changes\?/).click()
     await expect(page.locator('#board-name')).toHaveValue('Changed but unsaved')
-    await page.keyboard.press('Escape')
-    await confirmDiscard('Discard board changes?').click()
+    await page.getByRole('link', { name: 'Back to settings' }).first().click()
+    await confirmDiscard(/Discard board changes\?/).click()
+    await expect(page).toHaveURL(new RegExp(`/admin/boards/${boardUuid}\\?section=settings`), { timeout: 15_000 })
     await expect(page.locator('#board-name')).toHaveCount(0)
 
-    // 2. Module editor: clicking outside is guarded too.
-    await page.getByRole('button', { name: 'Create module' }).first().click()
+    // 2. Module editor: leaving with unsaved work is guarded too.
+    await page.goto(`/admin/boards/${boardUuid}/modules/${moduleUuid}/edit`)
     await page.locator('#module-name').fill('Unsaved module')
-    await page.mouse.click(5, 5)
-    await expect(discard('Discard module changes?')).toBeVisible()
-    await confirmDiscard('Discard module changes?').click()
+    await page.getByRole('link', { name: 'Back to content' }).first().click()
+    await expect(page.getByRole('dialog').filter({ hasText: 'Discard module changes?' })).toBeVisible()
+    await confirmDiscard(/Discard module changes\?/).click()
+    await expect(page).toHaveURL(new RegExp(`/admin/boards/${boardUuid}\\?section=content`), { timeout: 15_000 })
     await expect(page.locator('#module-name')).toHaveCount(0)
 
-    // 3. Task editor: a typed answer must survive "Keep editing".
-    await page.getByRole('button', { name: 'Create task' }).first().click()
+    // 3. Task editor: a typed answer must survive "Cancel" and vanish on discard.
+    await page.goto(`/admin/boards/${boardUuid}/modules/${moduleUuid}/tasks/new`)
     await page.locator('#task-title').fill('Unsaved task')
+    await page.getByRole('tab', { name: 'Submission' }).click()
     await page.locator('#task-answers').fill('flag{never_lose_me}')
-    await page.keyboard.press('Escape')
-    await expect(discard('Discard task changes?')).toBeVisible()
-    await keepEditing('Discard task changes?').click()
+    await page.getByRole('link', { name: 'Back to content' }).first().click()
+    await expect(page.getByRole('dialog').filter({ hasText: 'Discard task changes?' })).toBeVisible()
+    await keepEditing(/Discard task changes\?/).click()
     await expect(page.locator('#task-answers')).toHaveValue('flag{never_lose_me}')
-    await page.keyboard.press('Escape')
-    await confirmDiscard('Discard task changes?').click()
+    await page.getByRole('link', { name: 'Back to content' }).first().click()
+    await confirmDiscard(/Discard task changes\?/).click()
+    await expect(page).toHaveURL(new RegExp(`/admin/boards/${boardUuid}\\?section=content`), { timeout: 15_000 })
     await expect(page.locator('#task-answers')).toHaveCount(0)
   })
-
 
   test('scoped pickers only offer eligible board subjects', async ({ page }) => {
     await signIn(page, adminUser, adminPass)
@@ -459,6 +471,7 @@ test.describe('organizer UX acceptance', () => {
     })
 
     await page.goto(`/boards/${boardUuid}/staff`)
+    await page.getByRole('tab', { name: 'Audiences' }).click()
     const audienceSection = page.locator('section[aria-labelledby="audiences-heading"]')
     await audienceSection.getByRole('button', { name: new RegExp(`Audience ${suffix}`) }).click()
     const picker = audienceSection.getByRole('combobox')
@@ -480,6 +493,7 @@ test.describe('organizer UX acceptance', () => {
     // The participant add flow still uses the directory scope, so it can find
     // the outsider and add them.
     await page.goto(`/boards/${boardUuid}/staff`)
+    await page.getByRole('tab', { name: 'Participants' }).click()
     const participantsSection = page.locator('section[aria-labelledby="participants-heading"]')
     const participantPicker = participantsSection.getByRole('combobox')
     await participantPicker.fill(outsider)
@@ -525,10 +539,10 @@ test.describe('organizer UX acceptance', () => {
       const student = await studentContext.newPage()
       await signIn(student, studentUser, studentPass)
       await student.goto(`/boards/${publicInvite}`)
-      await expect(student.getByRole('button', { name: 'Enter board code' })).toBeVisible({ timeout: 15_000 })
+      await expect(student.getByRole('button', { name: 'Join this board' })).toBeVisible({ timeout: 15_000 })
       await student.goto(`/boards/${openBoard.uuid as string}`)
-      await expect(student.getByRole('button', { name: 'Enter board code' })).toBeVisible({ timeout: 15_000 })
-      await student.getByRole('button', { name: 'Enter board code' }).click()
+      await expect(student.getByRole('button', { name: 'Join this board' })).toBeVisible({ timeout: 15_000 })
+      await student.getByRole('button', { name: 'Join this board' }).click()
       await expect(student.locator('#join-board-code')).toBeVisible()
       await expect(student.locator('#join-board-uuid')).toHaveCount(0)
       await expect(student.locator('#board-detail-invite')).toHaveCount(0)
@@ -539,14 +553,14 @@ test.describe('organizer UX acceptance', () => {
     // Staff who are not joined on the legacy PRIVATE+INVITE_ONLY+groups board
     // still get the code prompt, plus the legacy reveal/rotate controls.
     await page.goto(`/boards/${privateInviteWithGroup}`)
-    await expect(page.getByRole('button', { name: 'Enter board code' })).toBeVisible({ timeout: 15_000 })
-    await page.goto(`/admin/boards/${privateInviteWithGroup}`)
+    await expect(page.getByRole('button', { name: 'Join this board' })).toBeVisible({ timeout: 15_000 })
+    await page.goto(`/admin/boards/${privateInviteWithGroup}?section=access`)
+    // The board explains its non-canonical access combination in an alert.
+    await expect(page.getByRole('alert').filter({ hasText: 'Custom access rules' })).toBeVisible({ timeout: 15_000 })
     // The legacy credential affordances live behind their own disclosure, which
     // is a compatibility view for boards created before join codes existed.
     await page.getByRole('button', { name: /Legacy invite code/ }).click()
     await expect(page.getByRole('button', { name: 'Reveal legacy code' })).toBeVisible({ timeout: 15_000 })
-    // The hybrid board is still reported as legacy, not silently reclassified.
-    await expect(page.getByRole('alert').filter({ hasText: 'Legacy access' })).toBeVisible()
   })
 
   test('legacy board saves metadata without touching its access gate', async ({ page }) => {
@@ -565,24 +579,23 @@ test.describe('organizer UX acceptance', () => {
       INSERT INTO board_access_groups (board_id, group_id) VALUES ('${boardUuid}','${group.uuid as string}');
     `)
 
-    await page.goto(`/admin/boards/${boardUuid}`)
+    await page.goto(`/admin/boards/${boardUuid}?section=settings`)
     // The canonical mode is LEGACY, and the page explains it in an alert.
-    await expect(page.getByRole('alert').filter({ hasText: 'Legacy access' })).toBeVisible({ timeout: 15_000 })
-    await expect(page.getByText(/old access combination/i)).toBeVisible()
-    await page.getByRole('button', { name: 'Edit board' }).first().click()
-    const dialog = page.getByRole('dialog')
+    await expect(page.getByRole('alert').filter({ hasText: 'Custom access rules' })).toBeVisible({ timeout: 15_000 })
+    await page.getByRole('link', { name: 'Edit board' }).click()
+    await expect(page).toHaveURL(new RegExp(`/admin/boards/${boardUuid}/settings`))
     // None of the three modes is preselected, so nothing is auto-converted.
-    const radios = dialog.locator('input[name="board-access-mode"]')
+    const radios = page.locator('input[name="board-access-mode"]')
     await expect(radios).toHaveCount(3)
     expect(await radios.evaluateAll((nodes) => nodes.every((node) => !(node as HTMLInputElement).checked))).toBe(true)
-    await expect(dialog.getByText(/legacy access combination/i)).toBeVisible()
+    await expect(page.getByText(/legacy access combination/i)).toBeVisible()
 
     // A name-only save must succeed and must not drop the group gate.
     const renamed = `Legacy Board Renamed ${suffix}`
-    await dialog.locator('#board-name').fill(renamed)
-    await dialog.getByRole('button', { name: 'Save changes' }).click()
-    await expect(dialog).toHaveCount(0, { timeout: 15_000 })
-    await expect(page.getByRole('heading', { name: renamed })).toBeVisible({ timeout: 15_000 })
+    await page.locator('#board-name').fill(renamed)
+    await page.getByRole('button', { name: 'Save changes' }).click()
+    await expect(page.getByText('Changes saved')).toBeVisible({ timeout: 15_000 })
+    await expect(page.getByText(renamed).first()).toBeVisible({ timeout: 15_000 })
 
     const reloaded = await api(page, token, 'GET', `/api/v2/admin/boards/${boardUuid}`)
     expect(reloaded.accessMode).toBe('LEGACY')
@@ -719,27 +732,28 @@ lifecycle:
     // A secret parameter never exposes a default value to the picker.
     expect(secretField.default ?? '').toBe('')
 
-    // Create the task through the real UI with the typed form.
-    await page.goto(`/admin/boards/${boardUuid}`)
-    await page.getByRole('button', { name: 'Create task' }).first().click()
-    const dialog = page.getByRole('dialog')
-    await dialog.locator('#task-title').fill('Typed instance task')
-    await dialog.locator('#task-category').fill('web')
-    await dialog.locator('#task-instance-approved').selectOption(`${templateUuid}:1`)
-    await expect(dialog.locator('#param-marker')).toBeVisible({ timeout: 20_000 })
-    await expect(dialog.locator('#param-replicas')).toHaveAttribute('type', 'number')
-    await expect(dialog.locator('#param-size')).toHaveValue('')
-    await expect(dialog.locator('#secret-flag')).toHaveAttribute('type', 'password')
+    // Create the task through the real UI: the Runtime tab owns the typed form.
+    await page.goto(`/admin/boards/${boardUuid}/modules/${moduleUuid}/tasks/new`)
+    await page.locator('#task-title').fill('Typed instance task')
+    await page.locator('#task-category').fill('web')
+    await page.getByRole('tab', { name: 'Runtime' }).click()
+    await page.locator('#task-instance-approved').selectOption(`${templateUuid}:1`)
+    await expect(page.locator('#param-marker')).toBeVisible({ timeout: 20_000 })
+    await expect(page.locator('#param-replicas')).toHaveAttribute('type', 'number')
+    await expect(page.locator('#param-size')).toHaveValue('')
+    await expect(page.locator('#secret-flag')).toHaveAttribute('type', 'password')
     // Raw JSON textareas and a UUID box are gone.
-    await expect(dialog.locator('#task-instance-parameters')).toHaveCount(0)
-    await expect(dialog.locator('#task-instance-template')).toHaveCount(0)
+    await expect(page.locator('#task-instance-parameters')).toHaveCount(0)
+    await expect(page.locator('#task-instance-template')).toHaveCount(0)
 
-    await dialog.locator('#param-marker').fill('marker-value')
-    await dialog.locator('#param-replicas').fill('2')
-    await dialog.locator('#param-size').selectOption('large')
-    await dialog.locator('#secret-flag').fill('actfb{typed-secret}')
-    await dialog.getByRole('button', { name: 'Save draft' }).click()
-    await expect(dialog).toHaveCount(0, { timeout: 30_000 })
+    await page.locator('#param-marker').fill('marker-value')
+    await page.locator('#param-replicas').fill('2')
+    await page.locator('#param-size').selectOption('large')
+    await page.locator('#secret-flag').fill('actfb{typed-secret}')
+    await page.getByRole('button', { name: 'Save draft' }).click()
+    await expect(page).toHaveURL(new RegExp(`/tasks/[0-9a-f-]{36}/edit`), { timeout: 30_000 })
+    const taskUuid = page.url().split('/').filter(Boolean).at(-2) as string
+    expect(taskUuid).toMatch(/^[0-9a-f-]{36}$/)
 
     // The server persisted the public values and sealed the secret.
     const tasks = await api(page, token, 'GET', `/api/v2/admin/boards/${boardUuid}/modules/${moduleUuid}/tasks?limit=50`)
@@ -767,7 +781,7 @@ lifecycle:
     const suffix = Date.now().toString(36)
     const board = await api(page, token, 'POST', '/api/v2/admin/boards', {
       slug: `params-${suffix}`, name: `Params Board ${suffix}`, participationMode: 'INDIVIDUAL',
-      registrationMode: 'OPEN', visibility: 'PRIVATE', rating: { visibility: 'PUBLIC' },
+      registrationMode: 'OPEN', visibility: 'PRIVATE', accessMode: 'PUBLIC', rating: { visibility: 'PUBLIC' },
     })
     const boardUuid = board.uuid as string
     const module = await api(page, token, 'POST', `/api/v2/admin/boards/${boardUuid}/modules`, {
@@ -775,17 +789,16 @@ lifecycle:
     })
     const moduleUuid = module.uuid as string
 
-    await page.goto(`/admin/boards/${boardUuid}`)
-    await page.getByRole('button', { name: 'Create task' }).first().click()
-    const dialog = page.getByRole('dialog')
+    await page.goto(`/admin/boards/${boardUuid}/modules/${moduleUuid}/tasks/new`)
+    await page.getByRole('tab', { name: 'Runtime' }).click()
     // No approved template yet: the empty state is actionable, never silent.
-    await expect(dialog.getByText('No approved template version is available for this module.')).toBeVisible({ timeout: 15_000 })
-    await expect(dialog.getByRole('link', { name: 'Open deployment templates' })).toBeVisible()
+    await expect(page.getByText('No approved template version is available for this module.')).toBeVisible({ timeout: 15_000 })
+    await expect(page.getByRole('link', { name: 'Open deployment templates' })).toBeVisible()
     // Raw JSON textareas and a UUID box are gone.
-    await expect(dialog.locator('#task-instance-parameters')).toHaveCount(0)
-    await expect(dialog.locator('#task-instance-template')).toHaveCount(0)
+    await expect(page.locator('#task-instance-parameters')).toHaveCount(0)
+    await expect(page.locator('#task-instance-template')).toHaveCount(0)
     expect(moduleUuid).toBeTruthy()
-    await dialog.getByRole('button', { name: 'Cancel' }).click()
+    await page.getByRole('link', { name: 'Cancel' }).click()
   })
 })
 

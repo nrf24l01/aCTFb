@@ -34,18 +34,23 @@ test.describe('full-stage acceptance', () => {
     })
     const boardUuid = board.uuid as string
 
+    // Install runs in the install dialog: validate the exact package, then
+    // install without enabling.
     await page.goto('/admin/plugins')
-    await page.getByPlaceholder('hello').fill(pluginPackage)
-    await page.getByRole('button', { name: 'Validate' }).click()
-    await expect(page.getByText('Example Hello').first()).toBeVisible()
-    await expect(page.getByText('1.0.0').first()).toBeVisible()
-    await page.getByRole('button', { name: 'Install without enabling' }).click()
+    await page.getByRole('button', { name: 'Install package' }).click()
+    const installDialog = page.getByRole('dialog')
+    await installDialog.getByPlaceholder('hello').fill(pluginPackage)
+    await installDialog.getByRole('button', { name: 'Validate' }).click()
+    await expect(installDialog.getByText('Example Hello').first()).toBeVisible()
+    await expect(installDialog.getByText('1.0.0').first()).toBeVisible()
+    await installDialog.getByRole('button', { name: 'Install without enabling' }).click()
+    await expect(installDialog).toBeHidden({ timeout: 20_000 })
     await expect(page.getByRole('row', { name: /Example Hello/ })).toBeVisible()
 
     await page.getByRole('row', { name: /Example Hello/ }).getByRole('button', { name: 'Manage' }).click()
     await expect(page.getByRole('button', { name: 'Enable' })).toBeVisible()
-    await grant(page, me.uuid as string, boardUuid, 'plugin.example.hello.view')
-    await grant(page, me.uuid as string, boardUuid, 'plugin.example.hello.manage')
+    await grant(page, adminUser, boardUuid, 'plugin.example.hello.view')
+    await grant(page, adminUser, boardUuid, 'plugin.example.hello.manage')
     await page.getByRole('button', { name: 'Enable' }).click()
     // The status column renders through the shared status badge, which maps the
     // API value `enabled` to the label `Enabled`.
@@ -76,7 +81,6 @@ test.describe('full-stage acceptance', () => {
 
     await page.goto('/admin/plugins')
     await page.getByRole('row', { name: /Example Hello/ }).getByRole('button', { name: 'Manage' }).click()
-    await page.getByRole('button', { name: 'Enable' }).click()
     await page.getByRole('button', { name: 'Upgrade' }).click()
     const upgradeDialog = page.getByRole('dialog')
     await upgradeDialog.locator('input').fill(pluginUpgrade)
@@ -102,20 +106,23 @@ test.describe('full-stage acceptance', () => {
     const boardUuid = board.uuid as string
 
     await page.goto('/admin/plugins')
-    await page.getByPlaceholder('hello').fill('trusted')
-    await page.getByRole('button', { name: 'Validate' }).click()
-    await expect(page.getByText('Example Trusted').first()).toBeVisible()
-    await expect(page.getByText('trusted-js', { exact: false }).first()).toBeVisible()
+    await page.getByRole('button', { name: 'Install package' }).click()
+    const installDialog = page.getByRole('dialog')
+    await installDialog.getByPlaceholder('hello').fill('trusted')
+    await installDialog.getByRole('button', { name: 'Validate' }).click()
+    await expect(installDialog.getByText('Example Trusted').first()).toBeVisible()
+    await expect(installDialog.getByText('trusted-js', { exact: false }).first()).toBeVisible()
     // Per-install explicit approval is mandatory; the checkbox starts off.
-    await page.getByRole('button', { name: 'Install without enabling' }).click()
+    await installDialog.getByRole('button', { name: 'Install without enabling' }).click()
     await expect(page.getByText(/Approve the trusted-js risk explicitly/)).toBeVisible()
-    await page.locator('label').filter({ hasText: 'This package requests trusted-js' }).getByRole('checkbox').check()
-    await page.getByRole('button', { name: 'Install without enabling' }).click()
+    await installDialog.locator('label').filter({ hasText: 'This package requests trusted-js' }).getByRole('checkbox').click()
+    await installDialog.getByRole('button', { name: 'Install without enabling' }).click()
+    await expect(installDialog).toBeHidden({ timeout: 20_000 })
     await expect(page.getByRole('row', { name: /Example Trusted/ })).toBeVisible()
 
     await page.getByRole('row', { name: /Example Trusted/ }).getByRole('button', { name: 'Manage' }).click()
-    await grant(page, me.uuid as string, boardUuid, 'plugin.example.trusted.view')
-    await grant(page, me.uuid as string, boardUuid, 'plugin.example.trusted.manage')
+    await grant(page, adminUser, boardUuid, 'plugin.example.trusted.view')
+    await grant(page, adminUser, boardUuid, 'plugin.example.trusted.manage')
     const enableResponse = page.waitForResponse(
       (response) => response.url().includes('/admin/plugins/example.trusted/enable') && response.request().method() === 'POST',
     )
@@ -139,7 +146,7 @@ test.describe('full-stage acceptance', () => {
     await expect(page.locator('#trustedPluginContext')).toHaveText(boardUuid)
   })
 
-test('P1R TEAM manual text reload, clean file scan, and reviewer accept', async ({ page, browser }) => {
+  test('P1R TEAM manual text reload, clean file scan, and reviewer accept', async ({ page, browser }) => {
     await signIn(page, adminUser, adminPass)
     const token = await freshToken(page)
     const board = await createBoard(page, token, {
@@ -178,14 +185,14 @@ test('P1R TEAM manual text reload, clean file scan, and reviewer accept', async 
     try {
       const studentPage = await studentContext.newPage()
       await signIn(studentPage, studentUser, studentPass)
-      // A visible but unjoined TEAM board must offer the code prompt on the board
+      // A visible but unjoined TEAM board must offer the join prompt on the board
       // page. Only after the real join may the team panel mount.
       await studentPage.goto(`/boards/${boardUuid}`)
-      await expect(studentPage.getByRole('button', { name: 'Enter board code' })).toBeVisible()
-      await studentPage.getByRole('button', { name: 'Enter board code' }).click()
+      await expect(studentPage.getByRole('button', { name: 'Join this board' })).toBeVisible()
+      await studentPage.getByRole('button', { name: 'Join this board' }).click()
       await studentPage.locator('#join-board-code').fill(p1rJoinCode)
       await studentPage.getByRole('button', { name: 'Join', exact: true }).click()
-      await expect(studentPage.getByText('Joined: yes')).toBeVisible({ timeout: 15_000 })
+      await expect(studentPage.getByText('Joined', { exact: true })).toBeVisible({ timeout: 15_000 })
       await studentPage.locator('#team-create-name').fill('E2E Team')
       await studentPage.getByRole('button', { name: 'Create team' }).click()
       await expect(studentPage.getByText('E2E Team').first()).toBeVisible({ timeout: 15_000 })
@@ -202,23 +209,27 @@ test('P1R TEAM manual text reload, clean file scan, and reviewer accept', async 
       ).toBeVisible({ timeout: 20_000 })
 
       await studentPage.reload()
-      await expect(studentPage.getByText('Needs review').first()).toBeVisible({ timeout: 20_000 })
-      
+      await expect(studentPage.getByText('Awaiting review').first()).toBeVisible({ timeout: 20_000 })
+
       const reviewerContext = await browser.newContext({ viewport: { width: 1280, height: 900 } })
       try {
         const reviewerPage = await reviewerContext.newPage()
         await signIn(reviewerPage, reviewerUser, reviewerPass)
         await reviewerPage.goto(`/boards/${boardUuid}/staff`)
-        await reviewerPage.getByRole('button', { name: 'Accept', exact: true }).first().click()
+        // The review workspace is queue-first: open the submission, then decide.
+        await reviewerPage.getByRole('tab', { name: 'Reviews' }).click()
+        await reviewerPage.getByRole('button', { name: new RegExp(studentUser) }).first().click()
+        await expect(reviewerPage.getByRole('button', { name: 'Accept…' })).toBeVisible({ timeout: 20_000 })
+        await reviewerPage.getByRole('button', { name: 'Accept…' }).click()
         const dialog = reviewerPage.getByRole('dialog')
-        await dialog.getByRole('button', { name: 'Accept submission' }).click()
-        await expect(reviewerPage.getByText(/ACCEPTED|Accepted/).first()).toBeVisible({ timeout: 20_000 })
+        await dialog.getByRole('button', { name: 'Confirm accept' }).click()
+        await expect(reviewerPage.getByText('Accepted by the server')).toBeVisible({ timeout: 20_000 })
       } finally {
         await reviewerContext.close()
       }
 
       await studentPage.reload()
-      await expect(studentPage.getByText(/ACCEPTED|Accepted/).first()).toBeVisible({ timeout: 20_000 })
+      await expect(studentPage.getByText(/Accepted · \+/).first()).toBeVisible({ timeout: 20_000 })
     } finally {
       await studentContext.close()
     }
@@ -394,16 +405,17 @@ lifecycle:
     })
 
     // Real admin UI: bind the exact approved version. The browser never sends
-    // a provider integration, image, target or secret.
-    await page.goto(`/admin/boards/${boardUuid}`)
-    const pentestPanel = page.locator('section').filter({ hasText: 'Pentest Lab Module' }).first()
-    await expect(pentestPanel.getByText('Pentest config')).toBeVisible({ timeout: 20_000 })
-    await pentestPanel.locator('#pentest-template').click()
+    // a provider integration, image, target or secret. The pentest panel lives
+    // in Board Studio behind the module picker.
+    await page.goto(`/admin/boards/${boardUuid}?section=content`)
+    await page.locator('#studio-module-picker').selectOption(pentestModuleUuid)
+    await expect(page.locator('#pentest-template')).toBeVisible({ timeout: 20_000 })
+    await page.locator('#pentest-template').click()
     await page.getByRole('option', { name: /E2E Pentest/ }).click()
-    await pentestPanel.locator('#pentest-max-resets').fill('2')
-    await pentestPanel.locator('#pentest-mode').click()
+    await page.locator('#pentest-max-resets').fill('2')
+    await page.locator('#pentest-mode').click()
     await page.getByRole('option', { name: 'TEXT_AND_FILES', exact: true }).click()
-    await pentestPanel.getByRole('button', { name: 'Save config' }).click()
+    await page.getByRole('button', { name: 'Save config' }).click()
     await expect(page.getByText('Pentest admin action failed')).toHaveCount(0)
     await expect.poll(async () => {
       const config = await api(page, token, 'GET', `/api/v2/admin/boards/${boardUuid}/modules/${pentestModuleUuid}/pentest/config`)
@@ -424,10 +436,10 @@ lifecycle:
       const studentPage = await studentContext.newPage()
       await signIn(studentPage, studentUser, studentPass)
       await studentPage.goto(`/boards/${boardUuid}`)
-      await studentPage.getByRole('button', { name: 'Enter board code' }).click()
+      await studentPage.getByRole('button', { name: 'Join this board' }).click()
       await studentPage.locator('#join-board-code').fill(pentestJoinCode)
       await studentPage.getByRole('button', { name: 'Join', exact: true }).click()
-      await expect(studentPage.getByText('Joined: yes')).toBeVisible({ timeout: 15_000 })
+      await expect(studentPage.getByText('Joined', { exact: true })).toBeVisible({ timeout: 15_000 })
       await studentPage.getByRole('link', { name: /Pentest Lab Module/ }).click()
       await expect(studentPage.getByRole('link', { name: 'Open Pentest lab' })).toBeVisible()
       await studentPage.getByRole('link', { name: 'Open Pentest lab' }).click()
@@ -447,9 +459,9 @@ lifecycle:
       const reportText = `durable pentest report ${suffix}`
       await studentPage.locator('#pentest-report-text').fill(reportText)
       await studentPage.getByRole('button', { name: 'Submit report' }).click()
-      await expect(studentPage.getByText(/PENDING_REVIEW|Needs review/).first()).toBeVisible({ timeout: 20_000 })
+      await expect(studentPage.getByText(/PENDING_REVIEW|Awaiting review/).first()).toBeVisible({ timeout: 20_000 })
       await studentPage.reload()
-      await expect(studentPage.getByText(/PENDING_REVIEW|Needs review/).first()).toBeVisible({ timeout: 20_000 })
+      await expect(studentPage.getByText(/PENDING_REVIEW|Awaiting review/).first()).toBeVisible({ timeout: 20_000 })
       const reports = await api(studentPage, studentToken, 'GET',
         `/api/v2/boards/${boardUuid}/modules/${pentestModuleUuid}/pentest/submissions?limit=100&offset=0`)
       const report = (reports.items as Array<Record<string, unknown>>)[0]
@@ -462,16 +474,19 @@ lifecycle:
         const reviewerPage = await reviewerContext.newPage()
         await signIn(reviewerPage, reviewerUser, reviewerPass)
         await reviewerPage.goto(`/boards/${boardUuid}/staff`)
-        await reviewerPage.getByRole('button', { name: 'Accept', exact: true }).first().click()
+        await reviewerPage.getByRole('tab', { name: 'Reviews' }).click()
+        await reviewerPage.getByRole('button', { name: new RegExp(studentUser) }).first().click()
+        await expect(reviewerPage.getByRole('button', { name: 'Accept…' })).toBeVisible({ timeout: 20_000 })
+        await reviewerPage.getByRole('button', { name: 'Accept…' }).click()
         const dialog = reviewerPage.getByRole('dialog')
-        await dialog.getByRole('button', { name: 'Accept submission' }).click()
-        await expect(reviewerPage.getByText(/ACCEPTED|Accepted/).first()).toBeVisible({ timeout: 20_000 })
+        await dialog.getByRole('button', { name: 'Confirm accept' }).click()
+        await expect(reviewerPage.getByText('Accepted by the server')).toBeVisible({ timeout: 20_000 })
       } finally {
         await reviewerContext.close()
       }
 
       await studentPage.reload()
-      await expect(studentPage.getByText(/ACCEPTED|Accepted/).first()).toBeVisible({ timeout: 20_000 })
+      await expect(studentPage.getByText(/Accepted · \+/).first()).toBeVisible({ timeout: 20_000 })
 
       // Pentest has no independent TTL; release the Docker binding/port before
       // the next test registers another integration on the shared port.
@@ -502,7 +517,7 @@ lifecycle:
 
     // Real admin UI: register the trusted Docker-compatible compute target.
     await page.goto('/admin/integrations')
-    await page.getByRole('button', { name: 'Create integration' }).click()
+    await page.getByRole('button', { name: 'New integration' }).click()
     const integrationDialog = page.getByRole('dialog')
     await integrationDialog.locator('#integration-type').click()
     await page.getByRole('option', { name: 'DOCKER', exact: true }).click()
@@ -543,7 +558,7 @@ lifecycle:
 
     // Real admin UI: create draft, validate, preview and publish the immutable version.
     await page.goto('/admin/templates')
-    await page.getByRole('button', { name: 'Create template' }).click()
+    await page.getByRole('button', { name: 'New template' }).first().click()
     await expect(page).toHaveURL(/\/admin\/templates\/[0-9a-f-]{36}$/)
     const templateUuid = page.url().split('/').pop() as string
     const nginxConfig = 'server {\n  listen 8080;\n  root /usr/share/nginx/html;\n  location / { try_files $uri =404; }\n}\n'
@@ -599,14 +614,14 @@ lifecycle:
     await expect(filesSection.getByRole('textbox', { name: 'Package file path' }).nth(1)).toHaveValue('marker')
     await page.getByRole('button', { name: 'Save draft' }).click()
     await page.getByRole('button', { name: 'Validate', exact: true }).click()
-    await expect(page.getByText('Validation: valid')).toBeVisible({ timeout: 20_000 })
-    await page.getByRole('button', { name: 'Preview', exact: true }).click()
-    await expect(page.getByText('Preview (redacted)')).toBeVisible({ timeout: 20_000 })
+    await expect(page.getByText('Manifest diagnostics: valid')).toBeVisible({ timeout: 20_000 })
+    await page.getByRole('button', { name: 'Preview plan' }).click()
+    await expect(page.getByText('Preview plan (not applied)')).toBeVisible({ timeout: 20_000 })
     await page.getByRole('button', { name: 'Publish', exact: true }).click()
     const publishDialog = page.getByRole('dialog')
     await publishDialog.locator('#version-note').fill('Browser acceptance version')
     await publishDialog.getByRole('button', { name: 'Publish', exact: true }).click()
-    await expect(page.getByText(/^v1 ·/)).toBeVisible({ timeout: 20_000 })
+    await expect(page.getByText('v1', { exact: true })).toBeVisible({ timeout: 20_000 })
 
     // The allowlist must be board/module scoped; a global row can never bind.
     await page.locator('#allowlist-version').click()
@@ -731,7 +746,7 @@ lifecycle:
 
     // --- real admin UI: register the Docker target -------------------------
     await page.goto('/admin/integrations')
-    await page.getByRole('button', { name: 'Create integration' }).click()
+    await page.getByRole('button', { name: 'New integration' }).click()
     const integrationDialog = page.getByRole('dialog')
     await integrationDialog.locator('#integration-type').click()
     await page.getByRole('option', { name: 'DOCKER', exact: true }).click()
@@ -765,28 +780,27 @@ lifecycle:
     const boardUuid = board.uuid as string
 
     // --- real admin UI: module instance settings persist --------------------
-    await page.goto(`/admin/boards/${boardUuid}`)
-    await page.getByRole('button', { name: 'Create module' }).first().click()
-    const moduleDialog = page.getByRole('dialog')
-    await moduleDialog.locator('#module-name').fill('Lifetime Module')
+    // The module editor is a dedicated page; instance limits live inside the
+    // collapsed Advanced section.
+    await page.goto(`/admin/boards/${boardUuid}/modules/new`)
+    await page.locator('#module-name').fill('Lifetime Module')
     // #module-format is a native select, so select by value.
-    await moduleDialog.locator('#module-format').selectOption('INSTANCE')
-    // Instance limits live inside the collapsed Advanced section.
-    await moduleDialog.locator('summary').filter({ hasText: 'Advanced' }).click()
-    await expect(moduleDialog.locator('#module-instance-concurrent')).toBeVisible()
-    await moduleDialog.locator('#module-instance-concurrent').fill('1')
-    await moduleDialog.locator('#module-instance-default-ttl').fill('0.5')
-    await moduleDialog.locator('#module-instance-max-ttl').fill('2')
-    await moduleDialog.locator('#module-instance-extension-minutes').fill('15')
-    await moduleDialog.locator('#module-instance-extension-count').fill('6')
-    await moduleDialog.getByRole('button', { name: 'Create module' }).click()
-    await expect(moduleDialog).toBeHidden({ timeout: 20_000 })
+    await page.locator('#module-format').selectOption('INSTANCE')
+    await page.locator('summary').filter({ hasText: 'Advanced' }).click()
+    await expect(page.locator('#module-instance-concurrent')).toBeVisible()
+    await page.locator('#module-instance-concurrent').fill('1')
+    await page.locator('#module-instance-default-ttl').fill('0.5')
+    await page.locator('#module-instance-max-ttl').fill('2')
+    await page.locator('#module-instance-extension-minutes').fill('15')
+    await page.locator('#module-instance-extension-count').fill('6')
+    await page.getByRole('button', { name: 'Create module' }).click()
+    await expect(page).toHaveURL(new RegExp(`/admin/boards/${boardUuid}/modules/[0-9a-f-]{36}/edit`), { timeout: 20_000 })
+    const moduleUuid = page.url().split('/').filter(Boolean).at(-2) as string
+    expect(moduleUuid).toMatch(/^[0-9a-f-]{36}$/)
     // The backend used to answer UNSUPPORTED here; assert the real values came back.
-    await expect(page.getByText('Could not save module')).toHaveCount(0)
     const modules = await api(page, token, 'GET', `/api/v2/admin/boards/${boardUuid}/modules?limit=100&offset=0`)
     const module = (modules.items as Array<Record<string, unknown>>).find((item) => item.name === 'Lifetime Module')
     expect(module).toBeTruthy()
-    const moduleUuid = module!.uuid as string
     const moduleSettings = module!.taskInstanceSettings as Record<string, unknown>
     expect(moduleSettings).toBeTruthy()
     expect(moduleSettings.defaultTtlSeconds).toBe(1800)
@@ -795,20 +809,18 @@ lifecycle:
     expect((moduleSettings.extension as Record<string, unknown>).maxCount).toBe(6)
 
     // Reload the editor: the persisted values must be shown, not defaults.
-    await page.goto(`/admin/boards/${boardUuid}`)
-    const moduleSection = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Lifetime Module' }) })
-    await moduleSection.getByRole('button', { name: 'Edit module' }).click()
-    const reopened = page.getByRole('dialog')
-    await reopened.locator('summary').filter({ hasText: 'Advanced' }).click()
-    await expect(reopened.locator('#module-instance-default-ttl')).toHaveValue('0.5')
-    await expect(reopened.locator('#module-instance-max-ttl')).toHaveValue('2')
-    await expect(reopened.locator('#module-instance-extension-minutes')).toHaveValue('15')
-    await expect(reopened.locator('#module-instance-extension-count')).toHaveValue('6')
-    await reopened.getByRole('button', { name: 'Cancel' }).click()
+    await page.goto(`/admin/boards/${boardUuid}/modules/${moduleUuid}/edit`)
+    await page.locator('summary').filter({ hasText: 'Advanced' }).click()
+    await expect(page.locator('#module-instance-default-ttl')).toHaveValue('0.5')
+    await expect(page.locator('#module-instance-max-ttl')).toHaveValue('2')
+    await expect(page.locator('#module-instance-extension-minutes')).toHaveValue('15')
+    await expect(page.locator('#module-instance-extension-count')).toHaveValue('6')
+    await page.getByRole('link', { name: 'Cancel' }).click()
+    await expect(page).toHaveURL(new RegExp(`/admin/boards/${boardUuid}\\?section=content`), { timeout: 15_000 })
 
-    // --- template + allowlist (API; the UI flow is covered by the test above)
+    // --- template + allowlist (real UI; the publish flow is the immutable version gate)
     await page.goto('/admin/templates')
-    await page.getByRole('button', { name: 'Create template' }).click()
+    await page.getByRole('button', { name: 'New template' }).first().click()
     await expect(page).toHaveURL(/\/admin\/templates\/[0-9a-f-]{36}$/)
     const templateUuid = page.url().split('/').pop() as string
     const nginxConfig = 'server {\n  listen 8080;\n  root /usr/share/nginx/html;\n  location / { try_files $uri =404; }\n}\n'
@@ -862,12 +874,12 @@ lifecycle:
     await expect(filesSection.getByRole('textbox', { name: 'Package file path' })).toHaveCount(2)
     await page.getByRole('button', { name: 'Save draft' }).click()
     await page.getByRole('button', { name: 'Validate', exact: true }).click()
-    await expect(page.getByText('Validation: valid')).toBeVisible({ timeout: 20_000 })
+    await expect(page.getByText('Manifest diagnostics: valid')).toBeVisible({ timeout: 20_000 })
     await page.getByRole('button', { name: 'Publish', exact: true }).click()
     const publishDialog = page.getByRole('dialog')
     await publishDialog.locator('#version-note').fill('Lifetime acceptance')
     await publishDialog.getByRole('button', { name: 'Publish', exact: true }).click()
-    await expect(page.getByText(/^v1 ·/)).toBeVisible({ timeout: 20_000 })
+    await expect(page.getByText('v1', { exact: true })).toBeVisible({ timeout: 20_000 })
     await page.locator('#allowlist-version').click()
     await page.getByRole('option', { name: /^v1 / }).click()
     await page.locator('#allowlist-board').fill(boardUuid)
@@ -894,29 +906,24 @@ lifecycle:
     expect(((instanceTask.instanceConfig as Record<string, unknown>).extension as Record<string, unknown>).maxCount).toBe(2)
 
     // --- real admin UI: the task editor round-trips the policy -------------
+    // Tasks are authored on their own page; the lifetime policy lives on the
+    // Runtime tab behind the Inherit/Custom toggle.
     const openTaskEditor = async () => {
-      await page.goto(`/admin/boards/${boardUuid}`)
-      const row = page.getByRole('row').filter({ hasText: 'Lifetime lab' })
-      await row.getByRole('button', { name: 'Edit', exact: true }).click()
-      return page.getByRole('dialog')
+      await page.goto(`/admin/boards/${boardUuid}?section=content&module=${moduleUuid}`)
+      await page.getByRole('link', { name: 'Lifetime lab' }).click()
+      await expect(page).toHaveURL(new RegExp(`/tasks/${taskUuid}/edit`), { timeout: 15_000 })
+      await page.getByRole('tab', { name: 'Runtime' }).click()
     }
-    // The advanced lifetime fields only exist in Custom mode, inside a collapsed
-    // <details>. Select Custom first, then expand.
-    const openCustomLifetime = async () => {
-      const dialog = await openTaskEditor()
-      await dialog.getByRole('button', { name: 'Custom' }).click()
-      await dialog.locator('summary').filter({ hasText: 'Advanced' }).click()
-      return dialog
-    }
-    const taskDialog = await openCustomLifetime()
-    await expect(taskDialog.getByText('Inherit module defaults')).toBeVisible()
+    await openTaskEditor()
+    await expect(page.getByText('Inherit module defaults')).toBeVisible()
     // The stored override is Custom, so the custom inputs are visible.
-    await expect(taskDialog.locator('#task-lifetime-initial')).toHaveValue('30')
-    await expect(taskDialog.locator('#task-lifetime-max')).toHaveValue('120')
-    await expect(taskDialog.locator('#task-extension-step')).toHaveValue('15')
-    await expect(taskDialog.locator('#task-extension-count')).toHaveValue('2')
-    await taskDialog.getByRole('button', { name: 'Save changes' }).click()
-    await expect(taskDialog).toBeHidden({ timeout: 20_000 })
+    await page.getByRole('button', { name: 'Custom' }).click()
+    await expect(page.locator('#task-lifetime-initial')).toHaveValue('30')
+    await expect(page.locator('#task-lifetime-max')).toHaveValue('120')
+    await expect(page.locator('#task-extension-step')).toHaveValue('15')
+    await expect(page.locator('#task-extension-count')).toHaveValue('2')
+    await page.getByRole('button', { name: 'Save changes' }).click()
+    await expect(page.getByText('Changes saved').first()).toBeVisible({ timeout: 20_000 })
     // Saving metadata must not revert to the hardcoded 1h or clear the binding.
     const afterSave = await api(page, token, 'GET', `/api/v2/admin/boards/${boardUuid}/modules/${moduleUuid}/tasks/${taskUuid}`)
     const savedConfig = afterSave.instanceConfig as Record<string, unknown>
@@ -929,10 +936,10 @@ lifecycle:
     expect(bindingAfterSave).toBe('t')
 
     // Inherit clears every override explicitly (null, never zero).
-    const inheritDialog = await openTaskEditor()
-    await inheritDialog.getByRole('button', { name: 'Inherit module defaults' }).click()
-    await inheritDialog.getByRole('button', { name: 'Save changes' }).click()
-    await expect(inheritDialog).toBeHidden({ timeout: 20_000 })
+    await openTaskEditor()
+    await page.getByRole('button', { name: 'Inherit module defaults' }).click()
+    await page.getByRole('button', { name: 'Save changes' }).click()
+    await expect(page.getByText('Changes saved').first()).toBeVisible({ timeout: 20_000 })
     const inherited = await api(page, token, 'GET', `/api/v2/admin/boards/${boardUuid}/modules/${moduleUuid}/tasks/${taskUuid}`)
     const inheritedConfig = inherited.instanceConfig as Record<string, unknown>
     expect(inheritedConfig.ttlSeconds ?? null).toBeNull()
@@ -941,13 +948,14 @@ lifecycle:
     expect(psql(`SELECT deployment_binding_id IS NOT NULL FROM tasks WHERE id='${taskUuid}'`).trim()).toBe('t')
 
     // Restore the narrowed policy through the real UI (Custom + values).
-    const customDialog = await openCustomLifetime()
-    await customDialog.locator('#task-lifetime-initial').fill('30')
-    await customDialog.locator('#task-lifetime-max').fill('120')
-    await customDialog.locator('#task-extension-step').fill('15')
-    await customDialog.locator('#task-extension-count').fill('2')
-    await customDialog.getByRole('button', { name: 'Save changes' }).click()
-    await expect(customDialog).toBeHidden({ timeout: 20_000 })
+    await openTaskEditor()
+    await page.getByRole('button', { name: 'Custom' }).click()
+    await page.locator('#task-lifetime-initial').fill('30')
+    await page.locator('#task-lifetime-max').fill('120')
+    await page.locator('#task-extension-step').fill('15')
+    await page.locator('#task-extension-count').fill('2')
+    await page.getByRole('button', { name: 'Save changes' }).click()
+    await expect(page.getByText('Changes saved').first()).toBeVisible({ timeout: 20_000 })
     const restored = await api(page, token, 'GET', `/api/v2/admin/boards/${boardUuid}/modules/${moduleUuid}/tasks/${taskUuid}`)
     expect((restored.instanceConfig as Record<string, unknown>).ttlSeconds).toBe(1800)
 
@@ -1114,12 +1122,18 @@ async function createBoard(
   })
 }
 
-async function grant(page: Page, userUuid: string, boardUuid: string, permission: string) {
-  await page.locator('#grant-user').fill(userUuid)
+/**
+ * Grants one plugin permission through the real detail-panel form: the user is
+ * resolved through the account picker (never a typed UUID), the permission is
+ * chosen from the declared list, and the scope is the board UUID.
+ */
+async function grant(page: Page, username: string, boardUuid: string, permission: string) {
+  await page.getByLabel('User', { exact: true }).fill(username)
+  await page.getByRole('option', { name: new RegExp(username) }).click()
   await page.locator('#grant-permission').click()
   await page.getByRole('option', { name: permission }).click()
   await page.locator('#grant-board').fill(boardUuid)
-  await page.getByRole('button', { name: 'Grant', exact: true }).click()
+  await page.getByRole('button', { name: 'Grant permission' }).click()
   await expect(page.getByText(permission).first()).toBeVisible({ timeout: 15_000 })
 }
 
