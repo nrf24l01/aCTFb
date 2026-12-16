@@ -940,9 +940,11 @@ lifecycle:
     }
     await openTaskEditor()
     await expect(page.getByText('Inherit module defaults')).toBeVisible()
-    // The stored override is Custom, so the custom inputs are visible.
+    // The stored override is Custom, so the custom inputs are visible; the
+    // max/extension inputs sit inside the collapsed Advanced details.
     await page.getByRole('button', { name: 'Custom' }).click()
     await expect(page.locator('#task-lifetime-initial')).toHaveValue('30')
+    await page.locator('details summary').filter({ hasText: 'Advanced' }).first().click()
     await expect(page.locator('#task-lifetime-max')).toHaveValue('120')
     await expect(page.locator('#task-extension-step')).toHaveValue('15')
     await expect(page.locator('#task-extension-count')).toHaveValue('2')
@@ -974,6 +976,7 @@ lifecycle:
     // Restore the narrowed policy through the real UI (Custom + values).
     await openTaskEditor()
     await page.getByRole('button', { name: 'Custom' }).click()
+    await page.locator('details summary').filter({ hasText: 'Advanced' }).first().click()
     await page.locator('#task-lifetime-initial').fill('30')
     await page.locator('#task-lifetime-max').fill('120')
     await page.locator('#task-extension-step').fill('15')
