@@ -1701,3 +1701,36 @@ Still open: Proxmox half of A10/A18 (BLOCKED on the host), disk format conversio
   inspection and CDI DataVolume rendering, the non-Proxmox disk pipeline is complete:
   upload → inspect → artifact → convert → import manifest.
 - Excluded per owner instruction: Proxmox tests (A10/A18 VM half — still BLOCKED on the host).
+
+
+### Agent pack review round 3 (2026-12-17, delta 2a05bbb..ee938fb + RustFS slice)
+
+The independent reviewer verified every round-1/2 fix still holds, then found one new Critical and
+two Important defects in the newest slice — all fixed with tests:
+
+- **Critical — executor empty checkout**: the personal run executor archived from an
+  unpopulated git-dir and never noticed (archive failures were invisible — no `cmd.Wait()`), so
+  every production personal run would execute the checker against an empty directory. Fixed: the
+  executor computes the git-dir from the configured root + repo id, `git archive` waits and fails
+  on non-zero exit or zero entries, and `gitInitBare` no longer silently reuses a leftover
+  partial-provisioning directory. Tests prove the pinned learner file reaches the checker with
+  exact content and that archive failures are loud.
+- **Important — build output registration**: a nil-registrar run sealed SUCCEEDED with a nil
+  output reference, and the reference row looked like content bytes to GC/restore. Fixed: nil
+  registrar seals FAILED/`ARTIFACT_REGISTER` (matching the worker's own doc), `Complete` is called
+  only with a real artifact id, and provenance now explicitly marks registry-reference rows.
+- **Important — worker poll starvation**: poll+claim let two workers fight over one job. Fixed
+  with `ClaimNextQueued` (FOR UPDATE SKIP LOCKED); a concurrency test proves two workers claim
+  different jobs.
+- Minors: the AD worker now actually applies the personal executor options (they were dead code);
+  build payloads are bounded (64 MiB) with a clear enqueue-time error; diskimage staging paths are
+  normalized before the prefix check.
+
+Also this round: `deploy/compose.yaml` gains the bundled RustFS service under the optional `s3`
+profile (pinned digest, healthcheck, loopback-only API; `storage-init` waits on RustFS health with
+`required: false` so external S3 still works). Both profile combinations validate; baseline
+composition unchanged.
+
+Pre-existing flake note (not a regression): two `internal/access` audience tests fail only under
+the full parallel PostgreSQL sweep; that package is untouched by this branch (empty diff) and
+passes standalone and at package level.
