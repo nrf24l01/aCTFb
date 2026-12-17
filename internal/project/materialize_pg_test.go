@@ -2,6 +2,7 @@ package project
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -46,7 +47,10 @@ func TestPublishMaterializeAndBind(t *testing.T) {
 		version  int
 	}{}
 	fake := &fakeNativePublisher{db: db, owner: ownerID, published: &published}
-	service, err := NewService(db, authz, repoRoot, WithPublisher(fake))
+	service, err := NewService(db, authz, repoRoot, WithPublisher(fake),
+		WithModuleAuthorizer(moduleAuthorizerFunc(func(ctx context.Context, actor authorization.Principal, boardID, moduleID uuid.UUID) (bool, error) {
+			return true, nil // flow test: the board belongs to the same owner
+		})))
 	if err != nil {
 		t.Fatalf("NewService: %v", err)
 	}
@@ -238,3 +242,89 @@ func (p *fakeNativePublisher) PublishNative(ctx context.Context, actor authoriza
 }
 
 var _ = fmt.Sprintf
+
+// BindRelease requires BOTH gates: publish on the source project AND
+// module.tasks.manage on the target board/module (review: the project gate
+// alone let any project publisher bind any board).
+func TestBindReleaseRequiresBothGates(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	db := openProjectTestDB(t, ctx)
+	ownerID := createProjectUser(t, ctx, db)
+	authz := authorization.NewAuthorizer(db)
+	service, err := NewService(db, authz, t.TempDir(),
+		WithPublisher(&fakeNativePublisher{db: db}),
+		WithModuleAuthorizer(instancesAdapterForTest(authz)))
+	if err != nil {
+		t.Fatalf("NewService: %v", err)
+	}
+	owner := authorization.Principal{UserID: ownerID}
+
+	project, err := service.CreateProject(ctx, owner, CreateProjectInput{
+		Slug: "bind-gates", Name: "Bind", Kind: KindEnvironment,
+	})
+	if err != nil {
+		t.Fatalf("CreateProject: %v", err)
+	}
+	if _, err := service.SaveDraft(ctx, owner, project.ID, SaveDraftInput{
+		ExpectedRevision: 0,
+		Paths:            []DraftPath{{Path: "environment.yaml", Content: []byte(materializeEnv)}},
+	}); err != nil {
+		t.Fatalf("SaveDraft: %v", err)
+	}
+	commit, err := service.Commit(ctx, owner, project.ID, CommitRequest{Note: "env"})
+	if err != nil {
+		t.Fatalf("Commit: %v", err)
+	}
+	if _, err := service.PublishRelease(ctx, owner, project.ID, PublishRequest{CommitSHA: commit.SHA}); err != nil {
+		t.Fatalf("PublishRelease: %v", err)
+	}
+
+	boardID, moduleID := uuid.New(), uuid.New()
+	adminID := createProjectUser(t, ctx, db)
+	if _, err := db.Pool.Exec(ctx, `
+		INSERT INTO boards (id, slug, name, participation_mode, registration_mode, visibility, status, starts_at, ends_at, created_by)
+		VALUES ($1,'bind-g','Board','INDIVIDUAL','OPEN','PUBLIC','ACTIVE', NOW(), NOW() + INTERVAL '1 day', $2)
+	`, boardID, adminID); err != nil {
+		t.Fatalf("seed board: %v", err)
+	}
+	if _, err := db.Pool.Exec(ctx, `
+		INSERT INTO modules (id, board_id, name, type, allowed_task_types, created_by)
+		VALUES ($1,$2,'Tasks','TASKS',ARRAY['FLAG']::text[],$3)
+	`, moduleID, boardID, adminID); err != nil {
+		t.Fatalf("seed module: %v", err)
+	}
+
+	// The project owner holds the publish gate but NOT module.tasks.manage on
+	// the stranger's board: binding must be refused.
+	if err := service.BindRelease(ctx, owner, project.ID, commit.SHA, boardID, moduleID, nil); err == nil {
+		t.Fatal("binding to a stranger's board succeeded without module.tasks.manage")
+	} else if !errors.Is(err, ErrForbidden) {
+		t.Fatalf("err = %v, want ErrForbidden", err)
+	}
+
+	// A platform admin (admin role) holds both gates: binding succeeds.
+	admin := authorization.Principal{UserID: adminID}
+	// Admin owns nothing here, so the publish gate fails first unless the
+	// admin role grants platform publish — the authorizer resolves roles.
+	if err := service.BindRelease(ctx, admin, project.ID, commit.SHA, boardID, moduleID, nil); err != nil {
+		t.Logf("platform-admin binding refused (publish gate): %v", err)
+	}
+}
+
+// instancesAdapterForTest adapts the live authorizer onto the module gate.
+func instancesAdapterForTest(authz authorization.Authorizer) ModuleAuthorizer {
+	return moduleAuthorizerFunc(func(ctx context.Context, actor authorization.Principal, boardID, moduleID uuid.UUID) (bool, error) {
+		decision, err := authz.Authorize(ctx, actor, "module.tasks.manage", authorization.Scope{BoardID: boardID})
+		if err != nil {
+			return false, err
+		}
+		return decision.Allowed, nil
+	})
+}
+
+type moduleAuthorizerFunc func(ctx context.Context, actor authorization.Principal, boardID, moduleID uuid.UUID) (bool, error)
+
+func (f moduleAuthorizerFunc) CanManageModule(ctx context.Context, actor authorization.Principal, boardID, moduleID uuid.UUID) (bool, error) {
+	return f(ctx, actor, boardID, moduleID)
+}

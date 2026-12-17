@@ -239,18 +239,48 @@ func (st *pgStore) insertMaterialization(ctx context.Context, projectID uuid.UUI
 	return nil
 }
 
+// ModuleAuthorizer is the narrow gate for board-side actions: the caller
+// must hold module.tasks.manage on the target board/module. Boot wiring
+// adapts the instances/boards authorization onto it.
+type ModuleAuthorizer interface {
+	CanManageModule(ctx context.Context, actor authorization.Principal, boardID, moduleID uuid.UUID) (bool, error)
+}
+
+// WithModuleAuthorizer wires the board-side gate.
+func WithModuleAuthorizer(a ModuleAuthorizer) Option {
+	return func(s *Service) {
+		if a != nil {
+			s.moduleAuthorizer = a
+		}
+	}
+}
+
 // BindRelease attaches a board module to one exact release with overrides.
+// BOTH gates must pass: publish-grade access on the source project AND
+// module.tasks.manage on the target board/module (review finding: the
+// project-side gate alone let any project publisher bind any board).
 func (s *Service) BindRelease(ctx context.Context, actor authorization.Principal, projectID uuid.UUID, commitSHA string, boardID, moduleID uuid.UUID, overrides map[string]any) error {
 	project, err := s.store.projectByID(ctx, s.store.db.Pool, projectID, false)
 	if err != nil {
 		return err
 	}
-	// Binding is a publish-grade action on the source project.
+	// Gate 1: publish-grade action on the source project.
 	allowed, err := s.canPublish(ctx, actor, project)
 	if err != nil {
 		return err
 	}
 	if !allowed {
+		return ErrForbidden
+	}
+	// Gate 2: manage authorization on the target board/module.
+	if s.moduleAuthorizer == nil {
+		return fmt.Errorf("%w: no module authorizer configured for board binding", ErrValidation)
+	}
+	canManage, err := s.moduleAuthorizer.CanManageModule(ctx, actor, boardID, moduleID)
+	if err != nil {
+		return err
+	}
+	if !canManage {
 		return ErrForbidden
 	}
 	var releaseID uuid.UUID

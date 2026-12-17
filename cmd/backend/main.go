@@ -273,6 +273,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 				}
 			}
 		}
+		options = append(options, project.WithModuleAuthorizer(instances.NewModuleAuthorizerAdapter(authorizer)))
 		projectService, err = project.NewService(db, authorizer, cfg.Projects.RepoRoot, options...)
 		if err != nil {
 			return fmt.Errorf("initialize authoring projects: %w", err)

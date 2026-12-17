@@ -45,6 +45,8 @@ type Service struct {
 	repo      *RepoStore
 	authz     authorization.Authorizer
 	publisher NativeTemplatePublisher
+	// moduleAuthorizer gates board-side binding on the target module.
+	moduleAuthorizer ModuleAuthorizer
 }
 
 // Option customizes the project service.
