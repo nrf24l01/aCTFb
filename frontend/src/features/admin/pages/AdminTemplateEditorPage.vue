@@ -65,7 +65,7 @@ const versionNote = ref('')
 const allowlistError = ref<unknown>(null)
 const allowlistPending = ref(false)
 const revokeTarget = ref<DeploymentTemplateAllowlist | null>(null)
-const allowlistUnavailableReason = ref<'disabled' | 'not-routed' | 'forbidden' | null>(null)
+const allowlistUnavailableReason = ref<'disabled' | 'integrations-disabled' | 'not-routed' | 'forbidden' | null>(null)
 
 const allowlistForm = reactive({
   version: '',
@@ -140,27 +140,55 @@ async function load() {
     if (versions.value.length > 0) allowlistForm.version = versions.value[0].uuid
     takeSnapshot()
     try {
-      const [allowlistResponse, integrationPage] = await Promise.all([
+      // Independent calls: a disabled integrations feature must not hide the
+      // allowlist state behind a misleading "not routed" message.
+      const [allowlistSettled, integrationsSettled] = await Promise.allSettled([
         templatesApi.listAllowlists(templateUuid.value),
         integrationsApi.list(100, 0),
       ])
       if (token !== loadToken) return
-      allowlists.value = allowlistResponse.items
-      integrations.value = integrationPage.items
-    } catch (caught) {
-      if (token !== loadToken) return
-      if (isApiError(caught) && caught.code === 'FEATURE_DISABLED') {
-        allowlistUnavailableReason.value = 'disabled'
-      } else if (isApiError(caught) && caught.status === 403) {
-        allowlistUnavailableReason.value = 'forbidden'
-      } else if (isApiError(caught) && caught.status === 404) {
-        // The allowlist routes are only registered with runtime instances
-        // enabled. A 404 here is reported as "not routed", never as an empty
-        // allowlist and never as a disabled template catalog.
-        allowlistUnavailableReason.value = 'not-routed'
+      let allowlistFailed: unknown = null
+      if (allowlistSettled.status === 'fulfilled') {
+        allowlists.value = allowlistSettled.value.items
       } else {
-        throw caught
+        allowlistFailed = allowlistSettled.reason
       }
+      let integrationsFailed: unknown = null
+      if (integrationsSettled.status === 'fulfilled') {
+        integrations.value = integrationsSettled.value.items
+      } else {
+        integrationsFailed = integrationsSettled.reason
+      }
+      // Attribute each failure to its own reason so the panel explains the
+      // actual cause instead of a guess.
+      if (allowlistFailed !== null) {
+        if (isApiError(allowlistFailed) && allowlistFailed.code === 'FEATURE_DISABLED') {
+          allowlistUnavailableReason.value = 'disabled'
+        } else if (isApiError(allowlistFailed) && allowlistFailed.status === 403) {
+          allowlistUnavailableReason.value = 'forbidden'
+        } else if (isApiError(allowlistFailed) && allowlistFailed.status === 404) {
+          // The allowlist routes are only registered with runtime instances
+          // enabled. A 404 here is reported as "not routed", never as an
+          // empty allowlist and never as a disabled template catalog.
+          allowlistUnavailableReason.value = 'not-routed'
+        } else {
+          throw allowlistFailed
+        }
+      } else if (integrationsFailed !== null) {
+        // Allowlists loaded, but target pickers need integration credentials.
+        if (
+          isApiError(integrationsFailed) &&
+          (integrationsFailed.code === 'FEATURE_DISABLED' || integrationsFailed.status === 404)
+        ) {
+          allowlistUnavailableReason.value = 'integrations-disabled'
+        } else {
+          throw integrationsFailed
+        }
+      }
+    } catch (caught) {
+      // Anything not mapped to an availability reason is a real failure;
+      // surface it through the page error state.
+      throw caught
     }
   } catch (caught) {
     if (token === loadToken) error.value = caught

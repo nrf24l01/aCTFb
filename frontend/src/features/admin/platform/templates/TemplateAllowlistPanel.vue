@@ -20,7 +20,7 @@ import type {
  */
 const props = defineProps<{
   allowlists: DeploymentTemplateAllowlist[]
-  unavailableReason: 'disabled' | 'not-routed' | 'forbidden' | null
+  unavailableReason: 'disabled' | 'integrations-disabled' | 'not-routed' | 'forbidden' | null
   versions: DeploymentTemplateVersion[]
   integrationOptions: IntegrationSummary[]
   pending: boolean
@@ -45,6 +45,9 @@ const unavailableMessage = computed(() => {
   }
   if (props.unavailableReason === 'not-routed') {
     return 'This deployment does not register the allowlist endpoints, so runtime instances are not enabled here. Template authoring stays available without binding.'
+  }
+  if (props.unavailableReason === 'integrations-disabled') {
+    return 'Allowlist targets reference integration credentials, and integrations are disabled on this deployment. Template authoring stays available without binding.'
   }
   return 'Allowlists require runtime instances and integrations, which this deployment reports as disabled. Template authoring stays available without binding.'
 })

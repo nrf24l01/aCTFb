@@ -276,7 +276,9 @@ func errorText(err error) string {
 	}
 	var apiErr *instances.Error
 	if errors.As(err, &apiErr) {
-		return string(apiErr.Code)
+		return apiErr.Error()
 	}
-	return "provider error"
+	// A raw provider/driver failure must never be collapsed to a constant:
+	// the underlying chain is the only diagnostic the operator gets.
+	return err.Error()
 }

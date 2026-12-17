@@ -1734,3 +1734,41 @@ composition unchanged.
 Pre-existing flake note (not a regression): two `internal/access` audience tests fail only under
 the full parallel PostgreSQL sweep; that package is untouched by this branch (empty diff) and
 passes standalone and at package level.
+
+## 2026-12-17/18 — Playwright walkthrough follow-ups (open tasks)
+
+Browser-verified on the dev stack (main @ 894d01f + working tree). Remaining tasks, in order:
+
+### In flight — instance provisioning end-to-end
+- [ ] **Blocked on config, not code**: docker integration needs admin Settings JSON
+  `{"registryAllowlist":["docker.io"],"allowImagePull":true}` — REGISTRY_NOT_ALLOWED otherwise.
+  Then Destroy+Start instance as pwcheck; expect RUNNING + endpoint. Worker error logging was
+  fixed first (errorText collapsed every driver failure to the literal "provider error").
+- [ ] Commit the two verified working-tree fixes: instance-worker error log chain,
+  template-editor allowlist/integrations Promise.allSettled attribution (admin tests 242 PASS).
+
+### Gateway control plane (review rounds 3–4, still open)
+- [ ] **Critical** — gateway identity protocol: `GenerateIdentityKey` discards the private half;
+  `cmd/gateway` persists the PUBLIC key as the identity and the loader then rejects it; the
+  control client sends no client certificate on snapshot/ack/heartbeat while
+  `gatewayctl/routes.go:resolveGateway` requires peer certs; `RegisterControlRoutes` is mounted
+  by no binary. Fix key generation/persistence, TLS client transport, mount the control API on
+  the backend private listener, add an end-to-end enroll→snapshot TLS test.
+- [ ] **Important** — enrollment token race: consumption is two autocommit statements; make it
+  one transaction (`UPDATE ... SET used_at WHERE used_at IS NULL RETURNING` then gateway update).
+- [ ] Minor: wire the wg-gateway reconcile loop to kernel.go ops; `filepath.Base`; Enroll docblock.
+
+### Still-unverified surfaces (browser walkthrough backlog)
+- [ ] Files upload path: task Files tab upload → RustFS presign → draft → attach (stack has
+  files enabled, CLAMAV_REQUIRED=false for this environment).
+- [ ] A+D assignment flow: configure A&D module repositories (assignment repos), create
+  assignment as organizer, participant panel state, personal run with real checker image.
+- [ ] Pentest environment: pentest module currently needs an approved template version bound to
+  the module (INSTANCE_TEMPLATE_NOT_FOUND observed); bind and verify env start + submission.
+- [ ] Rerun frontend Playwright e2e suites (manual MCP walkthrough only this round).
+- [ ] Swagger docs for the newer endpoints (personal A+D, releases, uploads, operations,
+  pentest flags/progress) per `make swagger` (pinned go-swagger v0.36.7).
+
+### Environmental / owner-gated (unchanged)
+- [ ] Proxmox pair (A10/A18) — BLOCKED on owner host.
+- [ ] GHCR release images, browser captures/WCAG audit — owner/CI.
