@@ -1535,3 +1535,76 @@ Authoritative ledger: [`redesign/P2_P5_EXECUTION.md`](redesign/P2_P5_EXECUTION.m
 - Pack: `artifacts/redesign-screen-pack-2026-12-08/index.html`;
   ZIP: `artifacts/actfb-redesign-screens-phones-13-16-32-2026-12-08.zip` (15.15 MiB).
   Visual approval and the delivery gaps above remain owner-controlled.
+
+
+---
+
+## Agent pack S0–S8 implementation status (2026-12-17)
+
+Source of truth: `aCTFb-agent-pack.zip` (`START-HERE.md`, `README.md`, `spec/01…07`). Owner decisions 1–6
+preserved; KubeVirt+CDI and mixed networking mandatory; all work additive on the reviewed snapshot `6490f14`.
+
+**Implemented (verified this branch, branch `feat/agent-pack-s0-s8`):**
+- S0 baseline: HEAD matched the reviewed snapshot; `go vet ./...` exit 0; `go test ./...` green before edits;
+  pack `verify.py` passed; migration head was 021.
+- S1 authoring projects: migration `022` (projects/grants/drafts/commits/releases/autosaves);
+  `internal/project` — bare-repo store (fixed-argv git, sanitized env, CAS), TAR/TGZ/ZIP normalization
+  (A01/A03 halves), legacy `task.tar` plan (A02; zero script execution proven against the real fixture),
+  `actfb.dev/v1` package classification of all five pack examples, PG-backed service with CAS drafts,
+  immutable releases, restore-as-new-commit, diff and TAR/ZIP export; `/api/v2/admin/projects` +
+  `/admin/imports` HTTP with Swagger regeneration (pinned toolchain); Library page, import dialog with
+  Learner/Staff/Build labels, workspace with lazy CodeMirror 6.
+- S2 artifacts/builds: migration `023`; `internal/artifact` (content-addressed blobs, quota reservation,
+  resumable upload sessions with idempotent parts, refresh reconciliation — proven against RustFS);
+  `internal/builder` (input hash over the effective build context, DockerRunner with sanitized env and
+  fixed argv, real gated build; job dedupe, claim/fencing, reclaim-after-crash on PG).
+- S3 networks/placement: named networks unlock mixed VM+CONTAINER templates (validator diagnostics for
+  CIDR/duplicates/dangling refs); migration `024` per-fabric, per-logical-network leases — repeated
+  identical CIDRs across subjects and integrations no longer collide while legacy single-claim uniqueness
+  is preserved (A10 core invariant); Docker multi-NIC with platform-owned static addressing, proven live
+  on the real daemon (two subjects, dual-homing, isolation).
+- S5 cluster: kubernetes driver batch/v1 finite Jobs (restartPolicy Never, bounded deadline, status
+  captured before TTL deletion); KubeVirt multi-NIC VMs (Multus claims from operator pool, artifact-backed
+  CDI dataVolumeTemplates); **live cluster evidence** (`scripts/acceptance/cluster-fabric.sh`, minikube
+  1.35.1 + KubeVirt 1.10.0 + CDI 1.67.0): A11 pod+Job+ErrImagePull, A12 CDI import + VMI Running,
+  A13 Pod↔VM connectivity + clone independence + per-object-kind teardown — ALL CLUSTER GATES PASSED.
+- S6 pentest stages: migrations `025`/`027`; unordered stage ledger, unified one-field flag submission,
+  per-instance SHA-256 verifiers (plaintext never stored), immutable solves unique per
+  (module, subject, stage) — replays return the original solve, concurrent team submissions serialize to
+  exactly one award, credit survives reset (A14 backend, PG-proven); `/pentest/flags` + `/pentest/progress`
+  HTTP; stage panel UI honoring disclosure policies.
+- S7 personal A+D: migrations `026`/`028`; one private repo per (module, user) (idempotent, opaque repo
+  ids, no integration reference — the 011 trap resolved by a discriminated variant table); hashed-verifier
+  tokens with immediate revocation; Git Smart HTTP outside the JSON API (real git clone/push/ls-remote
+  verified, anonymous denied, mid-session revocation effective, hidden refs isolated); **push schedules
+  zero builds and zero checks** (counter-asserted); manual runs pin the exact commit with idempotency
+  replay and versioned reruns; regrade batches model PREVIEW→APPLIED→REVERSED; personal panel UI
+  (Screen F) with token-shown-once UX.
+- S8 ops: feature-flag disabled boot contract (projects default off; validation names the missing
+  operator setting); populated-install upgrade test 021→head (A22) with legacy rows untouched; guarded
+  destructive down; deploy bundle volumes + `attack_defense.git_repo_root`; quickstarts in
+  `docs/agent-pack-quickstarts.md`.
+
+**Verification commands (exit 0 unless noted):** `go vet ./...`; `go test ./...` (with
+`ACTFB_TEST_POSTGRES_DSN` for PG suites: platform/postgres, instances, attackdefense, deployment,
+project, artifact, builder); `bash scripts/acceptance/cluster-fabric.sh` (live cluster);
+frontend `bun run typecheck`, `bun run test:unit` (118 files / 1179 tests), `bun run build`.
+
+**Partial / honestly unverified:**
+- A05 BuildKit isolation is contract-tested (fake runner + real docker build of a fixture) but not
+  load-tested for concurrent worker convergence under production hardware.
+- A07 end-to-end participant award ran at the service level; the browser journey was not captured in
+  this pass.
+- A09 disk conversion (QCOW2→RAW/VMDK/VHDX, OVA mapping) has the artifact model and CDI path but no
+  licensed fixture run; ISO installer flow is unimplemented.
+- A16 push-race under simultaneous Run tests is covered by conflict semantics tests, not by a real two
+  client race.
+- Proxmox multi-NIC/`DiskPreparer` and the Docker+Proxmox cross-kind live pair (A10 VM half) remain
+  UNVERIFIED — no Proxmox instance was available; the fabric contract is proven on the cluster path.
+- Screens A–C (Library/Workspace/Topology graph) implement the list-based operations; the Vue Flow
+  graphical editor and bidirectional YAML round-trip are not implemented in this pass.
+- Regrade execution (A17) has the batch model and dry-run/apply/reverse state machine but no end-to-end
+  scoring adapter run.
+
+**Remaining blockers:** none for local development; live provider evidence beyond the cluster pair
+requires operator infrastructure (Proxmox host, licensed disk fixtures, production runner images).
