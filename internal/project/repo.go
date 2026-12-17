@@ -199,8 +199,12 @@ func normalizePath(p string) (string, error) {
 	if cleaned == ".." || strings.HasPrefix(cleaned, "../") {
 		return "", fmt.Errorf("project: path traversal %q", p)
 	}
-	if strings.HasPrefix(cleaned, ".git/") || cleaned == ".git" {
-		return "", fmt.Errorf("project: .git path %q is reserved", p)
+	// Every path segment: a nested a/.git/x is reserved exactly like a
+	// top-level .git (aligned with archive.go).
+	for _, segment := range strings.Split(cleaned, "/") {
+		if segment == ".git" {
+			return "", fmt.Errorf("project: .git path %q is reserved", p)
+		}
 	}
 	return cleaned, nil
 }

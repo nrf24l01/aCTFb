@@ -138,7 +138,7 @@ func (s *Service) SubmitStageFlag(ctx context.Context, actor authorization.Princ
 		return nil, err
 	}
 
-	solve, err := s.store.recordStageSolve(ctx, moduleID, subjectType, subjectID, input.Flag, input.IdempotencyKey, actor.UserID)
+	solve, err := s.store.recordStageSolve(ctx, moduleID, subjectType, subjectID, input.Flag, actor.UserID)
 	if err != nil {
 		return nil, err
 	}

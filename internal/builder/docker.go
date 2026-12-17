@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/nrf24l01/actfb/internal/project"
 )
 
 // RunnerOptions bounds one build: CPU, memory and wall clock come from the
@@ -89,6 +91,12 @@ func (r *DockerRunner) Build(ctx context.Context, request BuildRequest) (*BuildR
 	if dockerfilePath == "" {
 		dockerfilePath = "Dockerfile"
 	}
+	// The staged layout is the ONLY input the builder sees: a recipe pointing
+	// --file outside the context (absolute, traversal, or absent) is refused
+	// before any docker call (review minor).
+	if err := validateDockerfilePath(dockerfilePath, effective); err != nil {
+		return nil, err
+	}
 
 	// Fixed argv build. No shell, no interpolation, pinned platform, no
 	// network-requiring extras beyond base-image pulls, bounded by ctx.
@@ -133,6 +141,19 @@ func (r *DockerRunner) Build(ctx context.Context, request BuildRequest) (*BuildR
 		LogsTail:   logTail,
 		DurationMS: time.Since(startOf(buildCtx)).Milliseconds(),
 	}, nil
+}
+
+// validateDockerfilePath refuses Dockerfile references outside the staged
+// context. Nested .git paths are rejected like everywhere else in the pack.
+func validateDockerfilePath(path string, staged map[string]project.CommitFile) error {
+	clean := filepath.Clean(strings.TrimPrefix(path, "./"))
+	if strings.HasPrefix(clean, "/") || strings.Contains(clean, "\\") || clean == ".." || strings.HasPrefix(clean, "../") {
+		return fmt.Errorf("builder: dockerfile %q must be a relative path inside the build context", path)
+	}
+	if _, ok := staged[clean]; !ok {
+		return fmt.Errorf("builder: dockerfile %q is not part of the staged build context", path)
+	}
+	return nil
 }
 
 // startOf recovers the start time indirectly (duration uses ctx deadline).

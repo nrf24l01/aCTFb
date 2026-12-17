@@ -644,6 +644,22 @@ func mapKeys(tree map[string]CommitFile) map[string]bool {
 	return out
 }
 
+// canPublish reports owner or PUBLISH-level grant; EDIT alone never mints
+// immutable releases (review minor: GrantPublish was defined but unchecked).
+func (s *Service) canPublish(ctx context.Context, actor authorization.Principal, project *Project) (bool, error) {
+	if actor.UserID == uuid.Nil {
+		return false, nil
+	}
+	if actor.UserID == project.OwnerID {
+		return true, nil
+	}
+	level, err := s.store.grantLevelFor(ctx, s.store.db.Pool, project.ID, actor.UserID)
+	if err != nil {
+		return false, err
+	}
+	return grantRank(level) >= grantRank(GrantPublish), nil
+}
+
 // PublishRelease publishes one commit as the next immutable release.
 // Republishing an already-published commit returns the existing release.
 func (s *Service) PublishRelease(ctx context.Context, actor authorization.Principal, projectID uuid.UUID, request PublishRequest) (*Release, error) {
@@ -651,7 +667,7 @@ func (s *Service) PublishRelease(ctx context.Context, actor authorization.Princi
 	if err != nil {
 		return nil, err
 	}
-	allowed, err := s.canEdit(ctx, actor, project)
+	allowed, err := s.canPublish(ctx, actor, project)
 	if err != nil {
 		return nil, err
 	}
@@ -672,6 +688,12 @@ func (s *Service) PublishRelease(ctx context.Context, actor authorization.Princi
 		return nil, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	// Serialize concurrent publishes of DIFFERENT commits onto the same
+	// project: MAX+1 without a lock lets two racers mint the same version and
+	// the loser surfaces a spurious conflict (review minor).
+	if _, err := tx.Exec(ctx, `SELECT id FROM projects WHERE id = $1 FOR UPDATE`, projectID); err != nil {
+		return nil, err
+	}
 	version, err := s.store.nextReleaseVersion(ctx, tx, projectID)
 	if err != nil {
 		return nil, err

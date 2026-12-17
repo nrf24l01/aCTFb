@@ -97,7 +97,7 @@ func (st *store) upsertPentestStages(ctx context.Context, moduleID uuid.UUID, st
 // the module and records the immutable solve. Concurrent submissions of the
 // same flag serialize on the unique (module, subject, stage) index: the first
 // wins, replays return the original solve without a second award.
-func (st *store) recordStageSolve(ctx context.Context, moduleID uuid.UUID, subjectType string, subjectID uuid.UUID, flag, idempotencyKey string, actor uuid.UUID) (*StageSolve, error) {
+func (st *store) recordStageSolve(ctx context.Context, moduleID uuid.UUID, subjectType string, subjectID uuid.UUID, flag string, actor uuid.UUID) (*StageSolve, error) {
 	if st == nil || st.db == nil || st.db.Pool == nil {
 		return nil, instanceError(CodeValidationFailed, "no database configured", 500)
 	}
