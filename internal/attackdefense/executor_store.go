@@ -312,12 +312,16 @@ func extractTarTo(dest string, r io.Reader) (int, error) {
 		}
 		entries++
 		target := filepath.Join(dest, filepath.FromSlash(name))
-		if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
+		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 			return entries, err
 		}
-		mode := os.FileMode(0o600)
+		// Preserve the archive's read/execute semantics: the checker container
+		// reads the checkout as an unprivileged user, so files must stay
+		// world-readable (and executable when committed as such). Dangerous
+		// bits (setuid/setgid/sticky, group+world write) are stripped.
+		mode := os.FileMode(0o644)
 		if header.Mode&0o100 != 0 {
-			mode = 0o700
+			mode = 0o755
 		}
 		file, err := os.OpenFile(target, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, mode)
 		if err != nil {
