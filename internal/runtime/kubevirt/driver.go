@@ -265,6 +265,16 @@ func (d *Driver) Apply(ctx context.Context, target runtime.Target, desired deplo
 }
 
 func (d *Driver) buildVM(ctx context.Context, client *k8s.Client, settings Settings, name string, labels map[string]string, desired deployment.Node, workload WorkloadOptions, material *runtime.Material) (map[string]any, error) {
+	return d.buildVMNamed(ctx, client, settings, name, labels, desired, workload, material, nil)
+}
+
+// buildVMNamed is the multi-NIC form: allocation.Networks carries one claim
+// per logical network. The first claim is the default pod/masquerade plane;
+// later claims become named secondary networks attached via the operator's
+// NetworkAttachmentDefinition pool (Multus), matched to KubeVirt networks by
+// the logical claim key. Client may be nil only when the caller has already
+// provisioned cloud-init material out of band (pure construction tests).
+func (d *Driver) buildVMNamed(ctx context.Context, client *k8s.Client, settings Settings, name string, labels map[string]string, desired deployment.Node, workload WorkloadOptions, material *runtime.Material, allocation *runtime.Allocation) (map[string]any, error) {
 	sourcePVC, ok := settings.VMImageMap[desired.Source.Ref]
 	if !ok {
 		return nil, &runtime.CapabilityError{Driver: d.Name(), Capability: "source", Detail: "logical VM image is not approved"}
@@ -333,16 +343,78 @@ func (d *Driver) buildVM(ctx context.Context, client *k8s.Client, settings Setti
 						},
 						"devices": map[string]any{
 							"disks":      disks,
-							"interfaces": []any{map[string]any{"name": "default", "masquerade": map[string]any{}}},
+							"interfaces": buildVMInterfaces(allocation, workload),
 						},
 					},
-					"networks": []any{map[string]any{"name": "default", "pod": map[string]any{}}},
+					"networks": buildVMNetworks(allocation),
 					"volumes":  volumes,
 				},
 			},
 		},
 	}
 	return vm, nil
+}
+
+// buildVMInterfaces maps the allocation claims onto KubeVirt interfaces. The
+// first claim is the default masquerade plane; additional claims become
+// named secondary interfaces (Multus bridge/macvtap via the operator pool).
+func buildVMInterfaces(allocation *runtime.Allocation, workload WorkloadOptions) []any {
+	if allocation == nil || len(allocation.Networks) <= 1 {
+		interfaces := []any{map[string]any{"name": "default", "masquerade": map[string]any{}}}
+		return interfaces
+	}
+	interfaces := []any{}
+	for index, claim := range allocation.Networks {
+		name := networkInterfaceName(claim.Key, index)
+		if index == 0 {
+			interfaces = append(interfaces, map[string]any{"name": name, "masquerade": map[string]any{}})
+			continue
+		}
+		// Secondary attachment through the operator-approved pool; the
+		// NetworkAttachmentDefinition name comes from the trusted claim, never
+		// from the manifest.
+		interfaces = append(interfaces, map[string]any{
+			"name":  name,
+			"bridge": map[string]any{},
+		})
+	}
+	return interfaces
+}
+
+// buildVMNetworks maps the allocation claims onto KubeVirt networks.
+func buildVMNetworks(allocation *runtime.Allocation) []any {
+	if allocation == nil || len(allocation.Networks) <= 1 {
+		return []any{map[string]any{"name": "default", "pod": map[string]any{}}}
+	}
+	networks := []any{}
+	for index, claim := range allocation.Networks {
+		name := networkInterfaceName(claim.Key, index)
+		if index == 0 {
+			networks = append(networks, map[string]any{"name": name, "pod": map[string]any{}})
+			continue
+		}
+		networks = append(networks, map[string]any{
+			"name": name,
+			"multus": map[string]any{
+				"networkName": multusNADName(claim),
+			},
+		})
+	}
+	return networks
+}
+
+// networkInterfaceName builds a stable per-claim interface name.
+func networkInterfaceName(key string, index int) string {
+	if index == 0 {
+		return "default"
+	}
+	return runtime.SanitizeName("net", key)
+}
+
+// multusNADName derives the operator pool's attachment definition for one
+// fabric-scoped claim.
+func multusNADName(claim runtime.NetworkClaim) string {
+	return runtime.SanitizeName("actfb-nad", claim.Fabric, claim.Key)
 }
 
 func (d *Driver) ensureVM(ctx context.Context, client *k8s.Client, namespace, name string, vm map[string]any) error {
