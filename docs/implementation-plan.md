@@ -1643,3 +1643,42 @@ with regression tests, plus every actionable minor:
 Also corrected honestly: **S3-T3 (placement profiles) was not implemented** — its plan checkbox is
 back to open; the fabric identity is carried per-integration in the trusted network pool instead,
 which is the seam the placement-profile picker will consume when implemented.
+
+
+### Agent pack continuation slice (2026-12-17, "do it all")
+
+The remaining independent scope after the first review pass, with the second review's findings fixed:
+
+- **Keystone compile + materialization (A07/A18 path)**: `internal/pkgcompose` compiles
+  actfb.dev/v1 environments into native actfb.dev/v1alpha1 manifests (context-digest-pinned image
+  refs, declared-endpoint-only exposure, flag/stage validation, library/vm-disk refs reported as
+  unresolved — never dropped). Migration 029 pins (release, kind) → immutable native versions;
+  `MaterializeRelease`/`BindRelease` advance one reserved `mat-<uuid8>-<kind>` template's version
+  instead of forking. Publishing a release can now reach board tasks through the existing instance
+  flow. Fixed a real pkgyaml parser bug the pentest fixture exposed (consecutive flow-map items).
+- **Personal A+D complete surface**: HTTP routes with starter provisioning into a real bare repo
+  (compensating cleanup), one-time tokens, run dispatch with stale-commit conflicts, attempts —
+  behind `resolvePersonalModule` (ATTACK_DEFENSE kind, no legacy external assignments, participant +
+  audience gate) so no module id is reachable by an unauthorized caller.
+- **uploads/artifacts + operations HTTP adapters**: resumable multipart with server-clamped kind
+  quotas and pre-allocation size sums; operations ledger read/cancel scoped to owner or staff.
+- **Compose (A06)**: bounded parser (unsupported keys listed, interpolation refused) + expansion into
+  compiled components; the pack fixture compiles and passes the native validator.
+- **Regrades (A17)**: dry-run deltas (+50/-40 proven), exactly-once apply, replay no-op, exact
+  reversal from the audit trail, staff-gated, HTTP surface.
+- **Disks (A09)**: content-identified inspection (QCOW2/VMDK/VHDX/ISO; RAW declared-only; sparse
+  overcommit rejected) with bounded header reads, and CDI DataVolume rendering from verified
+  digests. Conversion to RAW/VHDX targets and the ISO installer flow remain unimplemented.
+- **Backup (A21)**: GC dry-run reachability against the real schema (archives release roots;
+  live dependencies retained) and restore-manifest consistency verification.
+
+Second review round (delta `97c5943..2a05bbb`) found Important A/B/C + five minors; all fixed:
+the personal-route module gate (also found independently), the materialization slug identity
+(package slugs are per-owner unique — reserved `mat-` namespace + slug forced into the model),
+upload quota ceilings + pre-allocation caps, reconcile actor scoping, regrade reversal fail-loud,
+pkgyaml indent cap, diskimage bounded reads, and the BindRelease dual gate (project publish +
+`module.tasks.manage` via the new ModuleAuthorizer port).
+
+Still open: Proxmox half of A10/A18 (BLOCKED on the host), disk format conversion + ISO installer
+(A09), build-worker binary consuming the builder library, release-image rebuild verification
+(A22 images), real-browser capture of the new journeys, WCAG certification.
