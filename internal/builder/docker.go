@@ -98,6 +98,7 @@ func (r *DockerRunner) Build(ctx context.Context, request BuildRequest) (*BuildR
 		return nil, err
 	}
 
+	startedAt := time.Now()
 	// Fixed argv build. No shell, no interpolation, pinned platform, no
 	// network-requiring extras beyond base-image pulls, bounded by ctx.
 	args := []string{
@@ -139,7 +140,7 @@ func (r *DockerRunner) Build(ctx context.Context, request BuildRequest) (*BuildR
 		ImageID:    parseImageID(string(imageID)),
 		Platform:   firstNonEmpty(r.options.Platform, request.Platform),
 		LogsTail:   logTail,
-		DurationMS: time.Since(startOf(buildCtx)).Milliseconds(),
+		DurationMS: time.Since(startedAt).Milliseconds(),
 	}, nil
 }
 
@@ -154,15 +155,6 @@ func validateDockerfilePath(path string, staged map[string]project.CommitFile) e
 		return fmt.Errorf("builder: dockerfile %q is not part of the staged build context", path)
 	}
 	return nil
-}
-
-// startOf recovers the start time indirectly (duration uses ctx deadline).
-func startOf(ctx context.Context) time.Time {
-	if deadline, ok := ctx.Deadline(); ok {
-		// Approximate the start as deadline minus the configured timeout.
-		return deadline.Add(-10 * time.Minute)
-	}
-	return time.Now()
 }
 
 // firstNonEmpty returns the first non-empty string.
