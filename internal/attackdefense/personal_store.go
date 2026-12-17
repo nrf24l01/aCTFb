@@ -159,12 +159,17 @@ func (st *Store) insertPersonalAttempt(ctx context.Context, assignment *Personal
 		return nil, fmt.Errorf("attackdefense: attempt lookup: %w", err)
 	}
 
-	// Fresh dispatch: attempt_no = count + 1 under a row lock on the assignment.
+	// Fresh dispatch: attempt_no = count + 1. The assignment row lock
+	// serializes distinct-key racers (review Important 3); the idempotency
+	// unique index handles same-key races.
 	tx, err := st.db.Pool.Begin(ctx)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `SELECT id FROM ad_personal_assignments WHERE id = $1 FOR UPDATE`, assignment.ID); err != nil {
+		return nil, err
+	}
 	var attemptNo int
 	if err := tx.QueryRow(ctx, `
 		SELECT COALESCE(MAX(attempt_no), 0) + 1 FROM ad_run_attempts WHERE assignment_id = $1
