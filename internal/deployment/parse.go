@@ -83,6 +83,17 @@ func ParseManifest(data []byte) (*Template, []Finding) {
 	if err := strict.Decode(&trailing); err != io.EOF {
 		return nil, []Finding{errorFinding("manifest", "YAML_INVALID", "manifest must contain exactly one document")}
 	}
+	// Canonical endpoint protocol form. The runtime endpoint contract is
+	// lowercase (tcp/http/https) while template validation accepted
+	// case-insensitive spellings; normalize once at ingestion so a manifest
+	// that publishes cleanly cannot fail later at provisioning with
+	// ENDPOINT_PROTOCOL_UNSUPPORTED.
+	for nodeIndex := range template.Nodes {
+		for endpointIndex := range template.Nodes[nodeIndex].Endpoints {
+			template.Nodes[nodeIndex].Endpoints[endpointIndex].Protocol =
+				strings.ToLower(template.Nodes[nodeIndex].Endpoints[endpointIndex].Protocol)
+		}
+	}
 	return &template, findings
 }
 
