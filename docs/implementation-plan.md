@@ -1608,3 +1608,38 @@ frontend `bun run typecheck`, `bun run test:unit` (118 files / 1179 tests), `bun
 
 **Remaining blockers:** none for local development; live provider evidence beyond the cluster pair
 requires operator infrastructure (Proxmox host, licensed disk fixtures, production runner images).
+
+
+### Agent pack review pass (2026-12-17, second round)
+
+An independent review of the branch found two Critical and five Important defects; all are fixed
+with regression tests, plus every actionable minor:
+
+- **Critical — HEAD did not compile**: `internal/project/http/staging.go` was never committed.
+  Fixed; proven by building a clean worktree export of HEAD.
+- **Critical — Git Smart HTTP dead in production**: the adapter stripped `/git` so the backend's
+  own `/git/r/` gate 404'd every request; tests had mounted the backend directly. Fixed and pinned
+  with an adapter-level test at the exact wired composition.
+- **Important — attempt numbering race** (no row lock despite the comment): concurrent dispatches
+  with different keys could share an attempt_no. Fixed with `FOR UPDATE`; six-racer test proves
+  contiguous numbering.
+- **Important — RestoreCommit merged instead of replacing** and recorded a digest that did not
+  match the committed tree. Fixed to exact replacement under the same project row lock; test pins
+  removal of later files, digest equality and an empty diff against the source commit.
+- **Important — named-network semantics were silently dropped at provisioning** (validation-only).
+  Now wired end to end: the operator's `network.fabric` identity (validated slug, never manifest
+  input) drives one fabric-scoped lease per manifest network per integration, `allocation()` fans
+  all live claims into `Allocation.Networks`, the KubeVirt builder and the Kubernetes pod
+  annotation consume them through a shared `runtime.MultusNADName` derivation, and a start on an
+  integration without a fabric fails loudly (422 with guidance, zero leaked leases). PG tests
+  cover the start flow and the refusal.
+- **Important — per-instance Docker networks leaked on destroy** (address-pool exhaustion).
+  Destroy now reclaims every instance-owned network; real-docker test with three networks.
+- **Important — unbounded request bodies** in six new project handlers; all bounded.
+- Minors: fake `FinishedAt` metadata, publish version race + unused `GrantPublish` gate, builder
+  Dockerfile-path escape + wrong duration reporting, nested `.git` acceptance, unused parameter,
+  artifact session ownership/lifecycle checks, per-run-unique artifact test payloads.
+
+Also corrected honestly: **S3-T3 (placement profiles) was not implemented** — its plan checkbox is
+back to open; the fabric identity is carried per-integration in the trusted network pool instead,
+which is the seam the placement-profile picker will consume when implemented.
