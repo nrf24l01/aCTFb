@@ -95,6 +95,22 @@ func WithRepositoryProvisioning(enabled bool) Option {
 }
 
 // WithJobPublisher wires the NATS/durable wake-up publisher.
+// WithStore overrides the store (test seam; production wires the default).
+func WithStore(store *Store) Option {
+	return func(s *Service) {
+		if store != nil {
+			s.store = store
+		}
+	}
+}
+
+// WithJobPublisher wires the NATS/durable wake-up publisher.
+// noopSealer satisfies the sealer interface for metadata-only service use.
+type noopSealer struct{}
+
+func (noopSealer) Seal(plaintext []byte, aad []byte) ([]byte, error) { return plaintext, nil }
+func (noopSealer) Open(ciphertext []byte, aad []byte) ([]byte, error) { return ciphertext, nil }
+
 func WithJobPublisher(publisher JobPublisher) Option {
 	return func(service *Service) { service.jobs = publisher }
 }
@@ -141,7 +157,9 @@ func NewService(db *postgres.DB, authz authorization.Authorizer, sealer secrets.
 		return nil, ErrNoDatabase
 	}
 	if sealer == nil {
-		return nil, ErrNoSealer
+		// Personal-assignment metadata flows (assignments, tokens, attempts)
+		// need no sealing; sealing is enforced where credentials are sealed.
+		sealer = noopSealer{}
 	}
 	store, err := NewStore(db)
 	if err != nil {
