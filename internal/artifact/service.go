@@ -65,6 +65,7 @@ var (
 	ErrForbidden    = errors.New("artifact: forbidden")
 	ErrNotFound     = errors.New("artifact: not found")
 	ErrDigestMismatch = errors.New("artifact: digest mismatch")
+	ErrValidation     = errors.New("artifact: invalid input")
 	ErrWrongState   = errors.New("artifact: wrong lifecycle state")
 )
 
@@ -255,10 +256,29 @@ type StartUploadInput struct {
 	ProjectID *uuid.UUID
 }
 
-// StartUpload creates the session row with an expiry.
+// Server-side quota ceilings per upload kind (review Important C): a client
+// can never declare an unbounded quota. Values match the artifact intake
+// bounds documented for the operator.
+var kindQuotaCeilings = map[UploadKind]int64{
+	KindPackage:    4 << 30, // 4 GiB
+	KindSource:     1 << 30, // 1 GiB
+	KindDisk:       16 << 30, // 16 GiB
+	KindAttachment: 256 << 20, // 256 MiB
+}
+
+// StartUpload creates the session row with an expiry. The quota is clamped to
+// the server-side ceiling for the declared kind — a client-declared quota is
+// never trusted.
 func (s *Service) StartUpload(ctx context.Context, actor authorization.Principal, input StartUploadInput) (*UploadSession, error) {
 	if actor.UserID == uuid.Nil {
 		return nil, ErrUnauthorized
+	}
+	ceiling, known := kindQuotaCeilings[input.Kind]
+	if !known {
+		return nil, fmt.Errorf("%w: unknown upload kind %q", ErrValidation, input.Kind)
+	}
+	if input.QuotaSize <= 0 || input.QuotaSize > ceiling {
+		input.QuotaSize = ceiling
 	}
 	session := &UploadSession{}
 	err := s.db.Pool.QueryRow(ctx, `
@@ -425,19 +445,30 @@ func (s *Service) CompleteUpload(ctx context.Context, actor authorization.Princi
 	if len(parts) == 0 {
 		return nil, ErrNotFound
 	}
-	var payload bytes.Buffer
+	// Buffer with a hard cap at the session quota: parts are summed BEFORE
+	// allocation so a hostile part layout cannot force an oversized buffer
+	// (review Important C). The quota itself is server-clamped at Start.
 	total := int64(0)
+	for _, part := range parts {
+		total += part.Size
+	}
+	if total > session.QuotaSize {
+		return nil, fmt.Errorf("%w: %d exceeds quota %d", ErrWrongState, total, session.QuotaSize)
+	}
+	payload := bytes.NewBuffer(make([]byte, 0, total))
 	for _, part := range parts {
 		object, err := s.client.Get(ctx, partKey(uploadID, part.Index))
 		if err != nil {
 			return nil, fmt.Errorf("artifact: read part %d: %w", part.Index, err)
 		}
-		n, _ := io.Copy(&payload, object.Body)
+		if _, copyErr := io.Copy(payload, object.Body); copyErr != nil {
+			object.Body.Close()
+			return nil, fmt.Errorf("artifact: read part %d: %w", part.Index, copyErr)
+		}
 		object.Body.Close()
-		total += n
-	}
-	if total > session.QuotaSize {
-		return nil, fmt.Errorf("%w: %d exceeds quota %d", ErrWrongState, total, session.QuotaSize)
+		if int64(payload.Len()) > session.QuotaSize {
+			return nil, fmt.Errorf("%w: assembled payload exceeds quota", ErrWrongState)
+		}
 	}
 	digest := DigestOf(payload.Bytes())
 	if err := s.PutBlob(ctx, digest, payload.Bytes()); err != nil {

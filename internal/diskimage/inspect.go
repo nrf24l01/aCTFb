@@ -1,9 +1,11 @@
 package diskimage
 
 import (
+	"bytes"
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"io"
 	"strings"
 )
 
@@ -37,11 +39,42 @@ type Info struct {
 	ClusterBits int
 }
 
-// Inspect identifies one disk image from its leading bytes and reports the
-// physical (stored) and virtual (guest-visible) sizes. RAW requires explicit
-// selection because its format identification is weak (spec §02) — Inspect
-// reports RAW only when the caller declares it.
+// headerReadBytes is the bounded header window Inspect needs (the ISO PVD
+// lives at 0x8000-0x8050; QCOW2/VMDK/VHDX headers are in the first KiB).
+const headerReadBytes = 0x8060
+
+// InspectFromReader identifies one disk image from a bounded header read and
+// reports the physical (stored, from the reported size) and virtual
+// (guest-visible) sizes. RAW requires explicit selection because its format
+// identification is weak (spec §02). The reader never buffers the whole
+// image — a production disk can be terabytes (review minor).
+func InspectFromReader(r io.Reader, declared Format, physicalBytes int64) (*Info, error) {
+	header := make([]byte, headerReadBytes)
+	read, err := io.ReadFull(r, header)
+	if err != nil && err != io.ErrUnexpectedEOF {
+		return nil, fmt.Errorf("diskimage: header read: %w", err)
+	}
+	header = header[:read]
+	info, err := inspectHeader(header, declared)
+	if err != nil {
+		return nil, err
+	}
+	info.PhysicalBytes = physicalBytes
+	return info, nil
+}
+
+// Inspect identifies one disk image from in-memory bytes. Convenience wrapper
+// over InspectFromReader for small payloads (fixtures, test inputs).
 func Inspect(data []byte, declared Format) (*Info, error) {
+	info, err := InspectFromReader(bytes.NewReader(data), declared, int64(len(data)))
+	if err != nil {
+		return nil, err
+	}
+	return info, nil
+}
+
+// inspectHeader classifies the bounded header window.
+func inspectHeader(data []byte, declared Format) (*Info, error) {
 	info := &Info{Format: FormatUnknown, PhysicalBytes: int64(len(data))}
 	if len(data) >= 8 && binary.BigEndian.Uint32(data[0:4]) == qcow2Magic {
 		info.Format = FormatQCOW2

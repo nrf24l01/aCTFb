@@ -98,6 +98,7 @@ func parseYAMLMap(text string) (*minimalYAMLValue, []Diagnostic, error) {
 		stack = append(stack, frame{indent: indent, node: child})
 	}
 
+	maxIndent := 64
 	for i, raw := range strings.Split(text, "\n") {
 		lineNo := i + 1
 		line := strings.TrimRight(raw, "\r")
@@ -106,6 +107,9 @@ func parseYAMLMap(text string) (*minimalYAMLValue, []Diagnostic, error) {
 			continue
 		}
 		indent := len(line) - len(strings.TrimLeft(line, " "))
+		if indent > maxIndent {
+			return nil, diags, fmt.Errorf("pkgyaml: indentation depth %d exceeds %d at line %d", indent, maxIndent, lineNo)
+		}
 
 		// Pop frames until the current indent sits inside the innermost frame
 		// with a smaller indent.

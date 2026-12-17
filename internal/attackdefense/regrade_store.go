@@ -156,10 +156,16 @@ func (st *Store) reverseRegradeBatch(ctx context.Context, actor uuid.UUID, batch
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	for _, delta := range payload.Deltas {
-		if _, err := tx.Exec(ctx, `
+		tag, err := tx.Exec(ctx, `
 			UPDATE ad_awards SET points = $3 WHERE id = $1 AND points = $2
-		`, delta.AwardID, delta.NewPoints, delta.OldPoints); err != nil {
+		`, delta.AwardID, delta.NewPoints, delta.OldPoints)
+		if err != nil {
 			return fmt.Errorf("attackdefense: regrade reverse: %w", err)
+		}
+		// Fail-loud: a later batch may have re-corrected this award, in which
+		// case a silent no-op would misrepresent the reversal as complete.
+		if tag.RowsAffected() == 0 {
+			return fmt.Errorf("%w: award %s no longer holds the batched points %d; a later regrade overlaps this batch", ErrValidation, delta.AwardID, delta.NewPoints)
 		}
 	}
 	if _, err := tx.Exec(ctx, `

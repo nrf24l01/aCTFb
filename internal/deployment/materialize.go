@@ -3,6 +3,7 @@ package deployment
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/google/uuid"
 
@@ -27,15 +28,22 @@ func NewMaterializationPublisher(service *Service) *MaterializationPublisher {
 }
 
 // CreateTemplateNative creates a native template whose draft is the compiled
-// manifest (normalized to the canonical YAML form). The slug is derived from
-// the project materialization and stays stable across releases of the same
-// project+kind, so re-publishing advances the version rather than forking a
-// second template.
+// manifest (normalized to the canonical YAML form). The materialization slug
+// is written INTO the parsed model so create/lookup/replace agree on one
+// slug and the publish-time metadata check passes (review Important B: the
+// package slug is per-owner unique only and must never decide the native
+// template identity). The slug argument embeds a project-UUID component so
+// two projects with the same slug can never collide on a stranger's template.
 func (p *MaterializationPublisher) CreateTemplateNative(ctx context.Context, actor authorization.Principal, slug, name, description string, manifest []byte) (uuid.UUID, error) {
 	if p == nil || p.service == nil {
 		return uuid.Nil, fmt.Errorf("deployment: no catalog configured")
 	}
-	yamlManifest, err := NormalizeJSONManifest(manifest)
+	// Refuse a slug that could collide with an authoring template: the
+	// materialization namespace is always "mat-<uuid8>-<kind>".
+	if !strings.HasPrefix(slug, "mat-") {
+		return uuid.Nil, fmt.Errorf("deployment: materialization slug %q must use the reserved mat- namespace", slug)
+	}
+	yamlManifest, err := NormalizeJSONManifest(manifest, slug)
 	if err != nil {
 		return uuid.Nil, err
 	}

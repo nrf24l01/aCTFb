@@ -145,9 +145,18 @@ const maxPartBytes = 32 << 20
 
 func hReconcileParts(service ArtifactService) echo.HandlerFunc {
 	return func(c *echo.Context) error {
+		actor, ok := httpapi.CurrentPrincipal(c)
+		if !ok {
+			return writeProblem(c, http.StatusUnauthorized, "UNAUTHORIZED", "Authentication required")
+		}
 		uploadID, err := uuid.Parse(c.Param("uploadUuid"))
 		if err != nil {
 			return writeProblem(c, http.StatusBadRequest, "VALIDATION_FAILED", "Invalid upload id")
+		}
+		// Actor scoping: the reconciliation is part of a session read, so a
+		// foreign session is indistinguishable from a missing one.
+		if _, err := service.GetUpload(c.Request().Context(), actor, uploadID); err != nil {
+			return writeArtifactError(c, err)
 		}
 		parts, err := service.ReconcileParts(c.Request().Context(), uploadID)
 		if err != nil {

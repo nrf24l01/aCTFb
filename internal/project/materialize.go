@@ -162,9 +162,15 @@ func (s *Service) MaterializeRelease(ctx context.Context, actor authorization.Pr
 		if err != nil {
 			return nil, err
 		}
+		// The materialization slug lives in a reserved namespace embedding the
+		// project id: project slugs are only per-owner unique, so two projects
+		// with the same slug must never collide on a stranger's template
+		// (review Important B).
+		shortID := strings.ReplaceAll(projectID.String(), "-", "")[:8]
+		slug := "mat-" + shortID + "-" + strings.ToLower(string(kind))
 		templateID, err := s.publisher.CreateTemplateNative(ctx, actor,
-			projectRow.Slug+"-"+strings.ToLower(string(kind)), projectRow.Name+" ("+string(kind)+")",
-			"Materialization of "+projectRow.Slug+" release "+input.CommitSHA[:8], manifestRaw)
+			slug, projectRow.Name+" ("+string(kind)+")",
+			"Materialization of "+projectRow.Slug+" release "+shortSHA(input.CommitSHA), manifestRaw)
 		if err != nil {
 			return nil, fmt.Errorf("materialize %s: %w", kind, err)
 		}
@@ -266,3 +272,11 @@ func (s *Service) BindRelease(ctx context.Context, actor authorization.Principal
 }
 
 var _ = json.Marshal
+
+// shortSHA prefixes a commit for display, guarding the slice.
+func shortSHA(sha string) string {
+	if len(sha) > 8 {
+		return sha[:8]
+	}
+	return sha
+}
