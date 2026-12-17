@@ -203,10 +203,13 @@ func parseYAMLMap(text string) (*minimalYAMLValue, []Diagnostic, error) {
 
 func parseSequenceItem(text string) *minimalYAMLValue {
 	trimmed := strings.TrimSpace(text)
-	if strings.HasPrefix(trimmed, "{") || strings.HasPrefix(trimmed, "[") {
+	// Quoted scalars are never key:value candidates: a compose port mapping
+	// ("8080:8080") is a scalar, not a map (found via the A06 fixture).
+	if strings.HasPrefix(trimmed, "{") || strings.HasPrefix(trimmed, "[") ||
+		strings.HasPrefix(trimmed, "\"") || strings.HasPrefix(trimmed, "'") {
 		return &minimalYAMLValue{scalar: trimmed}
 	}
-	if key, rest, found := strings.Cut(trimmed, ":"); found {
+	if key, rest, found := strings.Cut(trimmed, ":"); found && rest != "" {
 		node := &minimalYAMLValue{_map: map[string]*minimalYAMLValue{}}
 		node._map[strings.TrimSpace(key)] = parseFlowValue(rest)
 		return node
