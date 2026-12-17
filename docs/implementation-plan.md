@@ -1739,7 +1739,59 @@ passes standalone and at package level.
 
 Browser-verified on the dev stack (main @ 894d01f + working tree). Remaining tasks, in order:
 
-### In flight — instance provisioning end-to-end
+### 2026-12-18 — Full A+D + pentest lab verification (COMPLETE)
+
+Both remaining vertical flows were executed end-to-end on the live stack
+with real artifacts, as organizer and as student, in UI and API:
+
+**Personal A+D (attack AND defense)** — PASSED end-to-end
+- Checker image built to the platform contract (ACTFB_VERDICT line, exit 0,
+  --selector k=exploit|patch), published to a local registry, digest-pinned
+  and allowlisted in module config + worker env.
+- VulnBox: vulnerable `greeter` (command injection) as starter_files;
+  student clones via one-time token through git smart-HTTP.
+- ATTACK: student exploit pushed → Test attack → attempt PASSED →
+  ad_awards EXPLOIT 100 (UI Score: Found 1).
+- DEFENSE: student fix + regression test pushed → Test defense → attempt
+  PASSED → ad_awards PATCH 100 (Score: Patched 1 → 200 total).
+- Reference package committed: docs/examples/ad-personal-package/.
+
+Defects found & fixed in this slice (all verified in the live flow):
+- checker contract violation: nonzero exit on objective failure was an
+  infra failure; outcomes must ride the verdict JSON (checker fixed).
+- 5483d98 ad_runs_logical_uq blocked personal re-runs on the same commit
+  (partial index scoped to legacy rows).
+- 63af422 personalSuiteVulnerabilities never loaded test selectors.
+- a4cb06e + 5920832 checkout traversal/readability for the checker user
+  (0700 tempdir, then extractTarTo wrote 0600/0700 files).
+- 4164fe0 checker logs persisted for personal attempts.
+- ProcessOne seals the run (MarkRunError) on infra failure (was RUNNING
+  forever).
+- 559742e personal-mode module page collapsed to an error state instead of
+  rendering the personal panel.
+- e91b... (428c435) personal PATCH runs (migration 036) + UI attack/defense
+  buttons.
+
+**Pentest lab** — PASSED end-to-end
+- Template v6 (long-running lab container via driverOptions.docker.cmd) →
+  publish → allowlist → pentest module binding (deploymentTemplateUuid v6).
+- Student: Start environment → instance-worker → docker on the isolated
+  fabric → RUNNING with endpoint (10.200.20.2:8080 PRIVATE); UI shows
+  Lab environment with Reset/Destroy.
+- Stage pipeline wired: admin stages lane (PUT/GET .../pentest/stages),
+  flag values by flag_ref in config stage_flags, orchestrator seals
+  per-instance verifiers at RUNNING (aaba6fb). Wrong flag → 422 rejection
+  (65b89e3 fixes the 500 mapping); correct flag → solve 100 pts; progress
+  1/1 100 points in UI.
+- aaba6fb also fixes the destroy deadlock: destroy jobs are never gated on
+  snapshot-vs-binding version match (subjects were permanently locked out
+  after a binding change).
+
+Residuals (honest): pentest report submission (manual review lane) is
+wired but unexercised end-to-end (needs a reviewer); template inline
+`nodes` unsupported by design (immutable binding only); alpine lab node
+has no exploit-target service inside (the flag is submitted from the
+task statement — planting it in the lab is the next authoring slice).
 - [x] **DONE** — full chain verified in the browser: template draft → validate → immutable
   publish (v1–v5) → admin allowlist row (exact version + board/module + CONTAINER target) →
   INSTANCE task binding (immutable by design) → participant Start → NATS job → instance-worker →
