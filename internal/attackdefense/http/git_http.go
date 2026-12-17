@@ -70,6 +70,13 @@ func (g *GitSmartHTTP) handle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	repoID := strings.SplitN(path, ".git", 2)[0]
+	// Defense in depth: the repository id is an opaque `r-<token>` value.
+	// Path traversal or metacharacters never reach filesystem joins below,
+	// independent of the authorization callback.
+	if !validRepoID(repoID) {
+		http.Error(w, "not found", http.StatusNotFound)
+		return
+	}
 	rest := ""
 	if idx := strings.Index(path, ".git/"); idx >= 0 {
 		rest = path[idx+len(".git/"):]
@@ -217,4 +224,19 @@ func (g *GitSmartHTTP) pushedHead(gitDir string) (string, bool) {
 func repoIDOf(gitDir string) string {
 	base := filepath.Base(gitDir)
 	return strings.TrimSuffix(base, ".git")
+}
+
+// validRepoID restricts repository ids to the opaque stored shape so a
+// crafted path can never traverse out of the repository root.
+func validRepoID(repoID string) bool {
+	if len(repoID) < 2 || len(repoID) > 128 {
+		return false
+	}
+	for _, r := range repoID {
+		if (r >= 'A' && r <= 'Z') || (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '-' || r == '_' {
+			continue
+		}
+		return false
+	}
+	return true
 }
