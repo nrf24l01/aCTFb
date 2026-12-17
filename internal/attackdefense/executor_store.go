@@ -35,6 +35,7 @@ type personalAttemptClaim struct {
 	ModuleID   uuid.UUID
 	RepoID     string
 	RunID      uuid.UUID
+	Kind       string
 	UserID     uuid.UUID
 }
 
@@ -60,14 +61,15 @@ func (st *Store) claimPersonalAttempt(ctx context.Context) (*personalAttemptClai
 	var assignmentID uuid.UUID
 	var attemptNo int
 	var commitSHA string
+	var attemptKind string
 	err = tx.QueryRow(ctx, `
-		SELECT id, assignment_id, expected_commit_sha, attempt_no
+		SELECT id, assignment_id, expected_commit_sha, attempt_no, kind
 		FROM ad_run_attempts
 		WHERE status = 'QUEUED' AND trigger = 'manual'
 		ORDER BY created_at
 		LIMIT 1
 		FOR UPDATE SKIP LOCKED
-	`).Scan(&attemptID, &assignmentID, &commitSHA, &attemptNo)
+	`).Scan(&attemptID, &assignmentID, &commitSHA, &attemptNo, &attemptKind)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -100,8 +102,8 @@ func (st *Store) claimPersonalAttempt(ctx context.Context) (*personalAttemptClai
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO ad_runs (id, module_id, personal_attempt_id, subject_type, subject_id,
 			kind, commit_sha, status, requested_by, provider_delivery_id)
-		VALUES ($1,$2,$3,'USER',$4,'EXPLOIT',$5,'RUNNING',$6,$7)
-	`, runID, moduleID, attemptID, userID, commitSHA, userID, "personal-"+attemptID.String()); err != nil {
+		VALUES ($1,$2,$3,'USER',$4,$7,$5,'RUNNING',$6,$8)
+	`, runID, moduleID, attemptID, userID, commitSHA, userID, attemptKind, "personal-"+attemptID.String()); err != nil {
 		return nil, fmt.Errorf("attackdefense: personal run row: %w", err)
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -114,6 +116,7 @@ func (st *Store) claimPersonalAttempt(ctx context.Context) (*personalAttemptClai
 		ModuleID:   moduleID,
 		RepoID:     repoID,
 		RunID:      runID,
+		Kind:       attemptKind,
 		UserID:     userID,
 		Assignment: &PersonalAssignment{ID: assignmentID, ModuleID: moduleID, RepoID: repoID, UserID: userID},
 	}, nil

@@ -70,13 +70,13 @@ async function revokeToken() {
   }
 }
 
-async function runTests() {
+async function runTests(kind: 'EXPLOIT' | 'PATCH') {
   if (!assignment.value?.headSha) return
   running.value = true
   actionError.value = null
   runResult.value = null
   try {
-    runResult.value = await personalAdApi.runTests(props.moduleUuid, assignment.value.headSha)
+    runResult.value = await personalAdApi.runTests(props.moduleUuid, assignment.value.headSha, undefined, kind)
     attempts.value = (await personalAdApi.attempts(props.moduleUuid, 25)).items
   } catch (caught) {
     actionError.value = caught
@@ -139,9 +139,17 @@ onMounted(load)
           <Button
             data-testid="ad-run-tests"
             :disabled="running || !assignment.headSha"
-            @click="runTests"
+            @click="runTests('EXPLOIT')"
           >
-            {{ running ? 'Dispatching…' : 'Run tests' }}
+            {{ running ? 'Dispatching…' : 'Test attack' }}
+          </Button>
+          <Button
+            data-testid="ad-run-defense"
+            variant="outline"
+            :disabled="running || !assignment.headSha"
+            @click="runTests('PATCH')"
+          >
+            Test defense
           </Button>
           <Button
             variant="outline"

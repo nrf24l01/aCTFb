@@ -143,15 +143,15 @@ func (st *Store) PersonalTokenAuth(ctx context.Context, token string) (*Personal
 
 // insertPersonalAttempt pins the accepted commit with idempotency. Replays
 // return the original attempt with Replay=true.
-func (st *Store) insertPersonalAttempt(ctx context.Context, assignment *PersonalAssignment, sha, idempotencyKey string, actor uuid.UUID) (*PersonalRunStarted, error) {
+func (st *Store) insertPersonalAttempt(ctx context.Context, assignment *PersonalAssignment, sha, idempotencyKey string, kind string, actor uuid.UUID) (*PersonalRunStarted, error) {
 	if st == nil || st.db == nil || st.db.Pool == nil {
 		return nil, ErrNotFound
 	}
 	// Idempotent replay first.
-	started := &PersonalRunStarted{IdempotencyKey: idempotencyKey, PinnedCommit: sha}
+	started := &PersonalRunStarted{IdempotencyKey: idempotencyKey, PinnedCommit: sha, Kind: kind}
 	err := st.db.Pool.QueryRow(ctx, `
-		SELECT id, attempt_no FROM ad_run_attempts WHERE assignment_id = $1 AND idempotency_key = $2
-	`, assignment.ID, idempotencyKey).Scan(&started.AttemptID, &started.AttemptNo)
+		SELECT id, attempt_no, kind FROM ad_run_attempts WHERE assignment_id = $1 AND idempotency_key = $2
+	`, assignment.ID, idempotencyKey).Scan(&started.AttemptID, &started.AttemptNo, &started.Kind)
 	if err == nil {
 		started.Replay = true
 		return started, nil
@@ -178,15 +178,15 @@ func (st *Store) insertPersonalAttempt(ctx context.Context, assignment *Personal
 		return nil, err
 	}
 	err = tx.QueryRow(ctx, `
-		INSERT INTO ad_run_attempts (assignment_id, idempotency_key, expected_commit_sha, attempt_no, trigger, created_by)
-		VALUES ($1,$2,$3,$4,'manual',$5)
+		INSERT INTO ad_run_attempts (assignment_id, idempotency_key, expected_commit_sha, attempt_no, trigger, kind, created_by)
+		VALUES ($1,$2,$3,$4,'manual',$6,$5)
 		RETURNING id
-	`, assignment.ID, idempotencyKey, sha, attemptNo, actor).Scan(&started.AttemptID)
+	`, assignment.ID, idempotencyKey, sha, attemptNo, actor, kind).Scan(&started.AttemptID)
 	if isUniqueViolationErr(err) {
 		// A concurrent dispatch with the same key won: replay semantics.
 		if err := tx.QueryRow(ctx, `
-			SELECT id, attempt_no FROM ad_run_attempts WHERE assignment_id = $1 AND idempotency_key = $2
-		`, assignment.ID, idempotencyKey).Scan(&started.AttemptID, &started.AttemptNo); err == nil {
+			SELECT id, attempt_no, kind FROM ad_run_attempts WHERE assignment_id = $1 AND idempotency_key = $2
+		`, assignment.ID, idempotencyKey).Scan(&started.AttemptID, &started.AttemptNo, &started.Kind); err == nil {
 			started.Replay = true
 			_ = tx.Commit(ctx)
 			return started, nil

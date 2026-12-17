@@ -140,6 +140,7 @@ func hPersonalRun(service *attackdefense.Service) echo.HandlerFunc {
 		}
 		var body struct {
 			ExpectedCommitSHA string `json:"expectedCommitSha"`
+			Kind              string `json:"kind,omitempty"`
 		}
 		raw, readErr := io.ReadAll(io.LimitReader(c.Request().Body, 64<<10))
 		if readErr != nil {
@@ -151,6 +152,7 @@ func hPersonalRun(service *attackdefense.Service) echo.HandlerFunc {
 		started, err := service.StartPersonalRun(c.Request().Context(), actor, moduleID, attackdefense.PersonalRunRequest{
 			ExpectedCommitSHA: body.ExpectedCommitSHA,
 			IdempotencyKey:    idempotency,
+			Kind:              body.Kind,
 		})
 		if err != nil {
 			return writeADServiceError(c, err)

@@ -117,10 +117,14 @@ func (s *Service) RevokePersonalRepositoryToken(ctx context.Context, actor autho
 }
 
 // PersonalRunRequest dispatches the manual run: the displayed expected SHA
-// plus a fresh idempotency key. Push never calls this path.
+// plus a fresh idempotency key. Push never calls this path. Kind selects the
+// assessment direction: EXPLOIT (default) proves the learner can trigger the
+// declared flaw in their own copy; PATCH proves the flaw is fixed and the
+// service still passes regression.
 type PersonalRunRequest struct {
 	ExpectedCommitSHA string
 	IdempotencyKey    string
+	Kind              string
 }
 
 // PersonalRunStarted reports the accepted run.
@@ -128,6 +132,7 @@ type PersonalRunStarted struct {
 	AttemptID      uuid.UUID `json:"attemptId"`
 	AttemptNo      int       `json:"attemptNo"`
 	PinnedCommit   string    `json:"pinnedCommit"`
+	Kind           string    `json:"kind"`
 	IdempotencyKey string    `json:"idempotencyKey"`
 	Replay         bool      `json:"replay"`
 }
@@ -140,6 +145,13 @@ func (s *Service) StartPersonalRun(ctx context.Context, actor authorization.Prin
 	}
 	if len(request.IdempotencyKey) < 16 || len(request.IdempotencyKey) > 128 {
 		return nil, fmt.Errorf("%w: idempotency key length must be 16..128", ErrValidation)
+	}
+	kind := request.Kind
+	if kind == "" {
+		kind = RunKindExploit
+	}
+	if kind != RunKindExploit && kind != RunKindPatch {
+		return nil, fmt.Errorf("%w: kind must be EXPLOIT or PATCH", ErrValidation)
 	}
 	sha, err := NormalizeCommitSHA(request.ExpectedCommitSHA)
 	if err != nil {
@@ -156,7 +168,7 @@ func (s *Service) StartPersonalRun(ctx context.Context, actor authorization.Prin
 	if assignment.HeadSHA != sha {
 		return nil, &ConflictError{CurrentHead: assignment.HeadSHA}
 	}
-	return s.store.insertPersonalAttempt(ctx, assignment, sha, request.IdempotencyKey, actor.UserID)
+	return s.store.insertPersonalAttempt(ctx, assignment, sha, request.IdempotencyKey, kind, actor.UserID)
 }
 
 // ConflictError reports a stale expected commit with the authoritative head.

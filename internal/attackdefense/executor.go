@@ -68,6 +68,14 @@ func (e *PersonalRunExecutor) ProcessOne(ctx context.Context) error {
 	if sealErr := e.store.sealPersonalAttempt(ctx, claim, status, result.safeResult, verdictErr); sealErr != nil {
 		return fmt.Errorf("attackdefense: seal personal attempt: %w", sealErr)
 	}
+	// An infrastructure failure leaves the run without a verdict; seal the
+	// run too so no dispatch stays RUNNING forever (the attempt and the run
+	// are one logical execution).
+	if verdictErr != nil {
+		if _, runErr := e.store.MarkRunError(ctx, claim.RunID, "CHECKER_FAILED"); runErr != nil {
+			return fmt.Errorf("attackdefense: mark run error after infra failure: %w", runErr)
+		}
+	}
 	return nil
 }
 
@@ -129,10 +137,12 @@ func (e *PersonalRunExecutor) execute(ctx context.Context, claim *personalAttemp
 	}
 
 	// Run the preapproved assessment through the isolated checker: no
-	// network, read-only checkouts, bounded output.
+	// network, read-only checkouts, bounded output. Kind comes from the
+	// attempt row: EXPLOIT proves the learner can trigger the flaw in their
+	// own copy; PATCH proves the flaw is fixed and regression still passes.
 	checkResult, checkErr := e.checker.Check(ctx, CheckRequest{
 		RunID:           claim.AttemptID,
-		Kind:            RunKindExploit,
+		Kind:            claim.Kind,
 		Image:           e.options.RunnerImage,
 		SourceDir:       checkoutDir,
 		ExploitDir:      checkoutDir,
@@ -160,7 +170,9 @@ func (e *PersonalRunExecutor) execute(ctx context.Context, claim *personalAttemp
 	return result, nil
 }
 
-// score maps the checker verdict onto the instructor's award policy.
+// score maps the checker verdict onto the instructor's award policy. EXPLOIT
+// awards exploit points when the learner reproduced the flaw; PATCH awards
+// patch points when the flaw is fixed AND the regression suite still passes.
 func (e *PersonalRunExecutor) score(claim *personalAttemptClaim, vulns []CheckerVulnerability, verdict Verdict) ([]PersonalAward, bool) {
 	awards := []PersonalAward{}
 	allPassed := len(verdict.Vulnerabilities) > 0
@@ -176,9 +188,19 @@ func (e *PersonalRunExecutor) score(claim *personalAttemptClaim, vulns []Checker
 			continue // the checker named an undeclared vulnerability: ignored
 		}
 		if v.Status == "PASSED" && v.SecurityFixed != nil && *v.SecurityFixed {
-			awards = append(awards, PersonalAward{
-				VulnID: matched.ID, Kind: RunKindExploit, Points: matched.ExploitPoints,
-			})
+			if claim.Kind == RunKindPatch {
+				if v.RegressionPassed != nil && *v.RegressionPassed {
+					awards = append(awards, PersonalAward{
+						VulnID: matched.ID, Kind: RunKindPatch, Points: matched.PatchPoints,
+					})
+				} else {
+					allPassed = false
+				}
+			} else {
+				awards = append(awards, PersonalAward{
+					VulnID: matched.ID, Kind: RunKindExploit, Points: matched.ExploitPoints,
+				})
+			}
 		} else {
 			allPassed = false
 		}

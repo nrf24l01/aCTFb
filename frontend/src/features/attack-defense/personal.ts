@@ -29,6 +29,7 @@ export interface PersonalRunStarted {
   attemptId: string
   attemptNo: number
   pinnedCommit: string
+  kind: string
   idempotencyKey: string
   replay: boolean
 }
@@ -59,10 +60,15 @@ export const personalAdApi = {
     return apiDelete(`${personalPath(moduleUuid)}/repository-tokens/${tokenId}`)
   },
 
-  runTests(moduleUuid: string, expectedCommitSha: string, idempotencyKey?: string): Promise<PersonalRunStarted> {
+  runTests(
+    moduleUuid: string,
+    expectedCommitSha: string,
+    idempotencyKey?: string,
+    kind: 'EXPLOIT' | 'PATCH' = 'EXPLOIT',
+  ): Promise<PersonalRunStarted> {
     return apiPost<PersonalRunStarted>(
       personalPath(moduleUuid) + '/runs',
-      { expectedCommitSha },
+      { expectedCommitSha, kind },
       { headers: { 'Idempotency-Key': idempotencyKey ?? createIdempotencyKey() } },
     )
   },
