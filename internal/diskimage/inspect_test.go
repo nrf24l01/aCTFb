@@ -19,7 +19,7 @@ func TestInspectQCOW2(t *testing.T) {
 	header[23] = 16
 	// virtual size = 64 MiB at offset 24 (big-endian u64): 0x04000000
 	binary.BigEndian.PutUint64(header[24:32], 64<<20)
-	physical := append(header, bytes.Repeat([]byte{0}, 1024)...)
+	physical := append(header, bytes.Repeat([]byte{0}, 200*1024)...) // 200 KiB of clusters
 
 	info, err := Inspect(physical, FormatUnknown)
 	if err != nil {
