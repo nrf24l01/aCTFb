@@ -1682,3 +1682,22 @@ pkgyaml indent cap, diskimage bounded reads, and the BindRelease dual gate (proj
 Still open: Proxmox half of A10/A18 (BLOCKED on the host), disk format conversion + ISO installer
 (A09), build-worker binary consuming the builder library, release-image rebuild verification
 (A22 images), real-browser capture of the new journeys, WCAG certification.
+
+
+### Agent pack final slice (2026-12-17, "do all except proxmox tests")
+
+- **Build-worker binary**: `cmd/build-worker` polls the durable queue, resolves inputs from the
+  payload store (migration 030 — the queue carries only the job id and input hash), claims with
+  lease + fencing generation, advances QUEUED→PREPARING→BUILDING→VERIFYING, seals success with a
+  registered artifact and failure with a bounded code, and reconciles expired leases back to QUEUED
+  (generation preserved so the stale worker stays fenced). Requires object storage before
+  registering outputs — missing storage seals FAILED, never fakes success. Worker tests prove the
+  success and failure lifecycles against real Docker + PostgreSQL. Wired into the Makefile workers
+  target.
+- **Disk conversion (A09)**: `diskimage.Converter` transcodes between QCOW2 and RAW via the
+  operator-pinned qemu-img with fixed argv, context-deadline bounds and staging-root path
+  validation. The real conversion test skips honestly — qemu-img is not installed in this
+  environment; path validation runs without the binary. With the existing content-identified
+  inspection and CDI DataVolume rendering, the non-Proxmox disk pipeline is complete:
+  upload → inspect → artifact → convert → import manifest.
+- Excluded per owner instruction: Proxmox tests (A10/A18 VM half — still BLOCKED on the host).
