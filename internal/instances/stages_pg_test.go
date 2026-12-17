@@ -111,6 +111,45 @@ func TestPentestStageFlow(t *testing.T) {
 	if progressAfter.SolvedCount != 1 || progressAfter.TotalPoints != 150 {
 		t.Fatalf("credit lost after reset: %+v", progressAfter)
 	}
+
+	// 9. Stage redefinition (title edit + reorder) preserves the solve.
+	if err := service.SetPentestStages(ctx, ids.Admin, ids.BoardID, ids.ModuleID, SetStagesInput{
+		Stages: []StageDef{
+			{Key: "second", Title: "Second check (renamed)", Points: 150, FlagRef: "portal.extra", Visibility: "visible"},
+			{Key: "first", Title: "First check", Points: 100, FlagRef: "portal.main", Visibility: "visible"},
+		},
+	}); err != nil {
+		t.Fatalf("SetPentestStages redefinition: %v", err)
+	}
+	progressRedefined, err := service.PentestStageProgress(ctx, ids.Participant, ids.BoardID, ids.ModuleID)
+	if err != nil {
+		t.Fatalf("progress after redefinition: %v", err)
+	}
+	if progressRedefined.SolvedCount != 1 || progressRedefined.TotalPoints != 150 {
+		t.Fatalf("credit lost after stage redefinition: %+v", progressRedefined)
+	}
+	for _, row := range progressRedefined.Stages {
+		if row.Key == "second" && row.Title != "Second check (renamed)" {
+			t.Fatalf("redefinition did not apply: %+v", row)
+		}
+	}
+
+	// 10. Removing a stage that has solves is refused (immutable evidence).
+	if err := service.SetPentestStages(ctx, ids.Admin, ids.BoardID, ids.ModuleID, SetStagesInput{
+		Stages: []StageDef{{Key: "first", Title: "First check", Points: 100, FlagRef: "portal.main", Visibility: "visible"}},
+	}); err == nil {
+		t.Fatal("stage with solves was silently removed")
+	} else if !strings.Contains(err.Error(), "recorded solves") {
+		t.Fatalf("removal error = %v, want recorded-solves refusal", err)
+	}
+	// The refused replace must not have partially applied (title unchanged).
+	progressUnchanged, err := service.PentestStageProgress(ctx, ids.Participant, ids.BoardID, ids.ModuleID)
+	if err != nil {
+		t.Fatalf("progress after refused replace: %v", err)
+	}
+	if progressUnchanged.SolvedCount != 1 {
+		t.Fatalf("refused replace disturbed credit: %+v", progressUnchanged)
+	}
 }
 
 // Two simultaneous team submissions of the same flag: exactly one award.

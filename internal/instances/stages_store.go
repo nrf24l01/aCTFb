@@ -2,11 +2,12 @@ package instances
 
 import (
 	"context"
-	"crypto/hmac"
 	"crypto/sha256"
 	"errors"
 	"fmt"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -17,7 +18,10 @@ import (
 // Verification hashes the submitted text inside the transaction and compares
 // digests; the submitted text itself is never stored or logged.
 
-// upsertPentestStages replaces the stage definition set atomically.
+// upsertPentestStages replaces the stage definition set atomically. Stable
+// keys are upserted so recorded solves survive title edits and reordering;
+// removing a stage that already has solves is refused (the FK is RESTRICT),
+// because solve history is immutable scoring evidence.
 func (st *store) upsertPentestStages(ctx context.Context, moduleID uuid.UUID, stages []StageDef, payload []byte) error {
 	if st == nil || st.db == nil || st.db.Pool == nil {
 		return instanceError(CodeValidationFailed, "no database configured", 500)
@@ -27,15 +31,55 @@ func (st *store) upsertPentestStages(ctx context.Context, moduleID uuid.UUID, st
 		return fmt.Errorf("instances: stage tx: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	if _, err := tx.Exec(ctx, `DELETE FROM pentest_stage_defs WHERE module_id = $1`, moduleID); err != nil {
+	// Lock the module's defs for the replace window so concurrent edits
+	// serialize on the same row set.
+	if _, err := tx.Exec(ctx, `SELECT 1 FROM pentest_stage_defs WHERE module_id = $1 FOR UPDATE`, moduleID); err != nil {
 		return err
 	}
 	for ord, stage := range stages {
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO pentest_stage_defs (module_id, key, title, points, flag_ref, visibility, ord)
 			VALUES ($1,$2,$3,$4,$5,$6,$7)
+			ON CONFLICT (module_id, key) DO UPDATE
+			SET title = EXCLUDED.title, points = EXCLUDED.points, flag_ref = EXCLUDED.flag_ref,
+			    visibility = EXCLUDED.visibility, ord = EXCLUDED.ord
 		`, moduleID, stage.Key, stage.Title, stage.Points, stage.FlagRef, stage.Visibility, ord); err != nil {
 			return err
+		}
+	}
+	// Remove only the definitions that are no longer declared. A stage with
+	// recorded solves is protected by the RESTRICT FK and must be superseded
+	// by the instructor instead of silently erased.
+	declared := map[string]bool{}
+	for _, stage := range stages {
+		declared[stage.Key] = true
+	}
+	rows, err := tx.Query(ctx, `SELECT key FROM pentest_stage_defs WHERE module_id = $1`, moduleID)
+	if err != nil {
+		return err
+	}
+	var removed []string
+	for rows.Next() {
+		key := ""
+		if scanErr := rows.Scan(&key); scanErr != nil {
+			rows.Close()
+			return scanErr
+		}
+		if !declared[key] {
+			removed = append(removed, key)
+		}
+	}
+	rows.Close()
+	if rowsErr := rows.Err(); rowsErr != nil {
+		return rowsErr
+	}
+	for _, key := range removed {
+		if _, delErr := tx.Exec(ctx, `DELETE FROM pentest_stage_defs WHERE module_id = $1 AND key = $2`, moduleID, key); delErr != nil {
+			var pgErr *pgconn.PgError
+			if errors.As(delErr, &pgErr) && (pgErr.Code == "23503" || pgErr.Code == "23001") {
+				return instanceError(CodeValidationFailed, "stage "+key+" has recorded solves and cannot be removed", 409)
+			}
+			return delErr
 		}
 	}
 	// The definition snapshot rides the module config for auditability. The
@@ -113,7 +157,7 @@ func (st *store) recordStageSolve(ctx context.Context, moduleID uuid.UUID, subje
 		if err != nil {
 			continue
 		}
-		if hmac.Equal(stored, submitted[:]) {
+		if bytesEqual(stored, submitted[:]) {
 			matched = stage.key
 			matchedPoints = stage.points
 			break
@@ -246,3 +290,15 @@ func (st *store) InjectStageFlag(ctx context.Context, instanceID uuid.UUID, stag
 	return nil
 }
 
+
+// bytesEqual compares two digests in constant time.
+func bytesEqual(a, b []byte) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	var diff byte
+	for i := range a {
+		diff |= a[i] ^ b[i]
+	}
+	return diff == 0
+}
