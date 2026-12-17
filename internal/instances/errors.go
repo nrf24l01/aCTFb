@@ -33,6 +33,7 @@ const (
 	CodeResetLimitReached       Code = "RESET_LIMIT_REACHED"
 	CodeValidationFailed        Code = "VALIDATION_FAILED"
 	CodeForbidden               Code = "FORBIDDEN"
+	CodeFlagRejected            Code = "FLAG_REJECTED"
 	CodeUnauthorized            Code = "UNAUTHORIZED"
 	CodeDependencyUnavailable   Code = "DEPENDENCY_UNAVAILABLE"
 	CodeAllowlistConflict       Code = "ALLOWLIST_CONFLICT"
