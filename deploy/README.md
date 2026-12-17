@@ -29,6 +29,29 @@ curl -fsS "http://127.0.0.1:${HOST_PORT:-8080}/healthz"
 docker compose exec -T backend curl -fsS http://127.0.0.1:8080/ready
 ```
 
+## Optional profiles
+
+| Profile | Adds | Enable when |
+| --- | --- | --- |
+| `email` | notification worker | SMTP mail delivery is configured |
+| `files` | file-scanner + storage-init | file submissions are used |
+| `plugins` | plugin-runner | installable plugins are used |
+| `ad` | A+D run worker | attack/defense courses are used |
+| `runtime` | instance-worker | runtime instances are used |
+| `s3` | bundled RustFS object storage | no external S3-compatible store exists |
+
+Example with bundled object storage (RustFS fills `S3_ENDPOINT` as
+`http://rustfs:9000` and uses `S3_ACCESS_KEY_ID`/`S3_SECRET_ACCESS_KEY` from
+`.env`; run `storage-init` once to create the bucket):
+
+```bash
+docker compose --profile s3 --profile files up -d
+docker compose --profile s3 --profile files run --rm storage-init
+```
+
+With an external S3-compatible store, omit the `s3` profile and set the
+`S3_*` variables to that endpoint instead — the application talks plain S3.
+
 ## File handling
 
 - Run from a private `0700` deployment directory. `config.yaml` may stay `0644` inside that directory; the parent

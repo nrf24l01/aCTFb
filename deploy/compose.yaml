@@ -173,8 +173,10 @@ services:
       - actfb-net
 
   # Optional file pipeline. storage-init is a one-shot bucket initializer.
+  # Enable the "s3" profile together with "files" so the initializer waits for
+  # RustFS health before creating the bucket.
   storage-init:
-    profiles: ["files"]
+    profiles: ["files", "s3"]
     image: ghcr.io/nrf24l01/actfb-storage-init:${ACTFB_IMAGE_TAG:-latest}
     platform: linux/amd64
     restart: "no"
@@ -185,6 +187,10 @@ services:
       S3_BUCKET: ${S3_BUCKET:-}
       S3_REGION: ${S3_REGION:-}
       S3_ADDRESSING_STYLE: ${S3_ADDRESSING_STYLE:-}
+    depends_on:
+      rustfs:
+        condition: service_healthy
+        required: false
     security_opt:
       - no-new-privileges:true
     cap_drop:
@@ -359,6 +365,48 @@ services:
     networks:
       - actfb-net
 
+  # Optional S3-compatible object storage (RustFS). Enable with the "s3"
+  # profile plus S3_* variables in .env; the backend/files/artifact services
+  # talk to it through the standard S3 datasource, so any S3-compatible store
+  # (RustFS/MinIO/Garage/AWS) works. The image digest is pinned to the stable
+  # 1.0.5 release manifest.
+  # Docs: https://docs.rustfs.com/en/installation/container/docker
+  rustfs:
+    profiles: ["s3"]
+    image: rustfs/rustfs:1.0.5@sha256:b81d16a90ee25bd9511280127ca1471788c6e874cf0f0da759645f46b2dc1d74
+    command: ["/data"]
+    restart: unless-stopped
+    environment:
+      RUSTFS_ACCESS_KEY: ${S3_ACCESS_KEY_ID:?set S3_ACCESS_KEY_ID in .env}
+      RUSTFS_SECRET_KEY: ${S3_SECRET_ACCESS_KEY:?set S3_SECRET_ACCESS_KEY in .env}
+      RUSTFS_ADDRESS: ":9000"
+      RUSTFS_CONSOLE_ADDRESS: ":9001"
+      RUSTFS_CONSOLE_ENABLE: "false"
+      RUSTFS_REGION: ${S3_REGION:-us-east-1}
+      RUSTFS_OBS_LOGGER_LEVEL: error
+      RUSTFS_OBS_LOG_DIRECTORY: /var/log/rustfs
+      RUSTFS_OBS_LOG_STDOUT_ENABLED: "true"
+      RUSTFS_CHECK_UPDATE: "false"
+    ports:
+      # Console disabled; only the S3 API is exposed, loopback-only by
+      # default. Reverse-proxy or a private network is the browser path.
+      - "127.0.0.1:${S3_PORT:-9000}:9000"
+    volumes:
+      - rustfs-data:/data
+      - rustfs-logs:/var/log/rustfs
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9000/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 10s
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    networks:
+      - actfb-net
+
 volumes:
   postgres-data:
   redis-data:
@@ -366,6 +414,8 @@ volumes:
   plugins-data:
   projects-data:
   ad-git-data:
+  rustfs-data:
+  rustfs-logs:
 
 networks:
   # Database/worker traffic. No frontend and no trusted-proxy source here.
