@@ -27,6 +27,12 @@ import (
 // Large uploads use the S2 resumable transfer path, never this handler.
 const maxImportBodyBytes = 16 << 20
 
+// maxDraftBodyBytes bounds one draft save (256 paths × bounded content).
+const maxDraftBodyBytes = 24 << 20
+
+// maxSmallBodyBytes bounds metadata-only request bodies.
+const maxSmallBodyBytes = 64 << 10
+
 // ProjectService is the project service surface used by the HTTP adapter.
 type ProjectService interface {
 	CreateProject(ctx context.Context, actor authorizationPrincipal, input project.CreateProjectInput) (*project.Project, error)
@@ -195,8 +201,7 @@ func (h *Handler) PutDraft(c *echo.Context) error {
 		return writeProblem(c, http.StatusBadRequest, oapimodels.ErrorCodeVALIDATIONFAILED, "Invalid project id")
 	}
 	var body putDraftRequest
-	decoder := json.NewDecoder(c.Request().Body)
-	if err := decoder.Decode(&body); err != nil {
+	if err := json.NewDecoder(io.LimitReader(c.Request().Body, maxDraftBodyBytes)).Decode(&body); err != nil {
 		return writeProblem(c, http.StatusBadRequest, oapimodels.ErrorCodeVALIDATIONFAILED, "Invalid request body")
 	}
 	if len(body.Paths) > 256 {
@@ -230,7 +235,7 @@ func (h *Handler) PutAutosave(c *echo.Context) error {
 		return writeProblem(c, http.StatusBadRequest, oapimodels.ErrorCodeVALIDATIONFAILED, "Invalid project id")
 	}
 	var body putDraftRequest
-	if err := json.NewDecoder(c.Request().Body).Decode(&body); err != nil {
+	if err := json.NewDecoder(io.LimitReader(c.Request().Body, maxDraftBodyBytes)).Decode(&body); err != nil {
 		return writeProblem(c, http.StatusBadRequest, oapimodels.ErrorCodeVALIDATIONFAILED, "Invalid request body")
 	}
 	paths := make([]project.DraftPath, 0, len(body.Paths))
@@ -289,7 +294,7 @@ func (h *Handler) CommitDraft(c *echo.Context) error {
 	var body struct {
 		Note string `json:"note"`
 	}
-	if err := json.NewDecoder(c.Request().Body).Decode(&body); err != nil {
+	if err := json.NewDecoder(io.LimitReader(c.Request().Body, maxSmallBodyBytes)).Decode(&body); err != nil {
 		return writeProblem(c, http.StatusBadRequest, oapimodels.ErrorCodeVALIDATIONFAILED, "Invalid request body")
 	}
 	record, err := h.service.Commit(c.Request().Context(), actor, id, project.CommitRequest{Note: body.Note})
@@ -395,7 +400,7 @@ func (h *Handler) Restore(c *echo.Context) error {
 		SourceCommit string `json:"sourceCommit"`
 		Note         string `json:"note"`
 	}
-	if err := json.NewDecoder(c.Request().Body).Decode(&body); err != nil {
+	if err := json.NewDecoder(io.LimitReader(c.Request().Body, maxSmallBodyBytes)).Decode(&body); err != nil {
 		return writeProblem(c, http.StatusBadRequest, oapimodels.ErrorCodeVALIDATIONFAILED, "Invalid request body")
 	}
 	record, err := h.service.RestoreCommit(c.Request().Context(), actor, id, project.RestoreRequest{
@@ -420,7 +425,7 @@ func (h *Handler) Publish(c *echo.Context) error {
 		CommitSHA string `json:"commitSha"`
 		Notes     string `json:"notes"`
 	}
-	if err := json.NewDecoder(c.Request().Body).Decode(&body); err != nil {
+	if err := json.NewDecoder(io.LimitReader(c.Request().Body, maxSmallBodyBytes)).Decode(&body); err != nil {
 		return writeProblem(c, http.StatusBadRequest, oapimodels.ErrorCodeVALIDATIONFAILED, "Invalid request body")
 	}
 	release, err := h.service.PublishRelease(c.Request().Context(), actor, id, project.PublishRequest{
@@ -517,7 +522,7 @@ func (h *Handler) ApplyImport(c *echo.Context) error {
 		ExpectedPlanHash string `json:"expectedPlanHash"`
 		ExpectedRevision int64  `json:"expectedRevision"`
 	}
-	if err := json.NewDecoder(c.Request().Body).Decode(&body); err != nil {
+	if err := json.NewDecoder(io.LimitReader(c.Request().Body, maxSmallBodyBytes)).Decode(&body); err != nil {
 		return writeProblem(c, http.StatusBadRequest, oapimodels.ErrorCodeVALIDATIONFAILED, "Invalid request body")
 	}
 	projectID, err := uuid.Parse(body.ProjectID)
