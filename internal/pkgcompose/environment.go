@@ -1,0 +1,202 @@
+package pkgcompose
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"sort"
+	"strconv"
+	"strings"
+
+	"github.com/nrf24l01/actfb/internal/deployment"
+	"github.com/nrf24l01/actfb/internal/project"
+)
+
+// parseEnvironment reads one actfb.dev/v1 Environment descriptor (the same
+// shallow YAML subset the project package grammar uses) into the compile
+// model. Unknown fields are preserved nowhere and never forwarded to the
+// native model — a typo cannot smuggle driver options.
+func parseEnvironment(content []byte, tree map[string]project.CommitFile) (*environmentDoc, error) {
+	root, _, err := project.ParseYAMLMap(string(content))
+	if err != nil {
+		return nil, err
+	}
+	apiVersion := root.Str("apiVersion")
+	if apiVersion != project.PackageAPIVersion {
+		return nil, fmt.Errorf("unsupported apiVersion %q (want %s)", apiVersion, project.PackageAPIVersion)
+	}
+	kind := root.Str("kind")
+	if kind != "Environment" {
+		return nil, fmt.Errorf("descriptor kind %q is not an Environment", kind)
+	}
+
+	doc := &environmentDoc{}
+	if meta := root.Child("metadata"); meta != nil {
+		doc.slug = meta.Str("slug")
+		doc.name = meta.Str("name")
+	}
+
+	// Networks block.
+	if networks := root.Child("networks"); networks != nil && networks.IsMap() {
+		doc.networks = map[string]deployment.NetworkSpec{}
+		for _, name := range networks.MapKeys() {
+			spec := networks.Child(name)
+			entry := deployment.NetworkSpec{}
+			if spec != nil && spec.IsMap() {
+				entry.IPv4 = spec.Str("ipv4")
+				entry.DHCP = spec.Str("dhcp") == "true"
+				entry.Internet = spec.Str("internet") == "true"
+			}
+			doc.networks[name] = entry
+		}
+	}
+
+	// Components block: keyed maps.
+	if components := root.Child("components"); components != nil && components.IsMap() {
+		for _, key := range components.MapKeys() {
+			value := components.Child(key)
+			component, err := parseComponent(key, value, tree)
+			if err != nil {
+				return nil, err
+			}
+			doc.components = append(doc.components, component)
+		}
+	}
+	sort.Slice(doc.components, func(i, j int) bool { return doc.components[i].key < doc.components[j].key })
+
+	return doc, nil
+}
+
+// parseComponent reads one component entry.
+func parseComponent(key string, value *project.MinimalYAMLValue, tree map[string]project.CommitFile) (componentDoc, error) {
+	component := componentDoc{key: key}
+	if value == nil || !value.IsMap() {
+		return component, fmt.Errorf("component %q is empty", key)
+	}
+	component.runtime = strings.ToLower(value.Str("runtime"))
+	if component.runtime == "" {
+		component.runtime = "container"
+	}
+	if component.runtime != "container" && component.runtime != "vm" {
+		return component, fmt.Errorf("component %q has unsupported runtime %q", key, component.runtime)
+	}
+
+	if source := value.Child("source"); source != nil && source.IsMap() {
+		component.sourceType = strings.ToLower(source.Str("type"))
+		component.sourceRef = source.Str("ref")
+		component.sourcePath = source.Str("path")
+	}
+
+	if resources := value.Child("resources"); resources != nil && resources.IsMap() {
+		component.cpu = intField(resources, "cpuMillicores")
+		component.memory = intField(resources, "memoryMiB")
+		component.disk = intField(resources, "diskMiB")
+	}
+
+	// Endpoints: sequence of {name, protocol, port, exposure}.
+	if endpoints := value.Child("endpoints"); endpoints != nil && endpoints.IsSeq() {
+		for _, item := range endpoints.SeqItems() {
+			if item == nil || !item.IsMap() {
+				continue
+			}
+			endpoint := deployment.Endpoint{
+				Key:      item.Str("name"),
+				Protocol: item.Str("protocol"),
+				Exposure: deployment.ExposurePrivate,
+			}
+			if port := item.Str("port"); port != "" {
+				parsed, _ := strconv.Atoi(port)
+				endpoint.TargetPort = parsed
+			}
+			switch item.Str("exposure") {
+			case "participant", "public":
+				endpoint.Exposure = deployment.ExposurePublic
+			case "", "private", "staff", "internal":
+				endpoint.Exposure = deployment.ExposurePrivate
+			default:
+				return component, fmt.Errorf("component %q endpoint %q has unsupported exposure %q", key, endpoint.Key, item.Str("exposure"))
+			}
+			if endpoint.Key == "" || endpoint.TargetPort <= 0 || endpoint.TargetPort > 65535 {
+				return component, fmt.Errorf("component %q endpoint needs a name and a valid port", key)
+			}
+			component.endpoints = append(component.endpoints, endpoint)
+		}
+	}
+
+	// Network attachments: keyed maps {ipv4, dhcp}.
+	if networks := value.Child("networks"); networks != nil && networks.IsMap() {
+		component.networks = map[string]deployment.NodeNetwork{}
+		for _, name := range networks.MapKeys() {
+			attachment := networks.Child(name)
+			entry := deployment.NodeNetwork{Network: name}
+			if attachment != nil && attachment.IsMap() {
+				entry.IPv4 = attachment.Str("ipv4")
+				entry.DHCP = attachment.Str("dhcp") == "true"
+			}
+			component.networks[name] = entry
+		}
+	}
+
+	// The context digest pins the component's declared source bytes.
+	component.contextDigest = contextDigestFor(tree, component.sourcePath)
+
+	// Flags: sequence of {name, inject}.
+	if flags := value.Child("flags"); flags != nil && flags.IsSeq() {
+		for _, item := range flags.SeqItems() {
+			if item == nil || !item.IsMap() {
+				continue
+			}
+			name := item.Str("name")
+			if name == "" {
+				return component, fmt.Errorf("component %q has a flag without a name", key)
+			}
+			component.flags = append(component.flags, name)
+		}
+	}
+
+	return component, nil
+}
+
+// contextDigestFor pins the bytes under one source path (the whole tree when
+// the path is "." or empty — the component's build context).
+func contextDigestFor(tree map[string]project.CommitFile, sourcePath string) string {
+	trimmed := strings.Trim(strings.TrimPrefix(sourcePath, "./"), "/")
+	hash := sha256.New()
+	paths := make([]string, 0, len(tree))
+	for path := range tree {
+		paths = append(paths, path)
+	}
+	sort.Strings(paths)
+	if trimmed == "" || trimmed == "." {
+		for _, path := range paths {
+			file := tree[path]
+			hash.Write([]byte(path))
+			hash.Write([]byte{0})
+			hash.Write(file.Content)
+			hash.Write([]byte{0})
+		}
+	} else {
+		prefix := trimmed + "/"
+		for _, path := range paths {
+			if !strings.HasPrefix(path, prefix) {
+				continue
+			}
+			file := tree[path]
+			hash.Write([]byte(path))
+			hash.Write([]byte{0})
+			hash.Write(file.Content)
+			hash.Write([]byte{0})
+		}
+	}
+	return hex.EncodeToString(hash.Sum(nil))
+}
+
+// intField reads an integer field from a parsed node.
+func intField(node *project.MinimalYAMLValue, key string) int {
+	raw := node.Str(key)
+	if raw == "" {
+		return 0
+	}
+	parsed, _ := strconv.Atoi(raw)
+	return parsed
+}

@@ -15,6 +15,49 @@ import (
 // PackageAPIVersion is the only accepted version of the new grammar.
 const PackageAPIVersion = "actfb.dev/v1"
 
+// MinimallyExportedYAML exposes the shallow parser for packages built above
+// this grammar (pkgcompose). ParseYAMLMap returns the document plus
+// diagnostics; malformed input returns an error.
+func ParseYAMLMap(text string) (*MinimalYAMLValue, []Diagnostic, error) {
+	return parseYAMLMap(text)
+}
+
+// MinimalYAMLValue is the exported shallow YAML node.
+type MinimalYAMLValue = minimalYAMLValue
+
+// Str returns the scalar of a named key ("" when absent or non-scalar).
+func (v *minimalYAMLValue) Str(key string) string { return v.str(key) }
+
+// Child returns the named sub-node (nil when absent).
+func (v *minimalYAMLValue) Child(key string) *minimalYAMLValue { return v.child(key) }
+
+// MapKeys returns the keys of a mapping node in insertion order.
+func (v *minimalYAMLValue) MapKeys() []string {
+	if v == nil || v._map == nil {
+		return nil
+	}
+	keys := make([]string, 0, len(v._map))
+	for key := range v._map {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	return keys
+}
+
+// SeqItems returns the items of a sequence node.
+func (v *minimalYAMLValue) SeqItems() []*minimalYAMLValue {
+	if v == nil || v._seq == nil {
+		return nil
+	}
+	return v._seq
+}
+
+// IsMap reports whether the node is a mapping.
+func (v *minimalYAMLValue) IsMap() bool { return v != nil && v._map != nil }
+
+// IsSeq reports whether the node is a sequence.
+func (v *minimalYAMLValue) IsSeq() bool { return v != nil && v._seq != nil }
+
 // Root file → kind mapping from the spec.
 var rootKinds = map[string]string{
 	"task.yaml":        "Task",
@@ -145,13 +188,17 @@ func parseYAMLMap(text string) (*minimalYAMLValue, []Diagnostic, error) {
 		if trimmed == "-" || strings.HasPrefix(trimmed, "- ") {
 			itemText := strings.TrimSpace(strings.TrimPrefix(trimmed, "-"))
 			var seqNode *minimalYAMLValue
-			if len(top.keys) == 0 && top.seqItem == nil {
+			if len(top.keys) == 0 && top.seqItem == nil && top.node._map != nil {
 				// Case (a): convert the fresh empty block in place.
 				if len(top.node._map) != 0 {
 					return nil, diags, fmt.Errorf("project: sequence without a parent key at line %d", lineNo)
 				}
 				top.node._map = nil
 				top.node._seq = []*minimalYAMLValue{}
+				seqNode = top.node
+			} else if top.node._seq != nil {
+				// Case (a-continue): the open block was already converted to a
+				// sequence by an earlier item at this position.
 				seqNode = top.node
 			} else if top.seqItem == nil {
 				// Case (b): attach under the last assigned key.
