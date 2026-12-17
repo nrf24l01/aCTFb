@@ -69,6 +69,9 @@ services:
     volumes:
       - ./config.yaml:/app/config.yaml:ro
       - plugins-data:/app/plugins
+      # Agent-pack authoring projects: private bare repositories live on a
+      # persistent volume; enable with projects.enabled in config.yaml.
+      - projects-data:/var/lib/actfb/projects
     networks:
       - actfb-net
       - actfb-proxy
@@ -361,6 +364,8 @@ volumes:
   redis-data:
   nats-data:
   plugins-data:
+  projects-data:
+  ad-git-data:
 
 networks:
   # Database/worker traffic. No frontend and no trusted-proxy source here.

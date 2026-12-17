@@ -84,6 +84,10 @@ files:
 
 attack_defense:
   enabled: false
+  # Personal A+D repositories: private bare repos per (module, user) served
+  # over Git Smart HTTP at /git/r/{repoId}.git. Requires a persistent volume;
+  # leave empty to disable the Git routes entirely.
+  git_repo_root: ""
   runner_images: []
   webhook_base_url: ""
   allow_insecure_loopback: false
@@ -95,6 +99,34 @@ attack_defense:
   docker_binary: docker
   git_binary: git
   git_timeout: 2m
+
+# Agent-pack authoring projects: private Git-backed drafts, releases and
+# package imports. Additive to the native template catalog; disabled until the
+# operator provides a persistent repository root.
+projects:
+  enabled: false
+  # Directory holding private bare repositories. Mount a persistent volume
+  # here (compose profile "projects" provides ./data/projects).
+  repo_root: /var/lib/actfb/projects
+  # Object storage alias for artifact blobs (uploads, built images, disks).
+  # Leave empty to use the shared S3 datasource; artifacts require storage.
+  artifact_bucket: ""
+  # Resumable upload sessions expire after this long.
+  upload_ttl: 24h
+  # Bound for the direct package intake path (the analyze step).
+  max_direct_package_bytes: 16777216
+  # Placement profiles map logical CONTAINER/VM kinds to approved
+  # integrations sharing one fabric identity. The operator owns every value:
+  # manifests never select bridges, VLANs, namespaces or clusters.
+  placement_profiles:
+    lab-local:
+      container_integration: ""   # docker integration id
+      vm_integration: ""          # proxmox integration id
+      fabric: "lab-fabric"
+    lab-cluster:
+      container_integration: ""   # kubernetes integration id
+      vm_integration: ""          # kubevirt integration id (same cluster)
+      fabric: "cluster-fabric"
   reconcile_interval: 30s
 
 integrations:

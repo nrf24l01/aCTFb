@@ -703,12 +703,23 @@ func (c *Config) ValidateAdmin() error {
 // ValidateBackend performs the additional validation required by cmd/backend.
 // The notification worker deliberately uses LoadConfig without this method so
 // that it does not need HTTP/JWT-only settings.
+// validateProjects checks the agent-pack authoring projects flags: the
+// repository root is required only when projects are enabled.
+func validateProjects(c *Config) []string {
+	if !c.Projects.Enabled {
+		return nil
+	}
+	problems := []string{}
+	if strings.TrimSpace(c.Projects.RepoRoot) == "" {
+		problems = append(problems, "projects.repo_root is required when projects are enabled")
+	}
+	return problems
+}
+
 func (c *Config) ValidateBackend() error {
 	var problems []string
 
-	if c.Projects.Enabled && strings.TrimSpace(c.Projects.RepoRoot) == "" {
-		problems = append(problems, "projects.repo_root is required when projects are enabled")
-	}
+	problems = append(problems, validateProjects(c)...)
 	if strings.TrimSpace(c.WebApp.AppHost) == "" {
 		problems = append(problems, "web_app.app_host is required")
 	}
