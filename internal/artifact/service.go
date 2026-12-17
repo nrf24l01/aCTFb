@@ -9,6 +9,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -112,6 +113,9 @@ type RegisterInput struct {
 	PhysicalSize int64
 	VirtualSize  int64
 	SourceKind   SourceKind
+	// Provenance records where the artifact came from (builder reference,
+	// upload session, provider materialization) — never secrets.
+	Provenance map[string]any
 }
 
 // NewService wires the artifact service.
@@ -150,12 +154,19 @@ func (s *Service) RegisterBlob(ctx context.Context, actor authorization.Principa
 	if exists {
 		state = StateActive
 	}
+	provenance := []byte("{}")
+	if len(input.Provenance) > 0 {
+		encoded, marshalErr := json.Marshal(input.Provenance)
+		if marshalErr == nil {
+			provenance = encoded
+		}
+	}
 	err = s.db.Pool.QueryRow(ctx, `
-		INSERT INTO artifacts (digest, media_type, physical_bytes, virtual_bytes, source_kind, state, created_by)
-		VALUES ($1,$2,$3,$4,$5,$6,$7)
+		INSERT INTO artifacts (digest, media_type, physical_bytes, virtual_bytes, source_kind, state, created_by, provenance)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb)
 		ON CONFLICT (digest) DO UPDATE SET state = EXCLUDED.state
 		RETURNING id, project_id, digest, media_type, physical_bytes, virtual_bytes, source_kind, state, created_at
-	`, input.Digest, input.MediaType, input.PhysicalSize, input.VirtualSize, input.SourceKind, state, actor.UserID).Scan(
+	`, input.Digest, input.MediaType, input.PhysicalSize, input.VirtualSize, input.SourceKind, state, actor.UserID, provenance).Scan(
 		&row.ID, &row.ProjectID, &row.Digest, &row.MediaType, &row.PhysicalBytes, &row.VirtualBytes, &row.SourceKind, &row.State, &row.CreatedAt,
 	)
 	if err != nil {

@@ -57,6 +57,11 @@ func (s *JobService) EnqueueWithPayload(ctx context.Context, projectID *uuid.UUI
 		return nil, err
 	}
 	raw, err := json.Marshal(storedPayload{Tree: encodeTree(payload.Tree), Recipe: payload.Recipe, Platform: payload.Platform})
+	// Bound the payload: a huge package fails with a clear code at enqueue
+	// time, never an opaque JSONB failure (review minor).
+	if len(raw) > maxPayloadBytes {
+		return nil, fmt.Errorf("%w: build payload %d exceeds %d bytes", ErrPayloadTooLarge, len(raw), maxPayloadBytes)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("builder: payload marshal: %w", err)
 	}
@@ -90,6 +95,12 @@ func (s *JobService) LoadPayload(ctx context.Context, inputHash string) (*BuildP
 	}
 	return &BuildPayload{Tree: tree, Recipe: stored.Recipe, Platform: stored.Platform}, nil
 }
+
+// maxPayloadBytes bounds the durable build payload (64 MiB).
+const maxPayloadBytes = 64 << 20
+
+// ErrPayloadTooLarge reports a build payload beyond the durable bound.
+var ErrPayloadTooLarge = errors.New("builder: build payload too large")
 
 // storedPayload is the on-disk wire shape.
 type storedPayload struct {

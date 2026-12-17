@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/nrf24l01/actfb/internal/platform/postgres"
 )
@@ -222,4 +223,62 @@ func (s *JobService) ReleaseLease(ctx context.Context, jobID uuid.UUID) error {
 		return ErrJobConflict
 	}
 	return nil
+}
+
+// ClaimNextQueued claims the next QUEUED job atomically (FOR UPDATE SKIP
+// LOCKED): two concurrent workers never receive the same job, so neither
+// starves the other's throughput (review Important 3). The fencing
+// generation increments per claim.
+func (s *JobService) ClaimNextQueued(ctx context.Context, owner string, lease time.Duration) (*BuildJob, int64, error) {
+	tx, err := s.db.Pool.Begin(ctx)
+	if err != nil {
+		return nil, 0, fmt.Errorf("builder: claim tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	job := &BuildJob{}
+	var projectID *uuid.UUID
+	var outputArtifactID *uuid.UUID
+	var errorCode *string
+	err = tx.QueryRow(ctx, `
+		SELECT id, project_id, input_hash, scope, state, stage_since,
+		       fencing_generation, created_at
+		FROM build_jobs
+		WHERE state = 'QUEUED'
+		ORDER BY created_at
+		LIMIT 1
+		FOR UPDATE SKIP LOCKED
+	`).Scan(
+		&job.ID, &projectID, &job.InputHash, &job.Scope, &job.State, &job.StageSince,
+		&job.FencingGeneration, &job.CreatedAt,
+	)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, 0, nil
+	}
+	if err != nil {
+		return nil, 0, fmt.Errorf("builder: claim scan: %w", err)
+	}
+	job.ProjectID = projectID
+	job.OutputArtifactID = outputArtifactID
+	job.ErrorCode = errorCode
+
+	generation := job.FencingGeneration + 1
+	leaseExpires := time.Now().Add(lease)
+	job.State = StatePreparing
+	job.FencingGeneration = generation
+	job.LeaseOwner = &owner
+	job.LeaseExpiresAt = &leaseExpires
+
+	if _, err := tx.Exec(ctx, `
+		UPDATE build_jobs
+		SET state = 'PREPARING', lease_owner = $2,
+		    lease_expires_at = $3, fencing_generation = $4, stage_since = NOW()
+		WHERE id = $1
+	`, job.ID, owner, leaseExpires, generation); err != nil {
+		return nil, 0, fmt.Errorf("builder: claim update: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, 0, err
+	}
+	return job, generation, nil
 }

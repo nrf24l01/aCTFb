@@ -4,13 +4,18 @@ import (
 	"context"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 )
 
 // gitInitBare creates one bare repository with receive-time fsck, no hooks
 // and destructive ref updates denied. Fixed argv, sanitized environment.
 func gitInitBare(gitDir string) (string, error) {
-	if info, err := os.Stat(gitDir); err == nil && info.IsDir() {
+	// An existing directory is only reusable when it is actually a bare
+	// repository (HEAD present): a leftover partial-provisioning directory
+	// must be re-initialized, never silently reused (found via the executor
+	// checkout test).
+	if info, err := os.Stat(filepath.Join(gitDir, "HEAD")); err == nil && !info.IsDir() {
 		return gitDir, nil
 	}
 	if err := os.MkdirAll(strings.TrimSuffix(gitDir, "/"), 0o700); err != nil {

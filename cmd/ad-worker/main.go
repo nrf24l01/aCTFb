@@ -119,7 +119,12 @@ func run(ctx context.Context, logger *slog.Logger) error {
 		AllowInsecureLoopback: allowLoopback,
 		Timeout:               cfg.AttackDefense.GitTimeout,
 	})
-	service, err := attackdefense.NewService(db, nil, sealer,
+	personalRepoRoot := strings.TrimSpace(os.Getenv("ACTFB_AD_PERSONAL_REPO_ROOT"))
+	personalRunnerImage := ""
+	if len(allowlist) > 0 {
+		personalRunnerImage = allowlist[0]
+	}
+	serviceOptions := []attackdefense.Option{
 		attackdefense.WithGitProviderFactory(&attackdefense.GitProviderFactory{AllowInsecureLoopback: allowLoopback}),
 		attackdefense.WithChecker(checker),
 		attackdefense.WithGitFetcher(fetcher),
@@ -127,7 +132,16 @@ func run(ctx context.Context, logger *slog.Logger) error {
 		attackdefense.WithJobPublisher(publisher),
 		attackdefense.WithAllowInsecureWebhookTransport(allowLoopback),
 		attackdefense.WithLogger(logger),
-	)
+	}
+	// Personal A+D executor options: without a repo root the reconcile loop
+	// skips personal attempts (they stay QUEUED, never silently scored).
+	if personalRepoRoot != "" {
+		serviceOptions = append(serviceOptions,
+			attackdefense.WithPersonalRepoRoot(personalRepoRoot),
+			attackdefense.WithPersonalRunnerImage(personalRunnerImage),
+		)
+	}
+	service, err := attackdefense.NewService(db, nil, sealer, serviceOptions...)
 	if err != nil {
 		return err
 	}
@@ -179,12 +193,6 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	defer consumer.Stop()
 
 	interval := cfg.AttackDefense.ReconcileInterval
-	personalRepoRoot := strings.TrimSpace(os.Getenv("ACTFB_AD_PERSONAL_REPO_ROOT"))
-	personalRunnerImage := ""
-	if len(allowlist) > 0 {
-		personalRunnerImage = allowlist[0]
-	}
-	_ = personalRunnerImage // surfaced for the executor options below
 	reconcile := func() {
 		reconcileCtx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 		defer cancel()

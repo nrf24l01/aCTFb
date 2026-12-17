@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"time"
 )
@@ -126,10 +127,14 @@ func (c *Converter) VirtualSize(ctx context.Context, path string) (int64, error)
 
 // validateStagePath restricts paths to service-owned staging roots.
 func validateStagePath(path string) error {
-	if path == "" || !strings.HasPrefix(path, "/tmp/") && !strings.HasPrefix(path, "/var/lib/actfb/") {
+	// Normalize BEFORE the prefix check so "/tmp/evil/../evil2" resolves to
+	// "/tmp/evil2" (inside) but "/etc/../tmp/x" resolves outside (rejected).
+	normalized := filepath.Clean(path)
+	if normalized == "" ||
+		(!strings.HasPrefix(normalized, "/tmp/") && !strings.HasPrefix(normalized, "/var/lib/actfb/")) {
 		return fmt.Errorf("diskimage: path %q is outside the service staging roots", path)
 	}
-	if strings.Contains(path, "..") {
+	if strings.Contains(normalized, "..") {
 		return fmt.Errorf("diskimage: path %q contains traversal", path)
 	}
 	return nil

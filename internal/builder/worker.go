@@ -82,17 +82,13 @@ func NewWorker(jobs *JobService, runner Runner, options WorkerOptions) *Worker {
 // expected outcome (the job is sealed FAILED); an operational error (claim
 // conflict, infrastructure) is returned to the caller.
 func (w *Worker) ProcessOne(ctx context.Context) error {
-	queued, err := w.jobs.QueuedJobs(ctx, 1)
+	// Atomic claim: SKIP LOCKED so two concurrent workers get different jobs
+	// and neither starves (review Important 3).
+	claimed, generation, err := w.jobs.ClaimNextQueued(ctx, w.options.OwnerName, w.options.Lease)
 	if err != nil {
-		return fmt.Errorf("builder: poll: %w", err)
+		return fmt.Errorf("builder: claim: %w", err)
 	}
-	if len(queued) == 0 {
-		return nil
-	}
-	job := queued[0]
-	claimed, generation, err := w.jobs.Claim(ctx, job.ID, w.options.OwnerName, w.options.Lease)
-	if err != nil {
-		// Another worker won the claim: not an error for this worker.
+	if claimed == nil {
 		return nil
 	}
 	payload, err := w.jobs.LoadPayload(ctx, claimed.InputHash)
@@ -120,36 +116,43 @@ func (w *Worker) ProcessOne(ctx context.Context) error {
 		return nil
 	}
 
-	// Seal the output: register the artifact and complete the job.
+	// Seal the output: register the artifact and complete the job. Without a
+	// registrar the job seals FAILED (never a dishonest SUCCEEDED with a nil
+	// output reference — review Important 2).
 	if err := w.jobs.Advance(ctx, claimed.ID, generation, StateVerifying); err != nil {
 		return fmt.Errorf("builder: advance %s: %w", claimed.ID, err)
 	}
-	var outputID *uuid.UUID
-	if w.artifact != nil {
-		artifactRow, regErr := w.registerOutput(ctx, result)
-		if regErr != nil {
-			_ = w.jobs.Fail(ctx, claimed.ID, generation, "ARTIFACT_REGISTER")
-			return fmt.Errorf("builder: register output for %s: %w", claimed.ID, regErr)
-		}
-		outputID = &artifactRow.ID
+	if w.artifact == nil {
+		_ = w.jobs.Fail(ctx, claimed.ID, generation, "ARTIFACT_REGISTER")
+		return fmt.Errorf("builder: no artifact registrar configured; job %s sealed FAILED", claimed.ID)
 	}
-	if err := w.jobs.Complete(ctx, claimed.ID, generation, deref(outputID)); err != nil {
+	artifactRow, regErr := w.registerOutput(ctx, result)
+	if regErr != nil {
+		_ = w.jobs.Fail(ctx, claimed.ID, generation, "ARTIFACT_REGISTER")
+		return fmt.Errorf("builder: register output for %s: %w", claimed.ID, regErr)
+	}
+	if err := w.jobs.Complete(ctx, claimed.ID, generation, artifactRow.ID); err != nil {
 		return fmt.Errorf("builder: complete %s: %w", claimed.ID, err)
 	}
 	return nil
 }
 
-// registerOutput records the built image as an immutable artifact.
+// registerOutput records the built image as an immutable artifact. The row is
+// an explicit registry reference (not image bytes): provenance carries the
+// image identity so GC/restore treat it as a pointer, never as content.
 func (w *Worker) registerOutput(ctx context.Context, result *BuildResult) (*artifact.Artifact, error) {
 	digest := imageDigest(result)
-	if w.options.Artifacts == nil {
-		return nil, fmt.Errorf("builder: no artifact registrar")
-	}
 	if _, err := w.artifact.RegisterBlob(ctx, systemActor(), artifact.RegisterInput{
 		Digest:       digest,
 		MediaType:    "application/vnd.oci.image.manifest.v1+json",
 		PhysicalSize: 0,
 		SourceKind:   artifact.SourceBuild,
+		Provenance: map[string]any{
+			"kind":        "registry-reference",
+			"imageId":     result.ImageID,
+			"imageDigest": result.ImageDigest,
+			"platform":    result.Platform,
+		},
 	}); err != nil {
 		return nil, err
 	}
@@ -177,13 +180,6 @@ func imageIdentity(result *BuildResult) string {
 		identity = result.ImageDigest
 	}
 	return identity
-}
-
-func deref(id *uuid.UUID) uuid.UUID {
-	if id == nil {
-		return uuid.Nil
-	}
-	return *id
 }
 
 var _ = strings.TrimSpace

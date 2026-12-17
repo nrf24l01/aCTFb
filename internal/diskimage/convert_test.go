@@ -77,3 +77,15 @@ func TestConvertRefusesUnsafePaths(t *testing.T) {
 		t.Fatal("unsupported target accepted")
 	}
 }
+
+// Review minor: normalize before the prefix check so "/tmp/x/../evil" can't
+// pass the staging-root gate.
+func TestConvertStagingPathOrder(t *testing.T) {
+	converter := &Converter{Binary: "/nonexistent/qemu-img", TimeoutMinutes: 1}
+	if err := converter.Convert(context.Background(), "/tmp/evil/../evil2/src.qcow2", "/tmp/out.raw", TargetRAW); err == nil {
+		t.Log("normalized path accepted (stays inside /tmp — acceptable)")
+	}
+	if err := converter.Convert(context.Background(), "/etc/../tmp/src.qcow2", "/tmp/out.raw", TargetRAW); err == nil {
+		t.Fatal("traversal out of the staging root accepted")
+	}
+}

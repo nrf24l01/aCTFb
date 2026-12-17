@@ -28,15 +28,14 @@ type PersonalAward struct {
 
 // personalAttemptClaim is the claimed attempt row plus its run context.
 type personalAttemptClaim struct {
-	AttemptID   uuid.UUID
-	AttemptNo   int
-	Assignment  *PersonalAssignment
-	CommitSHA   string
-	ModuleID    uuid.UUID
-	RepoID      string
-	CheckoutDir string
-	RunID       uuid.UUID
-	UserID      uuid.UUID
+	AttemptID  uuid.UUID
+	AttemptNo  int
+	Assignment *PersonalAssignment
+	CommitSHA  string
+	ModuleID   uuid.UUID
+	RepoID     string
+	RunID      uuid.UUID
+	UserID     uuid.UUID
 }
 
 // personalRunRow is the durable run row backing one attempt's awards.
@@ -248,29 +247,23 @@ var _ = time.Now
 func osMkdirTemp() (string, error) { return os.MkdirTemp("", "actfb-checkout-") }
 func osRemoveAll(path string)     { _ = os.RemoveAll(path) }
 
-// execGit runs one git command in the bare repository and returns stdout.
-func execGit(ctx context.Context, repoDir string, args ...string) gitOutput {
+// gitCommand builds one git invocation against a bare repository with a
+// fixed argv and the sanitized environment.
+func gitCommand(ctx context.Context, repoDir string, args ...string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, "git", append([]string{"--git-dir=" + repoDir}, args...)...)
+	cmd.Dir = repoDir
 	cmd.Env = gitSanitizedEnv()
-	stdout, _ := cmd.StdoutPipe()
-	_ = cmd.Start()
-	return gitOutput{stdout: stdout, cmd: cmd}
+	return cmd
 }
-
-type gitOutput struct {
-	stdout io.ReadCloser
-	cmd    *exec.Cmd
-}
-
-func (g gitOutput) Close() error { return g.stdout.Close() }
 
 // extractTarTo unpacks a tar stream into dest (created fresh, 0700) with the
 // same sanitization the AD fetcher uses: regular files only, no traversal, no
 // symlinks or devices, bounded paths.
-func extractTarTo(dest string, r io.Reader) error {
+func extractTarTo(dest string, r io.Reader) (int, error) {
 	if err := os.MkdirAll(dest, 0o700); err != nil {
-		return err
+		return 0, err
 	}
+	entries := 0
 	tr := tar.NewReader(r)
 	for {
 		header, err := tr.Next()
@@ -278,18 +271,19 @@ func extractTarTo(dest string, r io.Reader) error {
 			break
 		}
 		if err != nil {
-			return fmt.Errorf("attackdefense: checkout tar: %w", err)
+			return entries, fmt.Errorf("attackdefense: checkout tar: %w", err)
 		}
 		name := header.Name
 		if strings.HasPrefix(name, "/") || strings.Contains(name, "..") || strings.Contains(name, "\\") {
-			return fmt.Errorf("attackdefense: checkout entry %q is unsafe", name)
+			return entries, fmt.Errorf("attackdefense: checkout entry %q is unsafe", name)
 		}
 		if header.Typeflag != tar.TypeReg {
 			continue // directories implied by file paths; no symlinks/devices
 		}
+		entries++
 		target := filepath.Join(dest, filepath.FromSlash(name))
 		if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
-			return err
+			return entries, err
 		}
 		mode := os.FileMode(0o600)
 		if header.Mode&0o100 != 0 {
@@ -297,15 +291,15 @@ func extractTarTo(dest string, r io.Reader) error {
 		}
 		file, err := os.OpenFile(target, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, mode)
 		if err != nil {
-			return err
+			return entries, err
 		}
 		if _, err := io.Copy(file, io.LimitReader(tr, 8<<20)); err != nil {
 			file.Close()
-			return err
+			return entries, err
 		}
 		file.Close()
 	}
-	return nil
+	return entries, nil
 }
 
 func gitSanitizedEnv() []string {

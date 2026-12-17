@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -105,12 +107,19 @@ func (e *PersonalRunExecutor) execute(ctx context.Context, claim *personalAttemp
 
 	// Materialize the pinned commit into a sanitized checkout (no .git, no
 	// hidden refs) for the checker's read-only mount.
-	checkoutDir, cleanup, err := materializeCheckout(ctx, claim.CheckoutDir, claim.CommitSHA)
+	// The bare repository lives under the configured root: RepoID is the
+	// opaque id, the directory is <root>/<repoID>.git (review Critical 1 —
+	// the claim never carried a directory and the archive ran against an
+	// empty git-dir).
+	if strings.TrimSpace(e.options.RepoRoot) == "" {
+		return result, fmt.Errorf("attackdefense: no personal repository root configured")
+	}
+	gitDir := filepath.Join(e.options.RepoRoot, claim.RepoID+".git")
+	checkoutDir, cleanup, err := materializeCheckout(ctx, gitDir, claim.CommitSHA)
 	defer cleanup()
 	if err != nil {
 		return result, fmt.Errorf("checkout: %w", err)
 	}
-	_ = checkoutDir
 
 	// The suite's vulnerability list is the module's declared objectives —
 	// never learner-visible data.
@@ -193,14 +202,38 @@ func materializeCheckout(ctx context.Context, repoDir, commitSHA string) (string
 }
 
 // gitArchiveCheckout materializes one commit's tree via git archive with a
-// fixed argv into the destination directory.
+// fixed argv into the destination directory. Git failures are errors — an
+// archive that produces zero entries or exits nonzero is never silently
+// treated as an empty tree (review Critical 1).
 func gitArchiveCheckout(ctx context.Context, repoDir, commitSHA, dest string) error {
 	if !validCommitSHAPattern(commitSHA) {
 		return fmt.Errorf("attackdefense: pinned commit %q is not a valid sha", commitSHA)
 	}
-	archive := execGit(ctx, repoDir, "archive", "--format=tar", commitSHA)
-	defer archive.stdout.Close()
-	return extractTarTo(dest, archive.stdout)
+	if info, err := os.Stat(repoDir); err != nil || !info.IsDir() {
+		return fmt.Errorf("attackdefense: repository %q is missing or not a directory", repoDir)
+	}
+	cmd := gitCommand(ctx, repoDir, "archive", "--format=tar", commitSHA)
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return fmt.Errorf("attackdefense: archive pipe: %w", err)
+	}
+	var stderr strings.Builder
+	cmd.Stderr = &stderr
+	if err := cmd.Start(); err != nil {
+		return fmt.Errorf("attackdefense: archive start: %w", err)
+	}
+	entries, extractErr := extractTarTo(dest, stdout)
+	waitErr := cmd.Wait()
+	if extractErr != nil {
+		return fmt.Errorf("attackdefense: archive extract: %w (git: %s)", extractErr, sanitizeDiagnostic(errors.New(strings.TrimSpace(stderr.String()))))
+	}
+	if waitErr != nil {
+		return fmt.Errorf("attackdefense: archive of %s failed: %s", shortSHA(commitSHA), sanitizeDiagnostic(errors.New(strings.TrimSpace(stderr.String()))))
+	}
+	if entries == 0 {
+		return fmt.Errorf("attackdefense: archive of %s produced no entries; the pinned commit has no tree", shortSHA(commitSHA))
+	}
+	return nil
 }
 
 // validCommitSHAPattern guards the pinned commit before it reaches git argv.

@@ -2,6 +2,8 @@ package attackdefense
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -62,7 +64,13 @@ func TestPersonalRunExecutorLifecycle(t *testing.T) {
 		t.Fatalf("provision repository: %v", err)
 	}
 
-	head := strings.Repeat("ab", 20)
+	// Commit real learner files into the bare repository and pin them.
+	head, err := commitTreeDirect(ctx, git.RepoDir(assignment.RepoID), map[string]string{
+		"main.py": "print('exploit')\n",
+	}, "pinned learner work")
+	if err != nil {
+		t.Fatalf("commit learner files: %v", err)
+	}
 	if _, err := db.Pool.Exec(ctx, `UPDATE ad_personal_assignments SET head_sha = $2 WHERE id = $1`, assignment.ID, head); err != nil {
 		t.Fatalf("set head: %v", err)
 	}
@@ -80,6 +88,7 @@ func TestPersonalRunExecutorLifecycle(t *testing.T) {
 	executor := NewPersonalRunExecutor(service, store, checker, ExecutorOptions{
 		RepoRoot:    gitServiceRoot, // the bare-repo root the executor archives from
 		MaxAttempts: 5,
+		RunnerImage: "registry.local/checker@sha256:" + strings.Repeat("ab", 32),
 	})
 	if err := executor.ProcessOne(ctx); err != nil {
 		t.Fatalf("ProcessOne: %v", err)
@@ -97,6 +106,15 @@ func TestPersonalRunExecutorLifecycle(t *testing.T) {
 	}
 	if attempts[0].FinishedAt == nil {
 		t.Fatal("attempt not finished")
+	}
+
+	// The checker ran against the PINNED tree: the exploit file the learner
+	// pushed must have been present in the checkout at check time.
+	if !containsString(keys(checker.SourceContents), "main.py") {
+		t.Fatalf("checker source missing pinned learner file: contents=%v", checker.SourceContents)
+	}
+	if checker.SourceContents["main.py"] != "print('exploit')\n" {
+		t.Fatalf("checker source content = %q", checker.SourceContents["main.py"])
 	}
 
 	// The award landed through the canonical ledger.
@@ -126,16 +144,31 @@ func TestPersonalRunExecutorLifecycle(t *testing.T) {
 }
 
 // fakePersonalChecker records the request and returns a scripted verdict.
+// SourceContents snapshots the checkout AT CHECK TIME: the executor deletes
+// the checkout when execute() returns, so asserting afterwards would read a
+// deleted directory (that was my earlier false failure).
 type fakePersonalChecker struct {
-	verdict    Verdict
-	err        error
-	LastSource string
+	verdict        Verdict
+	err            error
+	LastSource     string
+	SourceContents map[string]string
 }
 
 func (c *fakePersonalChecker) ValidateRunnerImage(image string) error { return nil }
 
 func (c *fakePersonalChecker) Check(ctx context.Context, req CheckRequest) (CheckResult, error) {
 	c.LastSource = req.SourceDir
+	c.SourceContents = map[string]string{}
+	if entries, readErr := os.ReadDir(req.SourceDir); readErr == nil {
+		for _, entry := range entries {
+			if !entry.IsDir() {
+				data, readErr := os.ReadFile(filepath.Join(req.SourceDir, entry.Name()))
+				if readErr == nil {
+					c.SourceContents[entry.Name()] = string(data)
+				}
+			}
+		}
+	}
 	if c.err != nil {
 		return CheckResult{}, c.err
 	}
@@ -176,4 +209,21 @@ func seedParticipant(t *testing.T, ctx context.Context, db dbHandleA, boardID, u
 	if _, err := db.Pool.Exec(ctx, `INSERT INTO board_participants (board_id,user_id) VALUES ($1,$2)`, boardID, userID); err != nil {
 		t.Fatalf("seed participant: %v", err)
 	}
+}
+
+func containsString(list []string, want string) bool {
+	for _, item := range list {
+		if item == want {
+			return true
+		}
+	}
+	return false
+}
+
+func keys(m map[string]string) []string {
+	out := make([]string, 0, len(m))
+	for key := range m {
+		out = append(out, key)
+	}
+	return out
 }

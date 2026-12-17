@@ -2,6 +2,7 @@ package builder
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"strings"
@@ -254,3 +255,113 @@ func (r dbRegistrar) PutBlob(ctx context.Context, digest string, payload []byte)
 }
 
 
+
+// Review Important 3: two concurrent ProcessOne calls must claim DIFFERENT
+// jobs (SKIP LOCKED), never the same one.
+func TestConcurrentWorkersClaimDifferentJobs(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	db := openBuilderDB(t, ctx)
+	jobs, err := NewJobService(db)
+	if err != nil {
+		t.Fatalf("NewJobService: %v", err)
+	}
+	projectID, owner := seedProjectRow(t, ctx, db)
+
+	// Enqueue two distinct jobs (different trees → different input hashes).
+	enqueued := map[uuid.UUID]bool{}
+	for i, content := range []string{"FROM alpine:3.20\nRUN echo a > /etc/m\n", "FROM alpine:3.20\nRUN echo b > /etc/m\n"} {
+		tree := map[string]project.CommitFile{
+			"Dockerfile": {Path: "Dockerfile", Mode: "100644", Content: []byte(content)},
+		}
+		payload := BuildPayload{Tree: tree, Recipe: Recipe{Dockerfile: "Dockerfile", Context: "."}, Platform: "linux/amd64"}
+		hash := InputHash(tree, payload.Recipe, payload.Platform, BuilderVersion)
+		job, err := jobs.EnqueueWithPayload(ctx, &projectID, hash, "author", owner, payload)
+		if err != nil {
+			t.Fatalf("enqueue %d: %v", i, err)
+		}
+		enqueued[job.ID] = true
+	}
+	if len(enqueued) != 2 {
+		t.Fatalf("dedupe collapsed distinct jobs: %d unique", len(enqueued))
+	}
+
+	// Two concurrent claims must get different jobs.
+	type claimResult struct {
+		id  uuid.UUID
+		err error
+	}
+	results := make(chan claimResult, 2)
+	for worker := 0; worker < 2; worker++ {
+		go func(n int) {
+			claimed, _, err := jobs.ClaimNextQueued(ctx, fmt.Sprintf("worker-%d", n), 5*time.Minute)
+			results <- claimResult{func() uuid.UUID {
+				if claimed == nil {
+					return uuid.Nil
+				}
+				return claimed.ID
+			}(), err}
+		}(worker)
+	}
+	seen := map[uuid.UUID]bool{}
+	for i := 0; i < 2; i++ {
+		result := <-results
+		if result.err != nil {
+			t.Fatalf("claim %d: %v", i, result.err)
+		}
+		if result.id == uuid.Nil {
+			t.Fatalf("claim %d returned nil job with no error", i)
+		}
+		if seen[result.id] {
+			t.Fatal("two workers claimed the SAME job")
+		}
+		seen[result.id] = true
+	}
+}
+
+// Review Important 2: without a registrar the job seals FAILED with
+// ARTIFACT_REGISTER — never a dishonest SUCCEEDED with a nil output.
+func TestWorkerLoopNoRegistrarSealsFailed(t *testing.T) {
+	if !dockerAvailableForBuilder() {
+		t.Skip("docker daemon unavailable")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
+	defer cancel()
+	db := openBuilderDB(t, ctx)
+	jobs, err := NewJobService(db)
+	if err != nil {
+		t.Fatalf("NewJobService: %v", err)
+	}
+	projectID, owner := seedProjectRow(t, ctx, db)
+
+	tree := map[string]project.CommitFile{
+		"Dockerfile": {Path: "Dockerfile", Mode: "100644", Content: []byte("FROM alpine:3.20\n")},
+	}
+	payload := BuildPayload{Tree: tree, Recipe: Recipe{Dockerfile: "Dockerfile", Context: "."}, Platform: "linux/amd64"}
+	inputHash := InputHash(tree, payload.Recipe, payload.Platform, BuilderVersion)
+	job, err := jobs.EnqueueWithPayload(ctx, &projectID, inputHash, "author", owner, payload)
+	if err != nil {
+		t.Fatalf("EnqueueWithPayload: %v", err)
+	}
+
+	worker := NewWorker(jobs, nil, WorkerOptions{OwnerName: "worker-test", Lease: 5 * time.Minute})
+	// The missing registrar is an operational misconfiguration surfaced to
+	// the caller AND sealed on the job.
+	if err := worker.ProcessOne(ctx); err == nil {
+		t.Fatal("ProcessOne succeeded without a registrar")
+	}
+
+	final, err := jobs.GetJob(ctx, job.ID)
+	if err != nil {
+		t.Fatalf("GetJob: %v", err)
+	}
+	if final.State != StateFailed {
+		t.Fatalf("state = %s, want FAILED", final.State)
+	}
+	if final.ErrorCode == nil || *final.ErrorCode != "ARTIFACT_REGISTER" {
+		t.Fatalf("error code = %v, want ARTIFACT_REGISTER", final.ErrorCode)
+	}
+	if final.OutputArtifactID != nil {
+		t.Fatal("nil-registrar run registered an output artifact")
+	}
+}
