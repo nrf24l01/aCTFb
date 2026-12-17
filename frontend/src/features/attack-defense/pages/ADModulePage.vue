@@ -2,6 +2,7 @@
 import { computed, onUnmounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { ChevronLeftIcon } from '@lucide/vue'
+import { isApiError } from '@/shared/api/errors'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -46,20 +47,43 @@ async function load() {
   loading.value = true
   error.value = null
   try {
-    const [loadedBoard, loadedModule, repos, prog, runPage] = await Promise.all([
+    const [loadedBoard, loadedModule, reposSettled, progSettled, runSettled] = await Promise.all([
       boardsApi.getBoard(boardUuid.value),
       boardsApi.getModule(boardUuid.value, moduleUuid.value),
-      adApi.getRepositories(boardUuid.value, moduleUuid.value),
-      adApi.getProgress(boardUuid.value, moduleUuid.value),
-      adApi.listRuns(boardUuid.value, moduleUuid.value, 100, 0),
+      adApi.getRepositories(boardUuid.value, moduleUuid.value).then(
+        (value) => ({ ok: true as const, value }),
+        (reason) => ({ ok: false as const, reason }),
+      ),
+      adApi.getProgress(boardUuid.value, moduleUuid.value).then(
+        (value) => ({ ok: true as const, value }),
+        (reason) => ({ ok: false as const, reason }),
+      ),
+      adApi.listRuns(boardUuid.value, moduleUuid.value, 100, 0).then(
+        (value) => ({ ok: true as const, value }),
+        (reason) => ({ ok: false as const, reason }),
+      ),
     ])
     board.value = loadedBoard
     module.value = loadedModule
-    repositories.value = repos
-    progress.value = prog
-    runs.value = runPage.items
-    const active = runs.value.find((run) => run.status === 'QUEUED' || run.status === 'RUNNING')
-    if (active) schedulePoll()
+    // Personal-mode modules have no legacy external assignments: the
+    // repositories/progress/runs lanes answer "not configured". That is the
+    // module working as designed, not a page failure — the personal panel
+    // below carries the real flow, so keep rendering it.
+    const notConfigured = (settled: { ok: boolean; reason?: unknown }) =>
+      !settled.ok && isApiError(settled.reason) &&
+      (settled.reason.code === 'REPOSITORY_NOT_CONFIGURED' ||
+        settled.reason.status === 404 ||
+        settled.reason.status === 422)
+    if (reposSettled.ok) repositories.value = reposSettled.value
+    if (progSettled.ok) progress.value = progSettled.value
+    if (runSettled.ok) {
+      runs.value = runSettled.value.items
+      const active = runs.value.find((run) => run.status === 'QUEUED' || run.status === 'RUNNING')
+      if (active) schedulePoll()
+    }
+    if (!reposSettled.ok && !progSettled.ok && !runSettled.ok && !notConfigured(reposSettled) && !notConfigured(progSettled) && !notConfigured(runSettled)) {
+      error.value = reposSettled.reason ?? progSettled.reason ?? runSettled.reason
+    }
   } catch (caught) {
     error.value = caught
   } finally {
