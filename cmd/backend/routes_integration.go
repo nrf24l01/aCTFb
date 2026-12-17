@@ -110,6 +110,7 @@ func registerExtendedRoutes(e *echo.Echo, services extendedServices, userService
 	}
 	if services.attackDefense != nil {
 		attackdefensehttp.NewHandler(services.attackDefense, userService).RegisterRoutes(e)
+		attackdefensehttp.RegisterRegradeRoutes(e, services.attackDefense, userService)
 	}
 	if services.gitHTTP != nil {
 		// Git protocol routes live OUTSIDE the JSON API envelope: git clients
