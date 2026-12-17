@@ -220,7 +220,8 @@ func (c *personalAttemptClaim) runID() uuid.UUID {
 // the checker request.
 func (st *Store) personalSuiteVulnerabilities(ctx context.Context, moduleID uuid.UUID) ([]CheckerVulnerability, error) {
 	rows, err := st.db.Pool.Query(ctx, `
-		SELECT id, key, exploit_points, patch_points FROM ad_vulnerabilities WHERE module_id = $1
+		SELECT id, key, exploit_points, patch_points, exploit_test_selector, patch_test_selector
+		FROM ad_vulnerabilities WHERE module_id = $1
 	`, moduleID)
 	if err != nil {
 		return nil, err
@@ -231,11 +232,13 @@ func (st *Store) personalSuiteVulnerabilities(ctx context.Context, moduleID uuid
 		var id uuid.UUID
 		var key string
 		var exploit, patch int
-		if err := rows.Scan(&id, &key, &exploit, &patch); err != nil {
+		var exploitSel, patchSel string
+		if err := rows.Scan(&id, &key, &exploit, &patch, &exploitSel, &patchSel); err != nil {
 			return nil, err
 		}
 		vulns = append(vulns, CheckerVulnerability{
 			ID: id, Key: key, ExploitPoints: exploit, PatchPoints: patch,
+			ExploitSelector: exploitSel, PatchSelector: patchSel,
 		})
 	}
 	return vulns, rows.Err()
