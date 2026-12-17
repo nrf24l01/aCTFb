@@ -56,6 +56,9 @@ func TestPersonalADRoutes(t *testing.T) {
 	}
 
 	studentID := seedPersonalUser(t, ctx, db, "student")
+	if _, err := db.Pool.Exec(ctx, `INSERT INTO board_participants (board_id,user_id) VALUES ($1,$2)`, boardID, studentID); err != nil {
+		t.Fatalf("seed participant: %v", err)
+	}
 	e := echo.New()
 	handler := NewHandler(service, personalFakeAuth{user: &users.User{ID: studentID}})
 	handler.RegisterRoutes(e)
