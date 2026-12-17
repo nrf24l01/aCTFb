@@ -565,11 +565,43 @@ func (s *Service) RestoreCommit(ctx context.Context, actor authorization.Princip
 	if len(sourceTree) == 0 {
 		return nil, ErrNotFound
 	}
-	sha, err := s.repo.CommitTree(ctx, project.RepoName(), CommitInput{
-		Note:  request.Note,
-		Files: treeToCommitFiles(sourceTree, nil),
+	// Serialize against concurrent commits: the same project row lock the
+	// Commit path uses.
+	if _, err := s.store.projectByID(ctx, s.store.db.Pool, projectID, true); err != nil {
+		return nil, err
+	}
+	head, headErr := s.repo.Head(ctx, project.RepoName())
+	base := map[string]CommitFile{}
+	if headErr == nil {
+		base, err = s.repo.ReadTree(ctx, project.RepoName(), head)
+		if err != nil {
+			return nil, err
+		}
+	}
+	// Replacement semantics: the target tree IS the source tree. Files that
+	// exist on main but not in the source commit are deleted (review
+	// Important 4 — a restore must never silently merge).
+	deletes := []string{}
+	for path := range base {
+		if _, kept := sourceTree[path]; !kept {
+			deletes = append(deletes, path)
+		}
+	}
+	changed := treeToCommitFiles(sourceTree, base)
+	if len(changed) == 0 && len(deletes) == 0 {
+		// The head already equals the source tree; record the restore commit
+		// anyway so the history shows the action with a stable digest.
+		changed = treeToCommitFiles(sourceTree, nil)
+	}
+	sha, err := s.repo.CommitTreeCAS(ctx, project.RepoName(), head, CommitInput{
+		Note:    request.Note,
+		Files:   changed,
+		Deletes: deletes,
 	})
 	if err != nil {
+		if IsConflict(err) {
+			return nil, ErrStaleRevision
+		}
 		return nil, err
 	}
 	digest := treeDigest(sourceTree)
