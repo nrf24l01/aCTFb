@@ -55,6 +55,44 @@ func parseEnvironment(content []byte, tree map[string]TreeFile) (*environmentDoc
 		}
 	}
 
+	// Declared endpoints (compose conversion exposes only these).
+	if endpoints := root.Child("endpoints"); endpoints != nil && endpoints.IsSeq() {
+		for _, item := range endpoints.SeqItems() {
+			if item == nil || !item.IsMap() {
+				continue
+			}
+			decl := endpointDecl{
+				Name:     item.Str("name"),
+				Service:  item.Str("service"),
+				Protocol: item.Str("protocol"),
+			}
+			if port := item.Str("port"); port != "" {
+				parsed, _ := strconv.Atoi(port)
+				decl.Port = parsed
+			}
+			if decl.Service != "" && decl.Name != "" {
+				doc.declaredEndpoints = append(doc.declaredEndpoints, decl)
+			}
+		}
+	}
+
+	// Compose reference: services expand into components; only declared
+	// endpoints are exposed (spec A06). The compose file sits beside the
+	// descriptor in the tree.
+	if composeRef := root.Str("compose"); composeRef != "" && tree != nil {
+		if composeFile, ok := tree[composeRef]; ok {
+			docCompose, err := ParseCompose(string(composeFile.Content))
+			if err != nil {
+				return nil, err
+			}
+			if err := appendComposeComponents(doc, docCompose, tree, composeRef); err != nil {
+				return nil, err
+			}
+		} else {
+			return nil, fmt.Errorf("compose: referenced file %q is missing from the package", composeRef)
+		}
+	}
+
 	// Components block: keyed maps.
 	if components := root.Child("components"); components != nil && components.IsMap() {
 		for _, key := range components.MapKeys() {
@@ -203,4 +241,75 @@ func intField(node *pkgyaml.MinimalYAMLValue, key string) int {
 	}
 	parsed, _ := strconv.Atoi(raw)
 	return parsed
+}
+
+// appendComposeComponents expands compose services into descriptor components.
+// The compose declaration never overrides explicit components; declared
+// endpoints (from the environment's endpoints list) are the only exposures.
+func appendComposeComponents(doc *environmentDoc, compose *ComposeDocument, tree map[string]TreeFile, composeRef string) error {
+	// Declared endpoints: the environment's top-level endpoints list drives
+	// which service ports are participant-visible.
+	declared := map[string]endpointDecl{}
+	if doc.declaredEndpoints != nil {
+		for _, decl := range doc.declaredEndpoints {
+			declared[decl.Service] = decl
+		}
+	}
+	existing := map[string]bool{}
+	for _, component := range doc.components {
+		existing[component.key] = true
+	}
+	for _, name := range composeServiceNames(compose) {
+		service := compose.Services[name]
+		if existing[name] {
+			continue // explicit descriptor components win
+		}
+		component := componentDoc{key: name, runtime: "container"}
+		if service.Image != "" && strings.Contains(service.Image, "@sha256:") {
+			component.sourceType = "oci"
+			component.sourceRef = service.Image
+		} else {
+			component.sourceType = "local"
+			component.sourcePath = service.Build.Context
+		}
+		// Environment variables become literal env on the node.
+		component.environment = service.Environment
+		// Endpoint only when the environment declares it for this service.
+		if decl, ok := declared[name]; ok {
+			endpoint := deployment.Endpoint{
+				Key:      decl.Name,
+				Protocol: decl.Protocol,
+				Exposure: deployment.ExposurePublic,
+			}
+			if decl.Port > 0 {
+				endpoint.TargetPort = decl.Port
+			} else if len(service.Ports) > 0 {
+				endpoint.TargetPort = service.Ports[0].Container
+			}
+			component.endpoints = append(component.endpoints, endpoint)
+		}
+		component.contextDigest = contextDigestFor(tree, service.Build.Context)
+		doc.components = append(doc.components, component)
+	}
+	// Unsupported keys anywhere in the compose file are compile diagnostics.
+	for _, name := range composeServiceNames(compose) {
+		for _, unsupported := range compose.Services[name].Unsupported {
+			doc.diagnostics = append(doc.diagnostics, pkgyaml.Diagnostic{
+				Path: composeRef + "#" + name, Severity: "warning", Code: "COMPOSE_UNSUPPORTED_KEY",
+				Message: fmt.Sprintf("compose key %q is not supported and was not applied", unsupported),
+				Repair:  "convert the service to the native component grammar or remove the key",
+			})
+		}
+	}
+	return nil
+}
+
+// composeServiceNames returns the service names in stable order.
+func composeServiceNames(compose *ComposeDocument) []string {
+	names := make([]string, 0, len(compose.Services))
+	for name := range compose.Services {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names
 }

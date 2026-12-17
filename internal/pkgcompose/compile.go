@@ -13,6 +13,14 @@ import (
 	"github.com/nrf24l01/actfb/internal/pkgyaml"
 )
 
+// Bounded site defaults for components without explicit resources (shown in
+// the compile preview with their origin).
+const (
+	DefaultCPUMillicores = 250
+	DefaultMemoryMiB     = 128
+	DefaultDiskMiB       = 512
+)
+
 // CompiledFlag is one declared flag reference ("component.name") that the
 // provisioning path must inject into the named component.
 type CompiledFlag struct {
@@ -42,6 +50,15 @@ type CompiledEnvironment struct {
 	Diagnostics []pkgyaml.Diagnostic `json:"diagnostics,omitempty"`
 }
 
+// endpointDecl is one declared endpoint from the environment's endpoints
+// list (compose conversion exposes only these).
+type endpointDecl struct {
+	Name     string
+	Service  string
+	Protocol string
+	Port     int
+}
+
 // environmentDoc is the parsed actfb.dev/v1 Environment descriptor (the
 // manifest.yaml/environment.yaml of the package).
 type environmentDoc struct {
@@ -50,6 +67,8 @@ type environmentDoc struct {
 	networks  map[string]deployment.NetworkSpec
 	components []componentDoc
 	stages    []CompiledStage
+	declaredEndpoints []endpointDecl
+	diagnostics []pkgyaml.Diagnostic
 }
 
 // componentDoc is one logical component from the descriptor.
@@ -66,6 +85,7 @@ type componentDoc struct {
 	networks   map[string]deployment.NodeNetwork
 	execution  string
 	flags      []string
+	environment map[string]string
 	// contextDigest pins the source bytes under the component's source path.
 	contextDigest string
 }
@@ -206,13 +226,37 @@ func findEnvironmentDescriptor(tree map[string]TreeFile, classification PackageR
 // Library/artifact references (source type library) are unresolved until the
 // artifact registry can resolve them; they are never silently dropped.
 func compileComponent(component componentDoc) (*deployment.Node, string, error) {
+	env := []deployment.EnvVar{}
+	envKeys := make([]string, 0, len(component.environment))
+	for key := range component.environment {
+		envKeys = append(envKeys, key)
+	}
+	sort.Strings(envKeys)
+	for _, key := range envKeys {
+		literal := component.environment[key]
+		env = append(env, deployment.EnvVar{Name: key, ValueFrom: deployment.EnvSource{Literal: &literal}})
+	}
+	// Missing resource values inherit bounded site defaults shown in preview
+	// (spec §03): the compile applies them so the native validator accepts
+	// the manifest and the preview can display the origin.
+	cpu, memory, disk := component.cpu, component.memory, component.disk
+	if cpu <= 0 {
+		cpu = DefaultCPUMillicores
+	}
+	if memory <= 0 {
+		memory = DefaultMemoryMiB
+	}
+	if disk <= 0 {
+		disk = DefaultDiskMiB
+	}
 	node := &deployment.Node{
 		Key:       component.key,
 		Name:      component.key,
 		Kind:      deployment.KindContainer,
-		Resources: deployment.Resources{CPUMillicores: component.cpu, MemoryMiB: component.memory, DiskMiB: component.disk},
+		Resources: deployment.Resources{CPUMillicores: cpu, MemoryMiB: memory, DiskMiB: disk},
 		Endpoints: component.endpoints,
 		Networks:  component.networks,
+		Env:       env,
 	}
 	if component.runtime == "vm" {
 		node.Kind = deployment.KindVM
