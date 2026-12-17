@@ -1,0 +1,13 @@
+#!/bin/sh
+# Greeter service (VulnBox v1): prints the flag file to authorized users.
+# INTENTIONALLY VULNERABLE: the greeting name is expanded unquoted inside
+# `sh -c`, so `; <command>` injected through the name executes extra code.
+FLAG=$(cat /etc/flag 2>/dev/null || echo "flag{local_dev_flag}")
+NAME="$1"
+if [ -z "$NAME" ]; then
+  echo "usage: greeter <name>"
+  exit 2
+fi
+RESULT=$(echo "Hello, $NAME" | sh 2>/dev/null)
+echo "$RESULT"
+echo "FLAG=$FLAG"

@@ -1,0 +1,10 @@
+#!/bin/sh
+# Greeter service (fixed): the name is treated as data, never as code.
+FLAG=$(cat /etc/flag 2>/dev/null || echo "flag{local_dev_flag}")
+NAME="$1"
+if [ -z "$NAME" ]; then
+  echo "usage: greeter <name>"
+  exit 2
+fi
+echo "Hello, $NAME"
+echo "FLAG=$FLAG"
