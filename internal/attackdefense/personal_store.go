@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -234,3 +235,46 @@ func (st *Store) listPersonalAttempts(ctx context.Context, assignmentID uuid.UUI
 var _ = authorization.Principal{}
 var _ = postgres.DB{}
 var _ = hex.EncodeToString
+
+// setPersonalHead records the assignment's head SHA after provisioning.
+func (st *Store) setPersonalHead(ctx context.Context, assignmentID uuid.UUID, head string) error {
+	if st == nil || st.db == nil || st.db.Pool == nil {
+		return ErrNotFound
+	}
+	_, err := st.db.Pool.Exec(ctx, `UPDATE ad_personal_assignments SET head_sha = $2 WHERE id = $1`, assignmentID, head)
+	return err
+}
+
+// deletePersonalAssignment removes an assignment row (compensating cleanup
+// when repository provisioning failed).
+func (st *Store) deletePersonalAssignment(ctx context.Context, assignmentID uuid.UUID) error {
+	if st == nil || st.db == nil || st.db.Pool == nil {
+		return ErrNotFound
+	}
+	_, err := st.db.Pool.Exec(ctx, `DELETE FROM ad_personal_assignments WHERE id = $1 AND head_sha = ''`, assignmentID)
+	return err
+}
+
+// personalStarterFiles resolves the module's starter allowlist. The course
+// package declares starter paths; the default is the documented starter tree.
+func (st *Store) personalStarterFiles(ctx context.Context, moduleID uuid.UUID) map[string][]byte {
+	files := map[string][]byte{}
+	var starterJSON []byte
+	if err := st.db.Pool.QueryRow(ctx, `
+		SELECT config->'personal'->'starter_files' FROM (
+			SELECT submission_policy AS config FROM pentest_configs WHERE module_id = $1
+			UNION ALL
+			SELECT '{}'::jsonb
+		) t LIMIT 1
+	`, moduleID).Scan(&starterJSON); err == nil && len(starterJSON) > 0 {
+		var starter map[string]string
+		if json.Unmarshal(starterJSON, &starter) == nil {
+			for path, content := range starter {
+				files[path] = []byte(content)
+			}
+		}
+	}
+	return files
+}
+
+var _ = json.Marshal

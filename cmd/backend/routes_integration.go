@@ -108,6 +108,8 @@ func registerExtendedRoutes(e *echo.Echo, services extendedServices, userService
 		e.POST("/git/r/:repoID/*", echo.WrapHandler(backend))
 		e.GET("/git/r/:repoID", echo.WrapHandler(backend))
 		e.GET("/git/r/:repoID/*", echo.WrapHandler(backend))
+		// Personal assignment routes: ensure/get, one-time tokens, manual runs.
+		attackdefensehttp.RegisterPersonalRoutes(e, services.attackDefense, services.gitHTTP, userService)
 	}
 	if services.instances != nil {
 		instanceshttp.NewHandler(services.instances, userService).RegisterRoutes(e)

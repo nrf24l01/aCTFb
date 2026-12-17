@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"regexp"
 	"strings"
@@ -212,3 +213,51 @@ func (s *Service) PersonalAttempts(ctx context.Context, actor authorization.Prin
 }
 
 var _ = strings.TrimSpace
+
+// EnsurePersonalAssignmentWithRepo creates (or returns) the caller's private
+// assignment and provisions the bare repository at first authorized open:
+// fresh object database, starter files from the module's assignment config,
+// main branch, no hidden refs and no private suite history.
+func (s *Service) EnsurePersonalAssignmentWithRepo(ctx context.Context, actor authorization.Principal, moduleID uuid.UUID, git *GitService) (*PersonalAssignment, bool, error) {
+	if actor.UserID == uuid.Nil {
+		return nil, false, ErrUnauthorized
+	}
+	if git == nil {
+		return nil, false, fmt.Errorf("%w: no git backend configured", ErrValidation)
+	}
+	existing, err := s.store.personalAssignment(ctx, moduleID, actor.UserID)
+	if err == nil {
+		// Idempotent open: never rewrite an existing learner repository.
+		return existing, false, nil
+	}
+	if !errors.Is(err, ErrNotFound) {
+		return nil, false, err
+	}
+	assignment, err := s.store.insertPersonalAssignment(ctx, moduleID, actor.UserID, actor.UserID)
+	if err != nil {
+		// A concurrent first-open won the unique index: return theirs.
+		existing, findErr := s.store.personalAssignment(ctx, moduleID, actor.UserID)
+		if findErr != nil {
+			return nil, false, err
+		}
+		return existing, false, nil
+	}
+	// Provision the bare repository and the starter commit. A failure here
+	// removes the assignment row so a retry starts clean (compensating
+	// transaction: DB intent vs external Git write cannot share one tx).
+	if err := git.ProvisionStarter(ctx, assignment, s.starterFilesFor(ctx, moduleID)); err != nil {
+		if err := s.store.deletePersonalAssignment(ctx, assignment.ID); err != nil {
+			_ = err
+		}
+		return nil, false, err
+	}
+	return assignment, true, nil
+}
+
+// starterFilesFor resolves the module's starter file allowlist from the
+// assignment configuration. The personal module carries its starter in
+// ad_configs-style module settings; empty means the documented default
+// (starter/message.txt) from the course package.
+func (s *Service) starterFilesFor(ctx context.Context, moduleID uuid.UUID) map[string][]byte {
+	return s.store.personalStarterFiles(ctx, moduleID)
+}
