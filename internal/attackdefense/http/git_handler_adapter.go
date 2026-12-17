@@ -23,8 +23,10 @@ func NewGitSmartHTTPHandler(service *attackdefense.GitService) http.Handler {
 			return service.OnPush(ctx, repoID, head)
 		},
 	})
+	// No StripPrefix: the backend's own gate matches the full /git/r/ path.
+	// Stripping here made every production request a 404 (review Critical 2).
 	mount := http.NewServeMux()
-	mount.Handle("/git/r/", http.StripPrefix("/git", backend.Handler()))
+	mount.Handle("/git/r/", backend.Handler())
 	return mount
 }
 
