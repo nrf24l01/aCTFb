@@ -9,21 +9,25 @@ import (
 	"strings"
 
 	"github.com/nrf24l01/actfb/internal/deployment"
-	"github.com/nrf24l01/actfb/internal/project"
+	"github.com/nrf24l01/actfb/internal/pkgyaml"
 )
+
+// ProjectAPIVersion is the only accepted grammar version (mirrors the
+// project package's PackageAPIVersion).
+const ProjectAPIVersion = "actfb.dev/v1"
 
 // parseEnvironment reads one actfb.dev/v1 Environment descriptor (the same
 // shallow YAML subset the project package grammar uses) into the compile
 // model. Unknown fields are preserved nowhere and never forwarded to the
 // native model — a typo cannot smuggle driver options.
-func parseEnvironment(content []byte, tree map[string]project.CommitFile) (*environmentDoc, error) {
-	root, _, err := project.ParseYAMLMap(string(content))
+func parseEnvironment(content []byte, tree map[string]TreeFile) (*environmentDoc, error) {
+	root, _, err := pkgyaml.ParseYAMLMap(string(content))
 	if err != nil {
 		return nil, err
 	}
 	apiVersion := root.Str("apiVersion")
-	if apiVersion != project.PackageAPIVersion {
-		return nil, fmt.Errorf("unsupported apiVersion %q (want %s)", apiVersion, project.PackageAPIVersion)
+	if apiVersion != ProjectAPIVersion {
+		return nil, fmt.Errorf("unsupported apiVersion %q (want %s)", apiVersion, ProjectAPIVersion)
 	}
 	kind := root.Str("kind")
 	if kind != "Environment" {
@@ -68,7 +72,7 @@ func parseEnvironment(content []byte, tree map[string]project.CommitFile) (*envi
 }
 
 // parseComponent reads one component entry.
-func parseComponent(key string, value *project.MinimalYAMLValue, tree map[string]project.CommitFile) (componentDoc, error) {
+func parseComponent(key string, value *pkgyaml.MinimalYAMLValue, tree map[string]TreeFile) (componentDoc, error) {
 	component := componentDoc{key: key}
 	if value == nil || !value.IsMap() {
 		return component, fmt.Errorf("component %q is empty", key)
@@ -159,7 +163,7 @@ func parseComponent(key string, value *project.MinimalYAMLValue, tree map[string
 
 // contextDigestFor pins the bytes under one source path (the whole tree when
 // the path is "." or empty — the component's build context).
-func contextDigestFor(tree map[string]project.CommitFile, sourcePath string) string {
+func contextDigestFor(tree map[string]TreeFile, sourcePath string) string {
 	trimmed := strings.Trim(strings.TrimPrefix(sourcePath, "./"), "/")
 	hash := sha256.New()
 	paths := make([]string, 0, len(tree))
@@ -192,7 +196,7 @@ func contextDigestFor(tree map[string]project.CommitFile, sourcePath string) str
 }
 
 // intField reads an integer field from a parsed node.
-func intField(node *project.MinimalYAMLValue, key string) int {
+func intField(node *pkgyaml.MinimalYAMLValue, key string) int {
 	raw := node.Str(key)
 	if raw == "" {
 		return 0

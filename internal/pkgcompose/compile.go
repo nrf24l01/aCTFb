@@ -10,7 +10,7 @@ import (
 	"strings"
 
 	"github.com/nrf24l01/actfb/internal/deployment"
-	"github.com/nrf24l01/actfb/internal/project"
+	"github.com/nrf24l01/actfb/internal/pkgyaml"
 )
 
 // CompiledFlag is one declared flag reference ("component.name") that the
@@ -39,7 +39,7 @@ type CompiledEnvironment struct {
 	// Unresolved lists library/artifact references that could not be compiled
 	// into nodes; they are never silently dropped.
 	Unresolved  []string             `json:"unresolved,omitempty"`
-	Diagnostics []project.Diagnostic `json:"diagnostics,omitempty"`
+	Diagnostics []pkgyaml.Diagnostic `json:"diagnostics,omitempty"`
 }
 
 // environmentDoc is the parsed actfb.dev/v1 Environment descriptor (the
@@ -70,11 +70,22 @@ type componentDoc struct {
 	contextDigest string
 }
 
+// PackageRootView is the minimal root description pkgcompose needs. It
+// decouples this package from the project grammar package (no import cycle);
+// a small adapter in the caller satisfies it.
+type PackageRootView interface {
+	RootKind() string
+	RootFile() string
+	RootSlug() string
+	RootName() string
+	DependencyPaths() []string
+}
+
 // CompileEnvironment reads the environment descriptor (and the learning root
-// that references it) from a classified package tree and produces the native
-// manifest plus metadata. Missing library/artifact references are reported in
+// that references it) from a package tree and produces the native manifest
+// plus metadata. Missing library/artifact references are reported in
 // Unresolved, never dropped.
-func CompileEnvironment(tree map[string]project.CommitFile, classification *project.PackageClassification) (*CompiledEnvironment, error) {
+func CompileEnvironment(tree map[string]TreeFile, classification PackageRootView) (*CompiledEnvironment, error) {
 	out := &CompiledEnvironment{}
 
 	// Locate the environment descriptor: the classification's root when it IS
@@ -101,10 +112,10 @@ func CompileEnvironment(tree map[string]project.CommitFile, classification *proj
 		Networks: doc.networks,
 	}
 	if template.Metadata.Slug == "" {
-		template.Metadata.Slug = classification.Root.Slug
+		template.Metadata.Slug = classification.RootSlug()
 	}
 	if template.Metadata.Name == "" {
-		template.Metadata.Name = classification.Root.Name
+		template.Metadata.Name = classification.RootName()
 	}
 
 	for _, component := range doc.components {
@@ -131,7 +142,7 @@ func CompileEnvironment(tree map[string]project.CommitFile, classification *proj
 	for _, ref := range refs {
 		parts := strings.SplitN(ref, ".", 2)
 		if len(parts) != 2 || !declaredFlags[ref] {
-			out.Diagnostics = append(out.Diagnostics, project.Diagnostic{
+			out.Diagnostics = append(out.Diagnostics, pkgyaml.Diagnostic{
 				Path: "stages", Severity: "error", Code: "DANGLING_FLAG_REF",
 				Message: fmt.Sprintf("flag reference %q does not match any declared flag in the environment", ref),
 				Repair:  "declare the flag in the referenced environment manifest or fix the reference",
@@ -158,12 +169,12 @@ func CompileEnvironment(tree map[string]project.CommitFile, classification *proj
 }
 
 // findEnvironmentDescriptor resolves which tree file holds the environment.
-func findEnvironmentDescriptor(tree map[string]project.CommitFile, classification *project.PackageClassification) string {
-	if classification.Root.Kind == "Environment" {
-		return classification.Root.File
+func findEnvironmentDescriptor(tree map[string]TreeFile, classification PackageRootView) string {
+	if classification.RootKind() == "Environment" {
+		return classification.RootFile()
 	}
 	// A learning root references its environment explicitly.
-	for _, candidate := range classification.Dependencies {
+	for _, candidate := range classification.DependencyPaths() {
 		base := candidate
 		if i := strings.LastIndex(candidate, "/"); i >= 0 {
 			base = candidate[i+1:]
@@ -300,8 +311,8 @@ func componentDocExists(doc *environmentDoc, key string) bool {
 
 // taskAnswerFlagRef reads the learning root's answer.source when it names a
 // flag ("component.flag"), not a path.
-func taskAnswerFlagRef(tree map[string]project.CommitFile, classification *project.PackageClassification) string {
-	rootPath := classification.Root.File
+func taskAnswerFlagRef(tree map[string]TreeFile, classification PackageRootView) string {
+	rootPath := classification.RootFile()
 	if rootPath == "" {
 		return ""
 	}
@@ -309,7 +320,7 @@ func taskAnswerFlagRef(tree map[string]project.CommitFile, classification *proje
 	if !ok {
 		return ""
 	}
-	root, _, err := project.ParseYAMLMap(string(file.Content))
+	root, _, err := pkgyaml.ParseYAMLMap(string(file.Content))
 	if err != nil {
 		return ""
 	}
@@ -344,16 +355,16 @@ func componentExists(template *deployment.Template, key string) bool {
 }
 
 // collectStages reads the learning root descriptor for stage definitions.
-func collectStages(tree map[string]project.CommitFile, classification *project.PackageClassification, doc *environmentDoc) {
-	rootPath := classification.Root.File
-	if rootPath == "" || classification.Root.Kind == "Environment" {
+func collectStages(tree map[string]TreeFile, classification PackageRootView, doc *environmentDoc) {
+	rootPath := classification.RootFile()
+	if rootPath == "" || classification.RootKind() == "Environment" {
 		return
 	}
 	file, ok := tree[rootPath]
 	if !ok {
 		return
 	}
-	root, _, err := project.ParseYAMLMap(string(file.Content))
+	root, _, err := pkgyaml.ParseYAMLMap(string(file.Content))
 	if err != nil {
 		return
 	}
@@ -382,4 +393,12 @@ func collectStages(tree map[string]project.CommitFile, classification *project.P
 
 func sortStages(stages []CompiledStage) {
 	sort.Slice(stages, func(i, j int) bool { return stages[i].Key < stages[j].Key })
+}
+
+// TreeFile is one file of a package tree (path, mode, content) as the
+// compiler sees it. project.CommitFile satisfies it structurally.
+type TreeFile struct {
+	Path    string
+	Mode    string
+	Content []byte
 }

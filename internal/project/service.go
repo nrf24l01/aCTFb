@@ -41,9 +41,10 @@ type CreateProjectInput struct {
 
 // Service owns authoring projects above the bare-repo store and the PG store.
 type Service struct {
-	store *pgStore
-	repo  *RepoStore
-	authz authorization.Authorizer
+	store     *pgStore
+	repo      *RepoStore
+	authz     authorization.Authorizer
+	publisher NativeTemplatePublisher
 }
 
 // NewService wires the service. repoRoot is the persistent storage directory

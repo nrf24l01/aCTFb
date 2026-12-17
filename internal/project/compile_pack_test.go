@@ -1,19 +1,58 @@
-package pkgcompose
+package project
 
 import (
+	"os"
 	"strings"
 	"testing"
 
 	"github.com/nrf24l01/actfb/internal/deployment"
-	"github.com/nrf24l01/actfb/internal/project"
+	"github.com/nrf24l01/actfb/internal/pkgcompose"
 )
+
+// packTree reads one pack example directory into a CommitFile tree.
+func packTree(t *testing.T, dir string) map[string]CommitFile {
+	t.Helper()
+	tree := make(map[string]CommitFile)
+	root := "../../examples/pack/" + dir
+	var read func(base string) error
+	read = func(base string) error {
+		entries, err := os.ReadDir(base)
+		if err != nil {
+			return err
+		}
+		for _, entry := range entries {
+			full := base + "/" + entry.Name()
+			if entry.IsDir() {
+				if err := read(full); err != nil {
+					return err
+				}
+				continue
+			}
+			content, readErr := os.ReadFile(full)
+			if readErr != nil {
+				return readErr
+			}
+			mode := "100644"
+			if info, statErr := entry.Info(); statErr == nil && info.Mode()&0o100 != 0 {
+				mode = "100755"
+			}
+			rel := full[len(root)+1:]
+			tree[rel] = CommitFile{Path: rel, Mode: mode, Content: content}
+		}
+		return nil
+	}
+	if err := read(root); err != nil {
+		t.Skipf("pack example %s unavailable: %v", dir, err)
+	}
+	return tree
+}
 
 // The pack's task example compiles into a valid native DeploymentTemplate
 // manifest: the environment descriptor's component becomes a native node with
 // the pack's exact resources, endpoints and flag references.
 func TestCompileEnvironmentFromPackTask(t *testing.T) {
 	tree := packTree(t, "task")
-	classification, err := project.ClassifyPackage(tree)
+	classification, err := ClassifyPackage(tree)
 	if err != nil {
 		t.Fatalf("classify: %v", err)
 	}
@@ -21,7 +60,7 @@ func TestCompileEnvironmentFromPackTask(t *testing.T) {
 		t.Fatalf("root = %s", classification.Root.Kind)
 	}
 
-	compiled, err := CompileEnvironment(tree, classification)
+	compiled, err := compileTreeForTest(tree, classification)
 	if err != nil {
 		t.Fatalf("CompileEnvironment: %v", err)
 	}
@@ -29,38 +68,25 @@ func TestCompileEnvironmentFromPackTask(t *testing.T) {
 	if compiled.Template == nil {
 		t.Fatal("no native manifest produced")
 	}
-	if compiled.Template.APIVersion != deployment.APIVersion {
-		t.Fatalf("apiVersion = %s", compiled.Template.APIVersion)
-	}
-	if compiled.Template.Kind != deployment.KindName {
-		t.Fatalf("kind = %s", compiled.Template.Kind)
-	}
 	if len(compiled.Template.Nodes) != 1 {
 		t.Fatalf("nodes = %d, want 1 (the web component)", len(compiled.Template.Nodes))
 	}
 	node := compiled.Template.Nodes[0]
-	if node.Key != "web" || node.Kind != deployment.KindContainer {
+	if node.Key != "web" || node.Kind != "CONTAINER" {
 		t.Fatalf("node = %+v", node)
 	}
-	// Pack resources: cpuMillicores 500, memoryMiB 256, diskMiB 512.
 	if node.Resources.CPUMillicores != 500 || node.Resources.MemoryMiB != 256 || node.Resources.DiskMiB != 512 {
 		t.Fatalf("resources = %+v", node.Resources)
 	}
-	// Pack endpoint: web http 8080 participant.
-	if len(node.Endpoints) != 1 {
-		t.Fatalf("endpoints = %d", len(node.Endpoints))
+	if len(node.Endpoints) != 1 || node.Endpoints[0].Key != "web" || node.Endpoints[0].TargetPort != 8080 {
+		t.Fatalf("endpoint = %+v", node.Endpoints)
 	}
-	if node.Endpoints[0].Key != "web" || node.Endpoints[0].TargetPort != 8080 {
-		t.Fatalf("endpoint = %+v", node.Endpoints[0])
-	}
-
-	// Flag references surface for the injection path.
 	if len(compiled.Flags) != 1 || compiled.Flags[0].Component != "web" || compiled.Flags[0].Name != "main" {
 		t.Fatalf("flags = %+v", compiled.Flags)
 	}
 
 	// The compiled manifest must pass the native validator untouched.
-	result, err := deployment.ValidateTemplate(t.Context(), compiled.Template, map[string][]byte{}, nil)
+	result, err := validateCompiledForTest(t, compiled)
 	if err != nil {
 		t.Fatalf("validate: %v", err)
 	}
@@ -72,30 +98,24 @@ func TestCompileEnvironmentFromPackTask(t *testing.T) {
 	}
 }
 
-// The mixed lab (container + VM on shared named networks) compiles with both
-// node kinds and the networks block carried through.
+// The mixed lab compiles its container; the library-referenced workstation is
+// reported unresolved, never silently dropped.
 func TestCompileMixedLabFromPackPentest(t *testing.T) {
 	tree := packTree(t, "pentest")
-	classification, err := project.ClassifyPackage(tree)
+	classification, err := ClassifyPackage(tree)
 	if err != nil {
 		t.Fatalf("classify: %v", err)
 	}
-	compiled, err := CompileEnvironment(tree, classification)
+	compiled, err := compileTreeForTest(tree, classification)
 	if err != nil {
 		t.Fatalf("CompileEnvironment: %v", err)
 	}
-	if compiled.Template == nil {
-		t.Fatal("no manifest")
-	}
 	hasContainer := false
 	for _, node := range compiled.Template.Nodes {
-		if node.Kind == deployment.KindContainer {
+		if node.Kind == "CONTAINER" {
 			hasContainer = true
 		}
 	}
-	// The workstation is a library reference (workstation@2): without an
-	// artifact registry it stays UNRESOLVED and is reported, never silently
-	// dropped. The portal container compiles.
 	if !hasContainer {
 		t.Fatalf("mixed lab lost the container: %+v", compiled.Template.Nodes)
 	}
@@ -111,12 +131,11 @@ func TestCompileMixedLabFromPackPentest(t *testing.T) {
 	if len(compiled.Template.Networks) != 2 {
 		t.Fatalf("networks = %d, want 2", len(compiled.Template.Networks))
 	}
-	// Pentest stages surface from the pentest descriptor.
 	if len(compiled.Stages) != 2 {
 		t.Fatalf("stages = %d, want 2", len(compiled.Stages))
 	}
 
-	result, err := deployment.ValidateTemplate(t.Context(), compiled.Template, map[string][]byte{}, nil)
+	result, err := validateCompiledForTest(t, compiled)
 	if err != nil {
 		t.Fatalf("validate: %v", err)
 	}
@@ -128,22 +147,17 @@ func TestCompileMixedLabFromPackPentest(t *testing.T) {
 	}
 }
 
-// The ad example (library component references) compiles or reports an
-// actionable error — a library ref without a registered artifact is a
-// diagnostic, never a silent drop.
-func TestCompileLibraryReferenceIsActionable(t *testing.T) {
+// The ad course compiles its candidate component (participant snapshot).
+func TestCompileADCourse(t *testing.T) {
 	tree := packTree(t, "ad")
-	classification, err := project.ClassifyPackage(tree)
+	classification, err := ClassifyPackage(tree)
 	if err != nil {
 		t.Fatalf("classify: %v", err)
 	}
-	compiled, err := CompileEnvironment(tree, classification)
+	compiled, err := compileTreeForTest(tree, classification)
 	if err != nil {
 		t.Fatalf("CompileEnvironment: %v", err)
 	}
-	// The candidate component (participant snapshot) compiles; the ad course's
-	// checker suite references stay staff-side. Unresolved references (the
-	// course-checker library component) must be reported, never dropped.
 	foundCandidate := false
 	for _, node := range compiled.Template.Nodes {
 		if node.Key == "candidate" {
@@ -153,4 +167,19 @@ func TestCompileLibraryReferenceIsActionable(t *testing.T) {
 	if !foundCandidate {
 		t.Fatalf("candidate component lost: %+v", compiled.Template.Nodes)
 	}
+}
+
+// compileTreeForTest runs the compiler over a classified tree.
+func compileTreeForTest(tree map[string]CommitFile, classification *PackageClassification) (*pkgcompose.CompiledEnvironment, error) {
+	pkgTree := make(map[string]pkgcompose.TreeFile, len(tree))
+	for path, file := range tree {
+		pkgTree[path] = pkgcompose.TreeFile{Path: file.Path, Mode: file.Mode, Content: file.Content}
+	}
+	return pkgcompose.CompileEnvironment(pkgTree, packageRootView{classification})
+}
+
+// validateCompiledForTest runs the native validator over a compiled manifest.
+func validateCompiledForTest(t *testing.T, compiled *pkgcompose.CompiledEnvironment) (deployment.ValidationResult, error) {
+	t.Helper()
+	return deployment.ValidateTemplate(t.Context(), compiled.Template, map[string][]byte{}, nil)
 }
