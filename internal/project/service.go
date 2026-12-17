@@ -47,9 +47,22 @@ type Service struct {
 	publisher NativeTemplatePublisher
 }
 
+// Option customizes the project service.
+type Option func(*Service)
+
+// WithPublisher wires the native template publisher (the deployment catalog)
+// so published releases materialize into immutable native versions.
+func WithPublisher(p NativeTemplatePublisher) Option {
+	return func(s *Service) {
+		if p != nil {
+			s.publisher = p
+		}
+	}
+}
+
 // NewService wires the service. repoRoot is the persistent storage directory
 // for private bare repositories.
-func NewService(db *postgres.DB, authz authorization.Authorizer, repoRoot string) (*Service, error) {
+func NewService(db *postgres.DB, authz authorization.Authorizer, repoRoot string, options ...Option) (*Service, error) {
 	if db == nil || db.Pool == nil {
 		return nil, ErrNoDatabase
 	}
@@ -57,7 +70,13 @@ func NewService(db *postgres.DB, authz authorization.Authorizer, repoRoot string
 	if err != nil {
 		return nil, err
 	}
-	return &Service{store: newStore(db), repo: repos, authz: authz}, nil
+	service := &Service{store: newStore(db), repo: repos, authz: authz}
+	for _, option := range options {
+		if option != nil {
+			option(service)
+		}
+	}
+	return service, nil
 }
 
 // encodeBase64 encodes bytes for JSON wire storage.

@@ -249,10 +249,16 @@ func run(ctx context.Context, logger *slog.Logger) error {
 
 	// Authoring projects (agent pack): private bare-repo projects, drafts,
 	// releases and imports. Additive to the native template catalog and gated
-	// by an explicit operator flag with its own repository root.
+	// by an explicit operator flag with its own repository root. The
+	// materialization publisher is wired whenever the catalog exists so a
+	// published release can materialize into native template versions.
 	var projectService *project.Service
 	if cfg.Projects.Enabled {
-		projectService, err = project.NewService(db, authorizer, cfg.Projects.RepoRoot)
+		options := []project.Option{}
+		if deploymentService != nil {
+			options = append(options, project.WithPublisher(deployment.NewMaterializationPublisher(deploymentService)))
+		}
+		projectService, err = project.NewService(db, authorizer, cfg.Projects.RepoRoot, options...)
 		if err != nil {
 			return fmt.Errorf("initialize authoring projects: %w", err)
 		}
