@@ -99,6 +99,9 @@ func mapCode(code instances.Code) models.ErrorCode {
 		return models.ErrorCodeRESETLIMITREACHED
 	case instances.CodeValidationFailed:
 		return models.ErrorCodeVALIDATIONFAILED
+	case instances.CodeFlagRejected:
+		// Wrong stage flags are a normal, expected outcome — never a 500.
+		return models.ErrorCodeVALIDATIONFAILED
 	case instances.CodeForbidden:
 		return models.ErrorCodeFORBIDDEN
 	case instances.CodeUnauthorized:
