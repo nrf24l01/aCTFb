@@ -220,7 +220,38 @@ func materializeCheckout(ctx context.Context, repoDir, commitSHA string) (string
 		cleanup()
 		return "", cleanup, err
 	}
+	// The checker container reads the checkout as an unprivileged user
+	// (65534). os.MkdirTemp creates 0700, which that user cannot traverse:
+	// every lookup inside the mount would fail with permission denied and
+	// every suite would report missing files. Traversal only — committed file
+	// modes are preserved as pinned.
+	if err := osChmodTree(work); err != nil {
+		cleanup()
+		return "", cleanup, err
+	}
 	return work, cleanup, nil
+}
+
+// osChmodTree makes the checkout's directory chain traversable (o+rx) without
+// touching file contents or modes below the committed tree.
+func osChmodTree(root string) error {
+	return filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if !d.IsDir() {
+			return nil
+		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		mode := info.Mode().Perm()
+		if mode&0o055 != 0o055 {
+			return os.Chmod(path, mode|0o055)
+		}
+		return nil
+	})
 }
 
 // gitArchiveCheckout materializes one commit's tree via git archive with a
