@@ -829,9 +829,29 @@ func (d *Driver) Destroy(ctx context.Context, target runtime.Target, providerID 
 	d.forwarders.StopOwner(op.InstanceID, op.NodeKey)
 	remaining, err := client.ListContainers(ctx, map[string]string{runtime.LabelInstance: op.InstanceID.String()})
 	if err == nil && len(remaining) == 0 {
-		_ = client.RemoveNetwork(ctx, runtime.SanitizeName("actfb", op.InstanceID.String()))
+		d.removeInstanceNetworks(ctx, client, op.InstanceID)
 	}
 	return nil
+}
+
+// removeInstanceNetworks reclaims every platform network owned by one
+// instance: the primary bridge and every named-network segment from Apply.
+// Called only after the last container of the instance is gone; failures are
+// non-fatal (the reconciler retries, leaks stay visible to operators).
+func (d *Driver) removeInstanceNetworks(ctx context.Context, client *Client, instanceID uuid.UUID) {
+	_ = client.RemoveNetwork(ctx, runtime.SanitizeName("actfb", instanceID.String()))
+	// Named-network segments (agent pack): every per-instance bridge created
+	// by Apply must go with the instance, or each extra claim leaks a bridge
+	// + subnet until the daemon's address pool is exhausted (review
+	// Important 6).
+	if networks, listErr := client.ListNetworks(ctx, map[string]string{
+		runtime.LabelInstance: instanceID.String(),
+		"actfb.kind":          "instance-network",
+	}); listErr == nil {
+		for _, network := range networks {
+			_ = client.RemoveNetwork(ctx, network.ID)
+		}
+	}
 }
 
 // Probe performs a real read-only daemon ping for the admin test endpoint.

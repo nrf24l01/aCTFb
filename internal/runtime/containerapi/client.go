@@ -757,3 +757,30 @@ func (c *Client) DisconnectContainerFromNetwork(ctx context.Context, containerID
 	}
 	return nil
 }
+
+// ManagedNetwork is one platform-owned network in the daemon.
+type ManagedNetwork struct {
+	ID     string            `json:"Id"`
+	Name   string            `json:"Name"`
+	Labels map[string]string `json:"Labels"`
+}
+
+// ListNetworks lists platform-managed networks by exact label set.
+func (c *Client) ListNetworks(ctx context.Context, labels map[string]string) ([]ManagedNetwork, error) {
+	filters := map[string][]string{}
+	for key, value := range labels {
+		filters["label"] = append(filters["label"], key+"="+value)
+	}
+	encoded, _ := json.Marshal(filters)
+	query := url.Values{}
+	query.Set("filters", string(encoded))
+	response, err := c.do(ctx, http.MethodGet, "/networks?"+query.Encode(), nil, nil)
+	if err != nil {
+		return nil, err
+	}
+	var items []ManagedNetwork
+	if err := decode(response, &items); err != nil {
+		return nil, fmt.Errorf("containerapi: decode networks: %w", err)
+	}
+	return items, nil
+}
