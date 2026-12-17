@@ -233,10 +233,17 @@ func allocateEndpoint(ctx context.Context, tx pgx.Tx, instanceID uuid.UUID, plan
 	if plan.PortFrom <= 0 || plan.PortTo < plan.PortFrom || plan.Host == "" {
 		return instanceError(CodeTemplateInvalid, "public endpoint allocation is not configured", 422)
 	}
+	// G1/N1: the preflight SELECT and ON CONFLICT predicate both scope to
+	// live PUBLIC rows, matching instance_endpoints_live_public_port_uq.
+	// PRIVATE rows carry host='pending' + the service target port and never
+	// participate in the public collision domain.
 	for port := plan.PortFrom; port <= plan.PortTo; port++ {
 		var exists bool
 		if err := tx.QueryRow(ctx, `
-			SELECT EXISTS (SELECT 1 FROM instance_endpoints WHERE host = $1 AND port = $2 AND released_at IS NULL)
+			SELECT EXISTS (
+				SELECT 1 FROM instance_endpoints
+				WHERE host = $1 AND port = $2 AND released_at IS NULL AND exposure = 'PUBLIC'
+			)
 		`, plan.Host, port).Scan(&exists); err != nil {
 			return err
 		}
@@ -247,7 +254,7 @@ func allocateEndpoint(ctx context.Context, tx pgx.Tx, instanceID uuid.UUID, plan
 			INSERT INTO instance_endpoints
 				(instance_id, node_key, key, type, host, port, exposure, allocated_port)
 			VALUES ($1,$2,$3,$4,$5,$6,$7,$6)
-			ON CONFLICT (host, port) WHERE released_at IS NULL DO NOTHING
+			ON CONFLICT (host, port) WHERE released_at IS NULL AND exposure = 'PUBLIC' DO NOTHING
 		`, instanceID, plan.NodeKey, plan.Key, plan.Type, plan.Host, port, string(plan.Exposure))
 		if err != nil {
 			return err
