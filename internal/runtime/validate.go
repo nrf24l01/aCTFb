@@ -226,5 +226,24 @@ func ValidateNetworkPool(pool *NetworkPool, allowedKinds ...string) error {
 			return errors.New("network.cidr is invalid")
 		}
 	}
+	if pool.Fabric != "" {
+		if len(pool.Fabric) > 64 || !validPoolName(pool.Fabric) {
+			return errors.New("network.fabric must be a lowercase slug of at most 64 characters")
+		}
+	}
 	return nil
+}
+
+// validPoolName checks the operator-owned identifier shape (slug).
+func validPoolName(name string) bool {
+	for i, r := range name {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '-' || r == '_' {
+			if i == 0 && !((r >= 'a' && r <= 'z') || (r >= '0' && r <= '9')) {
+				return false
+			}
+			continue
+		}
+		return false
+	}
+	return len(name) > 0
 }

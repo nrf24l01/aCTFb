@@ -209,7 +209,9 @@ type NetworkClaim struct {
 }
 
 // NetworkPool is the administrator-supplied trusted network allocation pool.
-// A client manifest can never select a bridge, VLAN or namespace.
+// A client manifest can never select a bridge, VLAN or namespace. Fabric is
+// the operator-owned isolation identity shared by the paired integrations of
+// one placement profile (agent pack); it enables named-network provisioning.
 type NetworkPool struct {
 	Kind      string `json:"kind,omitempty"`
 	Bridge    string `json:"bridge,omitempty"`
@@ -217,6 +219,7 @@ type NetworkPool struct {
 	Namespace string `json:"namespace,omitempty"`
 	VLANFrom  int    `json:"vlanFrom,omitempty"`
 	VLANTo    int    `json:"vlanTo,omitempty"`
+	Fabric    string `json:"fabric,omitempty"`
 }
 
 // PortBinding is one core-issued public port lease.
@@ -372,3 +375,11 @@ func (e *ProviderError) Error() string {
 }
 
 func (e *ProviderError) Unwrap() error { return ErrProviderUnavailable }
+
+// MultusNADName derives the operator pool's NetworkAttachmentDefinition name
+// for one fabric-scoped claim. The Kubernetes pod annotation and the KubeVirt
+// network entry must agree on this exact name; the fabric and key are
+// trusted allocation values, never manifest input.
+func MultusNADName(claim NetworkClaim) string {
+	return SanitizeName("actfb-nad", claim.Fabric, claim.Key)
+}

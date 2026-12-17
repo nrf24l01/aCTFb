@@ -194,10 +194,18 @@ func (s *store) leaseClaim(ctx context.Context, instanceID, integrationID uuid.U
 	return claim, nil
 }
 
-// allocation builds the core-issued allocation (network claim + public ports)
-// for one node.
+// allocation builds the core-issued allocation (network claims + public ports)
+// for one node. All live leases of the instance+integration fan into
+// Allocation.Networks: the first is the legacy primary claim, later ones are
+// the named secondary networks the drivers attach (review Important 5).
 func (s *store) allocation(ctx context.Context, instanceID, integrationID uuid.UUID, nodeKey string, claim runtime.NetworkClaim) (*runtime.Allocation, error) {
-	allocation := &runtime.Allocation{Network: claim, Ports: map[string]runtime.PortBinding{}}
+	networks := []runtime.NetworkClaim{claim}
+	extra, err := s.namedLeaseClaims(ctx, instanceID, integrationID)
+	if err != nil {
+		return nil, err
+	}
+	networks = append(networks, extra...)
+	allocation := &runtime.Allocation{Network: claim, Networks: networks, Ports: map[string]runtime.PortBinding{}}
 	rows, err := s.db.Pool.Query(ctx, `
 		SELECT key, COALESCE(allocated_port, port), host
 		FROM instance_endpoints
@@ -216,6 +224,33 @@ func (s *store) allocation(ctx context.Context, instanceID, integrationID uuid.U
 		allocation.Ports[key] = runtime.PortBinding{Host: host, Port: port}
 	}
 	return allocation, rows.Err()
+}
+
+// namedLeaseClaims reads every fabric-scoped lease of one instance on one
+// integration, oldest first, decoded into driver claims.
+func (s *store) namedLeaseClaims(ctx context.Context, instanceID, integrationID uuid.UUID) ([]runtime.NetworkClaim, error) {
+	rows, err := s.db.Pool.Query(ctx, `
+		SELECT claim FROM instance_network_leases
+		WHERE instance_id=$1 AND integration_id=$2 AND released_at IS NULL AND fabric <> ''
+		ORDER BY leased_at
+	`, instanceID, integrationID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	claims := []runtime.NetworkClaim{}
+	for rows.Next() {
+		var raw []byte
+		if err := rows.Scan(&raw); err != nil {
+			return nil, err
+		}
+		var claim runtime.NetworkClaim
+		if err := json.Unmarshal(raw, &claim); err != nil {
+			return nil, err
+		}
+		claims = append(claims, claim)
+	}
+	return claims, rows.Err()
 }
 
 // nodeProviderIDs returns the current provider ids per node for destroy.

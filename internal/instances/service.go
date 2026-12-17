@@ -426,6 +426,35 @@ func (s *Service) start(ctx context.Context, actor authorization.Principal, scop
 		claims[integrationID] = claim
 		leases = append(leases, leasePlan{IntegrationID: integrationID, Kind: targets[integrationID].Kind, Claim: claim})
 	}
+	// Named networks (agent pack): one lease per (integration, manifest
+	// network) so every subject owns its own segment per logical network. The
+	// fabric identity comes from the trusted integration settings, never the
+	// manifest; an integration without a fabric cannot provision secondary
+	// networks, so a named-network manifest fails LOUDLY there instead of
+	// silently dropping connectivity.
+	networkKeys := namedNetworksInUse(binding.Manifest.Nodes)
+	if len(networkKeys) > 0 {
+		for _, integrationID := range integrationIDs {
+			fabric := integrationFabric(targets[integrationID])
+			if fabric == "" {
+				return nil, instanceError(CodeTemplateInvalid,
+					"this manifest declares named networks, but the selected integration has no network.fabric identity; configure a fabric on the integration's network pool or remove the secondary networks", 422)
+			}
+			for _, key := range networkKeys {
+				leases = append(leases, leasePlan{
+					IntegrationID: integrationID,
+					Kind:          targets[integrationID].Kind,
+					NetworkKey:    key,
+					Fabric:        fabric,
+					Claim: runtime.NetworkClaim{
+						Kind:   namedClaimKind(targets[integrationID]),
+						Key:    key,
+						Fabric: fabric,
+					},
+				})
+			}
+		}
+	}
 	endpointPlans := make([]endpointPlan, 0)
 	for _, node := range binding.Manifest.Nodes {
 		target := targets[binding.Targets[node.Kind]]

@@ -175,7 +175,7 @@ func (d *Driver) Apply(ctx context.Context, target runtime.Target, desired deplo
 	if err := d.ensureSecret(ctx, client, settings.Namespace, name, envelope.Material, labels); err != nil {
 		return runtime.ProviderResource{}, err
 	}
-	pod, err := d.ensurePod(ctx, client, settings, name, labels, annotations, target, desired, workload, envelope.Material)
+	pod, err := d.ensurePod(ctx, client, settings, name, labels, annotations, target, desired, workload, envelope.Material, envelope.Allocation)
 	if err != nil {
 		return runtime.ProviderResource{}, err
 	}
@@ -243,7 +243,7 @@ func (d *Driver) ensureSecret(ctx context.Context, client *Client, namespace, na
 	return nil
 }
 
-func (d *Driver) ensurePod(ctx context.Context, client *Client, settings Settings, name string, labels, annotations map[string]string, target runtime.Target, desired deployment.Node, workload WorkloadOptions, material *runtime.Material) (struct {
+func (d *Driver) ensurePod(ctx context.Context, client *Client, settings Settings, name string, labels, annotations map[string]string, target runtime.Target, desired deployment.Node, workload WorkloadOptions, material *runtime.Material, allocation *runtime.Allocation) (struct {
 	Metadata ObjectMeta `json:"metadata"`
 	Status   struct {
 		Phase string `json:"phase"`
@@ -264,7 +264,7 @@ func (d *Driver) ensurePod(ctx context.Context, client *Client, settings Setting
 	if !IsNotFound(err) {
 		return existing, err
 	}
-	pod, err := buildPod(namespace, name, labels, annotations, target, settings, desired, workload, material)
+	pod, err := buildPod(namespace, name, labels, annotations, target, settings, desired, workload, material, allocation)
 	if err != nil {
 		return existing, err
 	}
@@ -279,7 +279,7 @@ func (d *Driver) ensurePod(ctx context.Context, client *Client, settings Setting
 	return existing, nil
 }
 
-func buildPod(namespace, name string, labels, annotations map[string]string, target runtime.Target, settings Settings, desired deployment.Node, workload WorkloadOptions, material *runtime.Material) (map[string]any, error) {
+func buildPod(namespace, name string, labels, annotations map[string]string, target runtime.Target, settings Settings, desired deployment.Node, workload WorkloadOptions, material *runtime.Material, allocation *runtime.Allocation) (map[string]any, error) {
 	readOnly := true
 	if workload.ReadOnlyRootFS != nil {
 		readOnly = *workload.ReadOnlyRootFS
@@ -417,6 +417,11 @@ func buildPod(namespace, name string, labels, annotations map[string]string, tar
 	}
 	if workload.ServiceAccount != "" {
 		podSpec["serviceAccountName"] = workload.ServiceAccount
+	}
+	// Named secondary networks (agent pack): Multus attachments come from the
+	// trusted allocation claims (operator pool), never from the manifest.
+	if networksAnnotation := secondaryNetworksAnnotation(allocation); networksAnnotation != "" {
+		annotations["k8s.v1.cni.cncf.io/networks"] = networksAnnotation
 	}
 	if secret := strings.TrimSpace(settings.ImagePullSecret); secret != "" {
 		podSpec["imagePullSecrets"] = []any{map[string]any{"name": secret}}
@@ -803,4 +808,17 @@ func validEnvName(name string) bool {
 		}
 	}
 	return true
+}
+
+// secondaryNetworksAnnotation renders the Multus attachment list for the
+// allocation's named claims beyond the primary. Empty when none exist.
+func secondaryNetworksAnnotation(allocation *runtime.Allocation) string {
+	if allocation == nil || len(allocation.Networks) <= 1 {
+		return ""
+	}
+	names := make([]string, 0, len(allocation.Networks)-1)
+	for _, claim := range allocation.Networks[1:] {
+		names = append(names, runtime.MultusNADName(claim))
+	}
+	return strings.Join(names, ",")
 }

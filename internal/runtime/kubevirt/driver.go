@@ -244,7 +244,7 @@ func (d *Driver) Apply(ctx context.Context, target runtime.Target, desired deplo
 	if err := d.cleanupStale(ctx, client, settings.Namespace, op); err != nil {
 		return runtime.ProviderResource{}, err
 	}
-	vm, err := d.buildVM(ctx, client, settings, name, labels, desired, workload, envelope.Material)
+	vm, err := d.buildVMNamed(ctx, client, settings, name, labels, desired, workload, envelope.Material, envelope.Allocation)
 	if err != nil {
 		return runtime.ProviderResource{}, err
 	}
@@ -262,10 +262,6 @@ func (d *Driver) Apply(ctx context.Context, target runtime.Target, desired deplo
 		return runtime.ProviderResource{}, err
 	}
 	return runtime.ProviderResource{ProviderID: name, State: runtime.NodeStateRunning, Endpoints: endpoints, Message: "virtual machine running"}, nil
-}
-
-func (d *Driver) buildVM(ctx context.Context, client *k8s.Client, settings Settings, name string, labels map[string]string, desired deployment.Node, workload WorkloadOptions, material *runtime.Material) (map[string]any, error) {
-	return d.buildVMNamed(ctx, client, settings, name, labels, desired, workload, material, nil)
 }
 
 // buildVMNamed is the multi-NIC form: allocation.Networks carries one claim
@@ -414,7 +410,14 @@ func networkInterfaceName(key string, index int) string {
 // multusNADName derives the operator pool's attachment definition for one
 // fabric-scoped claim.
 func multusNADName(claim runtime.NetworkClaim) string {
-	return runtime.SanitizeName("actfb-nad", claim.Fabric, claim.Key)
+	return MultusNADNamePublic(claim)
+}
+
+// MultusNADNamePublic is the shared derivation for the operator pool's
+// NetworkAttachmentDefinition name; the kubernetes pod annotation and the
+// KubeVirt network entry must agree on it.
+func MultusNADNamePublic(claim runtime.NetworkClaim) string {
+	return runtime.MultusNADName(claim)
 }
 
 func (d *Driver) ensureVM(ctx context.Context, client *k8s.Client, namespace, name string, vm map[string]any) error {
