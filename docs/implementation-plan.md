@@ -1740,12 +1740,27 @@ passes standalone and at package level.
 Browser-verified on the dev stack (main @ 894d01f + working tree). Remaining tasks, in order:
 
 ### In flight — instance provisioning end-to-end
-- [ ] **Blocked on config, not code**: docker integration needs admin Settings JSON
-  `{"registryAllowlist":["docker.io"],"allowImagePull":true}` — REGISTRY_NOT_ALLOWED otherwise.
-  Then Destroy+Start instance as pwcheck; expect RUNNING + endpoint. Worker error logging was
-  fixed first (errorText collapsed every driver failure to the literal "provider error").
-- [ ] Commit the two verified working-tree fixes: instance-worker error log chain,
-  template-editor allowlist/integrations Promise.allSettled attribution (admin tests 242 PASS).
+- [x] **DONE** — full chain verified in the browser: template draft → validate → immutable
+  publish (v1–v5) → admin allowlist row (exact version + board/module + CONTAINER target) →
+  INSTANCE task binding (immutable by design) → participant Start → NATS job → instance-worker →
+  docker: dedicated `actfb-<instance>` bridge network, labeled container (actfb.instance/generation/
+  node/managed), CapDrop=ALL, PidsLimit=128, ReadOnlyRootfs, no privileged → provider-observed
+  endpoint on the instance fabric (10.200.19.2:8080 PRIVATE) → UI "Running" with TTL/Extend/Reset.
+  Honest gates exercised along the way: concurrency quota refusal, immutable-binding rule,
+  REGISTRY_NOT_ALLOWED (integration registryAllowlist), dedicated-node requirement
+  (dedicatedNode+dedicatedNodeVerified=true is the documented operator trust decision).
+  Note: the alpine image exits immediately (no long-running command in my test manifest) —
+  authored-manifest detail, not an orchestration defect.
+- [x] Committed: instance-worker error log chain + template-editor allowlist/integrations
+  Promise.allSettled attribution (a719ca6, admin tests 242 PASS).
+- [x] **New defect found & fixed (3cade55)**: endpoint protocol case — template validation
+  accepted uppercase (`strings.ToUpper`) while runtime demanded lowercase, so a manifest with
+  `protocol: HTTP` published cleanly then failed provisioning with ENDPOINT_PROTOCOL_UNSUPPORTED.
+  Normalize once in ParseManifest; v4 stored `protocol: "http"` (verified in DB).
+- [x] Template package-files upload verified: manifest file reference → UI upload (bounded
+  base64, path editable) → validate resolves the reference → published v5 digest covers files.
+- [ ] Remaining (small): task attachment / participant submission-draft file upload (needs the
+  files feature with ClamAV or scan disabled); alpine test node with a long-running command.
 
 ### Gateway control plane (review rounds 3–4, still open)
 - [ ] **Critical** — gateway identity protocol: `GenerateIdentityKey` discards the private half;
