@@ -14,6 +14,7 @@ import EmptyState from '@/components/layout/EmptyState.vue'
 import FormField from '@/components/layout/FormField.vue'
 import { boardsApi } from '@/features/boards/api/boards'
 import { adApi } from '@/features/attack-defense/api'
+import PersonalPanel from '@/features/attack-defense/components/PersonalPanel.vue'
 import { taskTypeLabel } from '@/features/boards/format'
 import { formatDateTime } from '@/shared/lib/format'
 import type { ADProgress, ADRepositoriesResponse, ADRun, ADRunSummary, Board, Module } from '@/shared/types/api'
@@ -152,6 +153,7 @@ void load()
     <ErrorAlert v-else-if="error" :error="error" title="Could not load A&D module" />
     <div v-else class="space-y-6">
       <ErrorAlert v-if="actionError" :error="actionError" title="A&D action failed" />
+      <PersonalPanel :module-uuid="moduleUuid" />
 
       <section v-if="repositories" class="grid gap-4 border border-border p-4 md:grid-cols-2">
         <div>
