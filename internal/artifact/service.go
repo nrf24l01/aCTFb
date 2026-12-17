@@ -275,13 +275,34 @@ func (s *Service) StartUpload(ctx context.Context, actor authorization.Principal
 	return session, nil
 }
 
-// PutPart stores one chunk (idempotent by part number).
-func (s *Service) PutPart(ctx context.Context, uploadID uuid.UUID, index int, payload []byte) error {
+// PutPart stores one chunk (idempotent by part number). The session must
+// belong to the caller and be open.
+func (s *Service) PutPart(ctx context.Context, actor authorization.Principal, uploadID uuid.UUID, index int, payload []byte) error {
+	if actor.UserID == uuid.Nil {
+		return ErrUnauthorized
+	}
 	if s.client == nil {
 		return errors.New("artifact: object storage unavailable")
 	}
+	if err := s.ownOpenSession(ctx, actor, uploadID); err != nil {
+		return err
+	}
 	if err := s.client.PutBytes(ctx, partKey(uploadID, index), payload, s3.PutOptions{}); err != nil {
 		return fmt.Errorf("artifact: put part: %w", err)
+	}
+	return nil
+}
+
+// ownOpenSession asserts the upload session exists, belongs to the caller and
+// is still open (review minor: any authenticated user could otherwise read,
+// complete or abort any session by UUID).
+func (s *Service) ownOpenSession(ctx context.Context, actor authorization.Principal, uploadID uuid.UUID) error {
+	session, err := s.GetUpload(ctx, actor, uploadID)
+	if err != nil {
+		return err
+	}
+	if session.Status != StatusOpen {
+		return fmt.Errorf("%w: upload session is %s", ErrWrongState, session.Status)
 	}
 	return nil
 }
@@ -343,7 +364,9 @@ type UploadSession struct {
 	CreatedAt     time.Time  `json:"createdAt"`
 }
 
-// GetUpload returns the session for a refresh.
+// GetUpload returns the session for a refresh. A session is readable only by
+// its owner; another principal's session is indistinguishable from a missing
+// one (no existence leak).
 func (s *Service) GetUpload(ctx context.Context, actor authorization.Principal, uploadID uuid.UUID) (*UploadSession, error) {
 	if actor.UserID == uuid.Nil {
 		return nil, ErrUnauthorized
@@ -351,8 +374,8 @@ func (s *Service) GetUpload(ctx context.Context, actor authorization.Principal, 
 	session := &UploadSession{}
 	err := s.db.Pool.QueryRow(ctx, `
 		SELECT id, principal_id, kind, quota_bytes, received_bytes, status, expires_at, created_at
-		FROM uploads WHERE id = $1
-	`, uploadID).Scan(
+		FROM uploads WHERE id = $1 AND principal_id = $2
+	`, uploadID, actor.UserID).Scan(
 		&session.ID, &session.PrincipalID, &session.Kind, &session.QuotaSize,
 		&session.ReceivedBytes, &session.Status, &session.ExpiresAt, &session.CreatedAt,
 	)
@@ -377,6 +400,13 @@ func (s *Service) CompleteUpload(ctx context.Context, actor authorization.Princi
 	session, err := s.GetUpload(ctx, actor, uploadID)
 	if err != nil {
 		return nil, err
+	}
+	if session.Status != StatusOpen {
+		// Aborted/expired sessions never complete; a completed session's
+		// artifact is returned below through the checksum path.
+		if session.Status != StatusComplete {
+			return nil, fmt.Errorf("%w: upload session is %s", ErrWrongState, session.Status)
+		}
 	}
 	// Idempotent repeat: the artifact already exists for this session.
 	sessionRow := s.db.Pool.QueryRow(ctx, `SELECT checksum FROM uploads WHERE id = $1`, uploadID)

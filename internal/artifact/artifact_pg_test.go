@@ -74,7 +74,9 @@ func TestArtifactServiceRegistersAndLooksUpByDigest(t *testing.T) {
 	defer cancel()
 	service, client, owner := openArtifactEnv(t, ctx)
 
-	payload := []byte("artifact-bytes-001")
+	// Unique per run: the S3 bucket persists across test runs and blobs are
+	// content-addressed, so a fixed payload would collide with earlier runs.
+	payload := []byte("artifact-bytes-" + uuid.NewString())
 	digest := digestOf(payload)
 
 	if client == nil {
@@ -170,13 +172,13 @@ func TestUploadSessionFlow(t *testing.T) {
 	// Two parts land; part 0 arrives twice (idempotent retry).
 	part0 := []byte("part-zero-bytes")
 	part1 := []byte("part-one-bytes!")
-	if err := service.PutPart(ctx, session.ID, 0, part0); err != nil {
+	if err := service.PutPart(ctx, owner, session.ID, 0, part0); err != nil {
 		t.Fatalf("PutPart 0: %v", err)
 	}
-	if err := service.PutPart(ctx, session.ID, 0, part0); err != nil {
+	if err := service.PutPart(ctx, owner, session.ID, 0, part0); err != nil {
 		t.Fatalf("PutPart 0 retry: %v", err)
 	}
-	if err := service.PutPart(ctx, session.ID, 1, part1); err != nil {
+	if err := service.PutPart(ctx, owner, session.ID, 1, part1); err != nil {
 		t.Fatalf("PutPart 1: %v", err)
 	}
 
@@ -241,7 +243,7 @@ func TestUploadSessionResumeAfterRefresh(t *testing.T) {
 	if err != nil {
 		t.Fatalf("StartUpload: %v", err)
 	}
-	if err := service.PutPart(ctx, session.ID, 3, []byte("late part")); err != nil {
+	if err := service.PutPart(ctx, owner, session.ID, 3, []byte("late part")); err != nil {
 		t.Fatalf("PutPart: %v", err)
 	}
 	// A refreshed client asks for the session state.
