@@ -40,6 +40,9 @@ import (
 	pluginshttp "github.com/nrf24l01/actfb/internal/plugins/http"
 	"github.com/nrf24l01/actfb/internal/plugins/process"
 	pluginsdk "github.com/nrf24l01/actfb/internal/plugins/sdk"
+	"github.com/nrf24l01/actfb/internal/artifact"
+	artifacthttp "github.com/nrf24l01/actfb/internal/artifact/http"
+	"github.com/nrf24l01/actfb/internal/operationshttp"
 	"github.com/nrf24l01/actfb/internal/project"
 	projecthttp "github.com/nrf24l01/actfb/internal/project/http"
 	"github.com/nrf24l01/actfb/internal/runtime"
@@ -61,6 +64,8 @@ type extendedServices struct {
 	files         *files.FileService
 	deployment    *deployment.Service
 	projects      *project.Service
+	artifacts     *artifact.Service
+	operations    *operationshttp.Service
 	integrations  *integrations.Service
 	plugins       *plugins.Manager
 	pluginSDK     http.Handler
@@ -84,6 +89,12 @@ func registerExtendedRoutes(e *echo.Echo, services extendedServices, userService
 	}
 	if services.projects != nil {
 		projecthttp.NewHandler(services.projects, userService).RegisterRoutes(e)
+	}
+	if services.artifacts != nil {
+		artifacthttp.RegisterArtifactRoutes(e, services.artifacts, userService)
+	}
+	if services.operations != nil {
+		operationshttp.RegisterRoutes(e, services.operations, userService)
 	}
 	if services.integrations != nil {
 		integrationshttp.NewHandler(services.integrations, userService).RegisterRoutes(e)

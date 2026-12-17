@@ -20,7 +20,9 @@ import (
 	"github.com/nrf24l01/actfb/internal/access"
 	"github.com/nrf24l01/actfb/internal/admincli"
 	"github.com/nrf24l01/actfb/internal/attackdefense"
+	"github.com/nrf24l01/actfb/internal/artifact"
 	"github.com/nrf24l01/actfb/internal/authorization"
+	"github.com/nrf24l01/actfb/internal/operationshttp"
 	"github.com/nrf24l01/actfb/internal/boards"
 	"github.com/nrf24l01/actfb/internal/config"
 	"github.com/nrf24l01/actfb/internal/deployment"
@@ -253,14 +255,31 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	// materialization publisher is wired whenever the catalog exists so a
 	// published release can materialize into native template versions.
 	var projectService *project.Service
+	var artifactService *artifact.Service
+	var operationsService *operationshttp.Service
 	if cfg.Projects.Enabled {
 		options := []project.Option{}
 		if deploymentService != nil {
 			options = append(options, project.WithPublisher(deployment.NewMaterializationPublisher(deploymentService)))
 		}
+		// Artifact blobs ride the shared S3 datasource when one is reachable;
+		// without object storage the upload routes are not advertised.
+		if fileService != nil {
+			s3Client, s3Err := platforms3.New(startupCtx, cfg.Datasources.S3)
+			if s3Err == nil {
+				artifactService, s3Err = artifact.NewService(db, s3Client, artifact.Options{})
+				if s3Err != nil {
+					return fmt.Errorf("initialize artifacts: %w", s3Err)
+				}
+			}
+		}
 		projectService, err = project.NewService(db, authorizer, cfg.Projects.RepoRoot, options...)
 		if err != nil {
 			return fmt.Errorf("initialize authoring projects: %w", err)
+		}
+		operationsService, err = operationshttp.NewService(db)
+		if err != nil {
+			return fmt.Errorf("initialize operations: %w", err)
 		}
 	}
 
@@ -434,6 +453,8 @@ func run(ctx context.Context, logger *slog.Logger) error {
 		files:         fileService,
 		deployment:    deploymentService,
 		projects:      projectService,
+		artifacts:     artifactService,
+		operations:    operationsService,
 		integrations:  integrationsService,
 		plugins:       pluginManager,
 		pluginSDK:     pluginSDK,
