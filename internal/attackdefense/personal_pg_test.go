@@ -2,6 +2,7 @@ package attackdefense
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -53,6 +54,9 @@ func TestPersonalAssignmentLifecycle(t *testing.T) {
 		VALUES ($1,$2,'Course','ATTACK_DEFENSE',ARRAY['EXPLOIT','PATCH']::text[],$3)
 	`, moduleID, boardID, adminID); err != nil {
 		t.Fatalf("seed module: %v", err)
+	}
+	if _, err := db.Pool.Exec(ctx, `INSERT INTO board_participants (board_id,user_id) VALUES ($1,$2)`, boardID, userID); err != nil {
+		t.Fatalf("seed participant: %v", err)
 	}
 
 	student := authorization.Principal{UserID: userID}
@@ -177,4 +181,69 @@ func TestPersonalAssignmentLifecycle(t *testing.T) {
 	if attempts[0].CommitSHA != head || attempts[0].AttemptNo != 2 {
 		t.Fatalf("newest attempt = %+v", attempts[0])
 	}
+}
+
+// The personal gate: non-participants and non-ATTACK_DEFENSE modules are
+// refused before any repository is provisioned.
+func TestPersonalAssignmentGate(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	db, cleanup := openADTestDB(t)
+	defer cleanup()
+	store, err := NewStore(db)
+	if err != nil {
+		t.Fatalf("NewStore: %v", err)
+	}
+	service, err := NewService(db, authorization.NewAuthorizer(db), nil, WithStore(store))
+	if err != nil {
+		t.Fatalf("NewService: %v", err)
+	}
+	git := NewGitService(store, t.TempDir())
+
+	adminID := seedADUser(t, ctx, db, "admin")
+	boardID, moduleID := uuid.New(), uuid.New()
+	if _, err := db.Pool.Exec(ctx, `
+		INSERT INTO boards (id, slug, name, participation_mode, registration_mode, visibility, status, starts_at, ends_at, created_by)
+		VALUES ($1,'gate-a','Board','INDIVIDUAL','OPEN','PUBLIC','ACTIVE', NOW(), NOW() + INTERVAL '1 day', $2)
+	`, boardID, adminID); err != nil {
+		t.Fatalf("seed board: %v", err)
+	}
+	if _, err := db.Pool.Exec(ctx, `
+		INSERT INTO modules (id, board_id, name, type, allowed_task_types, created_by)
+		VALUES ($1,$2,'Tasks','TASKS',ARRAY['FLAG']::text[],$3)
+	`, moduleID, boardID, adminID); err != nil {
+		t.Fatalf("seed module: %v", err)
+	}
+
+	student := authorization.Principal{UserID: seedADUser(t, ctx, db, "student")}
+	// A TASKS module must never grow a personal repository.
+	if _, _, err := service.EnsurePersonalAssignmentWithRepo(ctx, student, moduleID, git); err == nil {
+		t.Fatal("non-ATTACK_DEFENSE module accepted")
+	} else if !errors.Is(err, ErrForbidden) {
+		t.Fatalf("err = %v, want ErrForbidden", err)
+	}
+
+	// Convert the module to ATTACK_DEFENSE; the student is still not a board
+	// participant and must be refused.
+	if _, err := db.Pool.Exec(ctx, `UPDATE modules SET type = 'ATTACK_DEFENSE' WHERE id = $1`, moduleID); err != nil {
+		t.Fatalf("convert module: %v", err)
+	}
+	if _, _, err := service.EnsurePersonalAssignmentWithRepo(ctx, student, moduleID, git); err == nil {
+		t.Fatal("non-participant accepted")
+	} else if !errors.Is(err, ErrForbidden) {
+		t.Fatalf("err = %v, want ErrForbidden", err)
+	}
+
+	// Joining the board grants access.
+	if _, err := db.Pool.Exec(ctx, `INSERT INTO board_participants (board_id,user_id) VALUES ($1,$2)`, boardID, student.UserID); err != nil {
+		t.Fatalf("seed participant: %v", err)
+	}
+	assignment, created, err := service.EnsurePersonalAssignmentWithRepo(ctx, student, moduleID, git)
+	if err != nil {
+		t.Fatalf("participant ensure: %v", err)
+	}
+	if !created {
+		t.Fatal("first open should report created")
+	}
+	_ = assignment
 }

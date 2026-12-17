@@ -58,8 +58,8 @@ func (s *Service) EnsurePersonalAssignment(ctx context.Context, actor authorizat
 
 // GetPersonalAssignment returns the caller's own assignment.
 func (s *Service) GetPersonalAssignment(ctx context.Context, actor authorization.Principal, moduleID uuid.UUID) (*PersonalAssignment, error) {
-	if actor.UserID == uuid.Nil {
-		return nil, ErrUnauthorized
+	if _, _, err := s.resolvePersonalModule(ctx, actor, moduleID); err != nil {
+		return nil, err
 	}
 	assignment, err := s.store.personalAssignment(ctx, moduleID, actor.UserID)
 	if err != nil {
@@ -135,8 +135,8 @@ type PersonalRunStarted struct {
 // StartPersonalRun locks the assignment, verifies the authoritative head and
 // pins the accepted commit. A moved head responds with conflict.
 func (s *Service) StartPersonalRun(ctx context.Context, actor authorization.Principal, moduleID uuid.UUID, request PersonalRunRequest) (*PersonalRunStarted, error) {
-	if actor.UserID == uuid.Nil {
-		return nil, ErrUnauthorized
+	if _, _, err := s.resolvePersonalModule(ctx, actor, moduleID); err != nil {
+		return nil, err
 	}
 	if len(request.IdempotencyKey) < 16 || len(request.IdempotencyKey) > 128 {
 		return nil, fmt.Errorf("%w: idempotency key length must be 16..128", ErrValidation)
@@ -199,8 +199,8 @@ type RunGroup struct {
 
 // PersonalAttempts lists the caller's own attempts newest first.
 func (s *Service) PersonalAttempts(ctx context.Context, actor authorization.Principal, moduleID uuid.UUID, limit int) ([]*PersonalRun, error) {
-	if actor.UserID == uuid.Nil {
-		return nil, ErrUnauthorized
+	if _, _, err := s.resolvePersonalModule(ctx, actor, moduleID); err != nil {
+		return nil, err
 	}
 	assignment, err := s.store.personalAssignment(ctx, moduleID, actor.UserID)
 	if err != nil {
@@ -219,8 +219,8 @@ var _ = strings.TrimSpace
 // fresh object database, starter files from the module's assignment config,
 // main branch, no hidden refs and no private suite history.
 func (s *Service) EnsurePersonalAssignmentWithRepo(ctx context.Context, actor authorization.Principal, moduleID uuid.UUID, git *GitService) (*PersonalAssignment, bool, error) {
-	if actor.UserID == uuid.Nil {
-		return nil, false, ErrUnauthorized
+	if _, _, err := s.resolvePersonalModule(ctx, actor, moduleID); err != nil {
+		return nil, false, err
 	}
 	if git == nil {
 		return nil, false, fmt.Errorf("%w: no git backend configured", ErrValidation)
@@ -260,4 +260,38 @@ func (s *Service) EnsurePersonalAssignmentWithRepo(ctx context.Context, actor au
 // (starter/message.txt) from the course package.
 func (s *Service) starterFilesFor(ctx context.Context, moduleID uuid.UUID) map[string][]byte {
 	return s.store.personalStarterFiles(ctx, moduleID)
+}
+
+// resolvePersonalModule gates every personal route: the module must exist, be
+// an ATTACK_DEFENSE module, and the caller must be an authorized participant
+// whose audience grants the module. It returns the board id and module
+// context so routes never trust a client-specified board. Modules with legacy
+// external assignments are rejected (personal mode is the discriminated
+// variant; legacy modules keep their own flow).
+func (s *Service) resolvePersonalModule(ctx context.Context, actor authorization.Principal, moduleID uuid.UUID) (uuid.UUID, *ModuleContext, error) {
+	if actor.UserID == uuid.Nil {
+		return uuid.Nil, nil, ErrUnauthorized
+	}
+	var boardID uuid.UUID
+	var moduleType string
+	if err := s.db.Pool.QueryRow(ctx, `SELECT board_id, type FROM modules WHERE id = $1`, moduleID).Scan(&boardID, &moduleType); err != nil {
+		return uuid.Nil, nil, ErrNotFound
+	}
+	if moduleType != ModuleTypeAttackDefense {
+		return uuid.Nil, nil, ErrForbidden
+	}
+	// Personal mode only: a module with legacy external assignments keeps its
+	// own flow and must not grow personal repositories.
+	var externalCount int
+	if err := s.db.Pool.QueryRow(ctx, `SELECT COUNT(*) FROM ad_repository_assignments WHERE module_id = $1`, moduleID).Scan(&externalCount); err != nil {
+		return uuid.Nil, nil, err
+	}
+	if externalCount > 0 {
+		return uuid.Nil, nil, fmt.Errorf("%w: module uses the legacy external assignment flow", ErrValidation)
+	}
+	module, _, err := s.participantContext(ctx, actor, boardID, moduleID)
+	if err != nil {
+		return uuid.Nil, nil, ErrForbidden
+	}
+	return boardID, module, nil
 }

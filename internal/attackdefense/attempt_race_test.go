@@ -43,6 +43,9 @@ func TestPersonalAttemptNumberingUnderDistinctKeyRace(t *testing.T) {
 	`, moduleID, boardID, adminID); err != nil {
 		t.Fatalf("seed module: %v", err)
 	}
+	if _, err := db.Pool.Exec(ctx, `INSERT INTO board_participants (board_id,user_id) VALUES ($1,$2)`, boardID, userID); err != nil {
+		t.Fatalf("seed participant: %v", err)
+	}
 	student := authorization.Principal{UserID: userID}
 	assignment, err := service.EnsurePersonalAssignment(ctx, student, moduleID)
 	if err != nil {
