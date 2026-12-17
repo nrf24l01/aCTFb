@@ -283,3 +283,23 @@ acceptance; current failures/partial states are recorded in the latest recheck a
 - Real VM/cluster/addon/file infrastructure is conditional on supported disposable fixtures, not presumed available.
 - Legacy browser assertions describe split/dialog-only layouts; replace with equally strong modal/new-tab/mobile-list assertions, never blanket skip.
 - Full screen-reader/mobile-keyboard/performance/long-session gates are unverified until explicitly exercised.
+
+
+## Agent pack addendum — 2026-12-17
+
+Branch `feat/agent-pack-s0-s8` (base `6490f14`) implements the owner's agent-pack specification
+(S0–S8) additively on top of this v3 pass. The v3 UI work above is untouched: modal-first task
+opening, compact module grid, Studio layout, themes, session coordination and accessibility gates
+all remain, with frontend unit suites at 118 files / 1179 tests passing and Playwright journeys at
+49 passed / 90 backend-skipped.
+
+New agent-pack surfaces (Library, project workspace, import dialog, Pentest stage panel, personal
+A+D panel) follow the same v3 conventions: semantic tokens, dense labeled tables, one primary
+action per context, IBM Plex Sans/Mono pairing, no decorative metrics, WCAG 2.2 AA targets
+(focus-visible rings, aria labels, keyboard-operable list views; the Vue Flow canvas is not part
+of this pass). The full honest status — implemented vs partial vs unverified, with the exact
+commands and live cluster evidence — is recorded in `docs/implementation-plan.md`
+("Agent pack S0–S8 implementation status").
+
+Test passes are not owner visual approval. No acceptance gate of this report is closed by the
+agent-pack work.
