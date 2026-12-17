@@ -65,6 +65,7 @@ type extendedServices struct {
 	plugins       *plugins.Manager
 	pluginSDK     http.Handler
 	attackDefense *attackdefense.Service
+	gitHTTP       *attackdefense.GitService
 	instances     *instances.Service
 	site          *site.Service
 }
@@ -98,6 +99,15 @@ func registerExtendedRoutes(e *echo.Echo, services extendedServices, userService
 	}
 	if services.attackDefense != nil {
 		attackdefensehttp.NewHandler(services.attackDefense, userService).RegisterRoutes(e)
+	}
+	if services.gitHTTP != nil {
+		// Git protocol routes live OUTSIDE the JSON API envelope: git clients
+		// speak their own protocol. Authentication is token-scoped per request.
+		backend := attackdefensehttp.NewGitSmartHTTPHandler(services.gitHTTP)
+		e.POST("/git/r/:repoID", echo.WrapHandler(backend))
+		e.POST("/git/r/:repoID/*", echo.WrapHandler(backend))
+		e.GET("/git/r/:repoID", echo.WrapHandler(backend))
+		e.GET("/git/r/:repoID/*", echo.WrapHandler(backend))
 	}
 	if services.instances != nil {
 		instanceshttp.NewHandler(services.instances, userService).RegisterRoutes(e)
@@ -311,6 +321,18 @@ func buildAttackDefense(
 		return nil, fmt.Errorf("initialize attack-defense service: %w", err)
 	}
 	return service, nil
+}
+
+// buildGitSmartHTTP wires the personal-repository Git backend behind the
+// operator-configured repo root. Disabled when no root is configured: a
+// personal A+D deployment without Git storage must not advertise routes that
+// would fail at runtime.
+func buildGitSmartHTTP(cfg *config.Config, service *attackdefense.Service) *attackdefense.GitService {
+	root := strings.TrimSpace(cfg.AttackDefense.GitRepoRoot)
+	if root == "" || service == nil {
+		return nil
+	}
+	return attackdefense.NewGitService(service.Store(), root)
 }
 
 // platformOrigin returns the first browser-facing allowed origin. It never

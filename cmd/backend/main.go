@@ -360,6 +360,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	}
 
 	var attackDefenseService *attackdefense.Service
+	var gitHTTPService *attackdefense.GitService
 	var adScoreSource attackdefense.ScoreSourceAdapter
 	if adEnabled {
 		if err := attackdefense.EnsureJobStream(startupCtx, sharedNATS); err != nil {
@@ -369,6 +370,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 		if err != nil {
 			return fmt.Errorf("initialize attack-defense: %w", err)
 		}
+		gitHTTPService = buildGitSmartHTTP(cfg, attackDefenseService)
 		provider := attackdefense.NewModuleProvider(attackDefenseService)
 		adScoreSource, err = provider.ScoreSource()
 		if err != nil {
@@ -430,6 +432,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 		plugins:       pluginManager,
 		pluginSDK:     pluginSDK,
 		attackDefense: attackDefenseService,
+		gitHTTP:       gitHTTPService,
 		instances:     instancesService,
 		site:          site.NewService(db),
 	}, userService)

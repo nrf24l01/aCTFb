@@ -384,6 +384,7 @@ func (f *FilesConfig) UnmarshalYAML(value *yaml.Node) error {
 
 type AttackDefenseConfig struct {
 	Enabled               bool          `yaml:"enabled" env:"ACTFB_AD_ENABLED"`
+	GitRepoRoot           string        `yaml:"git_repo_root" env:"ACTFB_AD_GIT_REPO_ROOT"`
 	RunnerImages          []string      `yaml:"runner_images"`
 	WebhookBaseURL        string        `yaml:"webhook_base_url" env:"ACTFB_AD_WEBHOOK_BASE_URL"`
 	AllowInsecureLoopback bool          `yaml:"allow_insecure_loopback" env:"ACTFB_AD_ALLOW_INSECURE_LOOPBACK"`
