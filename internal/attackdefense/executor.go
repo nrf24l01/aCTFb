@@ -65,7 +65,7 @@ func (e *PersonalRunExecutor) ProcessOne(ctx context.Context) error {
 	if verdictErr == nil && result.passed {
 		status = "PASSED"
 	}
-	if sealErr := e.store.sealPersonalAttempt(ctx, claim, status, result.safeResult, verdictErr); sealErr != nil {
+	if sealErr := e.store.sealPersonalAttempt(ctx, claim, status, result.safeResult, result.checkerLogs, verdictErr); sealErr != nil {
 		return fmt.Errorf("attackdefense: seal personal attempt: %w", sealErr)
 	}
 	// An infrastructure failure leaves the run without a verdict; seal the
@@ -92,8 +92,9 @@ type personalClaim struct {
 
 // personalExecutionResult is the sealed outcome.
 type personalExecutionResult struct {
-	passed     bool
-	safeResult *SafePersonalResult
+	passed      bool
+	safeResult  *SafePersonalResult
+	checkerLogs []string
 }
 
 // SafePersonalResult is the learner-visible projection: group statuses only —
@@ -149,6 +150,9 @@ func (e *PersonalRunExecutor) execute(ctx context.Context, claim *personalAttemp
 		Vulnerabilities: vulns,
 		Timeout:         e.options.Timeout,
 	})
+	// Sanitized checker logs persist for instructor diagnostics regardless of
+	// the outcome.
+	result.checkerLogs = checkResult.Logs
 	if checkErr != nil {
 		return result, fmt.Errorf("checker: %w", checkErr)
 	}

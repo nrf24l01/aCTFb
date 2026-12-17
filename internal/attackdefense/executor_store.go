@@ -143,7 +143,7 @@ func (st *Store) recordPersonalAwards(ctx context.Context, claim *personalAttemp
 
 // sealPersonalAttempt finishes the attempt with a status, a learner-visible
 // result, and an instructor-only diagnostic for infrastructure failures.
-func (st *Store) sealPersonalAttempt(ctx context.Context, claim *personalAttemptClaim, status string, result *SafePersonalResult, infraErr error) error {
+func (st *Store) sealPersonalAttempt(ctx context.Context, claim *personalAttemptClaim, status string, result *SafePersonalResult, checkerLogs []string, infraErr error) error {
 	if st == nil || st.db == nil || st.db.Pool == nil {
 		return ErrNotFound
 	}
@@ -155,6 +155,13 @@ func (st *Store) sealPersonalAttempt(ctx context.Context, claim *personalAttempt
 			VALUES ($1,$2,$3)
 			ON CONFLICT (run_id, vulnerability_id) DO NOTHING
 		`, claim.runID(), vuln.ID, mapRunStatus(status)); err != nil {
+			return err
+		}
+	}
+	// Persist the checker's sanitized logs for instructor diagnostics on both
+	// verdict outcomes and infrastructure failures.
+	if len(checkerLogs) > 0 {
+		if err := st.appendLogs(ctx, claim.runID(), checkerLogs); err != nil {
 			return err
 		}
 	}
@@ -180,6 +187,23 @@ func (st *Store) sealPersonalAttempt(ctx context.Context, claim *personalAttempt
 		`, claim.AttemptID, auditPayload)
 	}
 	return nil
+}
+
+// appendLogs persists sanitized checker log lines outside a verdict
+// transaction (personal attempts seal outside ApplyVerdict).
+func (st *Store) appendLogs(ctx context.Context, runID uuid.UUID, lines []string) error {
+	if st == nil || st.db == nil || st.db.Pool == nil {
+		return ErrNotFound
+	}
+	tx, err := st.db.Pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if err := appendLogsTx(ctx, tx, runID, lines); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
 
 // resultGroupVulns is a placeholder projection: the executor's group-level
