@@ -56,6 +56,9 @@ func (h *Handler) RegisterRoutes(e *echo.Echo) {
 	e.POST("/api/v2/boards/:boardUuid/modules/:moduleUuid/pentest/environment/actions", h.PentestEnvironmentAction, requireUser)
 	e.POST("/api/v2/boards/:boardUuid/modules/:moduleUuid/pentest/submissions", h.SubmitPentest, requireUser)
 	e.GET("/api/v2/boards/:boardUuid/modules/:moduleUuid/pentest/submissions", h.ListMyPentestSubmissions, requireUser)
+	// Agent pack: unified stage flag submission and subject-filtered progress.
+	e.POST("/api/v2/boards/:boardUuid/modules/:moduleUuid/pentest/flags", h.SubmitStageFlag, requireUser)
+	e.GET("/api/v2/boards/:boardUuid/modules/:moduleUuid/pentest/progress", h.PentestStageProgress, requireUser)
 
 	e.GET("/api/v2/admin/boards/:boardUuid/modules/:moduleUuid/pentest/config", h.AdminGetPentestConfig, requireUser)
 	e.PUT("/api/v2/admin/boards/:boardUuid/modules/:moduleUuid/pentest/config", h.AdminPutPentestConfig, requireUser)
@@ -715,3 +718,48 @@ func submissionPolicyModel(raw json.RawMessage) *models.SubmissionPolicy {
 }
 
 var _ = deployment.KindVM
+
+// SubmitStageFlag accepts the unified pentest stage flag (one field, no stage
+// identifier) and records the immutable solve on match.
+func (h *Handler) SubmitStageFlag(c *echo.Context) error {
+	actor, boardID, moduleID, _, err := h.boardModuleParams(c)
+	if err != nil {
+		return err
+	}
+	var request struct {
+		Flag string `json:"flag"`
+	}
+	if err := decodeStrict(c, &request); err != nil {
+		return writeBindError(c, err)
+	}
+	idempotency, ok := idempotencyKey(c)
+	if !ok {
+		return writeError(c, 422, models.ErrorCodeVALIDATIONFAILED, "Idempotency-Key is required", "Idempotency-Key")
+	}
+	solve, err := h.service.SubmitStageFlag(c.Request().Context(), actor, boardID, moduleID, instances.SubmitStageFlagInput{
+		Flag:           request.Flag,
+		IdempotencyKey: idempotency,
+	})
+	if err != nil {
+		return writeServiceError(c, err)
+	}
+	return c.JSON(http.StatusOK, map[string]any{
+		"stageKey":   solve.StageKey,
+		"points":     solve.Points,
+		"solvedAt":   solve.SolvedAt,
+	})
+}
+
+// PentestStageProgress returns the caller's own stage progress under the
+// module's disclosure policy.
+func (h *Handler) PentestStageProgress(c *echo.Context) error {
+	actor, boardID, moduleID, _, err := h.boardModuleParams(c)
+	if err != nil {
+		return err
+	}
+	progress, err := h.service.PentestStageProgress(c.Request().Context(), actor, boardID, moduleID)
+	if err != nil {
+		return writeServiceError(c, err)
+	}
+	return c.JSON(http.StatusOK, progress)
+}
