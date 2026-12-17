@@ -147,8 +147,7 @@ func (s *Service) SubmitStageFlag(ctx context.Context, actor authorization.Princ
 
 // PentestStageProgress returns the caller's own progress under the disclosure
 // policy. Hidden stages contribute nothing to the learner payload.
-func (s *Service) PentestStageProgress(ctx context.Context, actor authorization.Principal, boardID, moduleID uuid.UUID) (*StageProgress, error) {
-	source, err := s.store.loadSource(ctx, ScopePentest, boardID, moduleID, nil)
+func (s *Service) PentestStageProgress(ctx context.Context, actor authorization.Principal, boardID, moduleID uuid.UUID) (*StageProgress, error) {	source, err := s.store.loadSource(ctx, ScopePentest, boardID, moduleID, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -158,6 +157,15 @@ func (s *Service) PentestStageProgress(ctx context.Context, actor authorization.
 		return nil, err
 	}
 	return s.store.pentestStageProgress(ctx, moduleID, subjectType, subjectID)
+}
+
+// AdminPentestStageDefs lists the declared stage definitions for the admin
+// lane. Flag references are returned; flag values never leave the config.
+func (s *Service) AdminPentestStageDefs(ctx context.Context, actor authorization.Principal, boardID, moduleID uuid.UUID) ([]StageDef, error) {
+	if err := s.authorizeGlobal(ctx, actor, authorization.PermissionModuleInstancesAdmin, &boardID, &moduleID); err != nil {
+		return nil, err
+	}
+	return s.store.pentestStageDefs(ctx, moduleID)
 }
 
 // validStageKey checks the stable stage key shape (matches the DB CHECK).

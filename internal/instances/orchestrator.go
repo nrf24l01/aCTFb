@@ -127,11 +127,17 @@ func (o *Orchestrator) HandleJob(ctx context.Context, job Job) error {
 	}
 
 	snapshot := instance.Snapshot
+	// The binding feeds node resolution for every operation kind, but a
+	// destroy tears down provider objects by stored node keys and ownership
+	// labels: the CURRENT template version must never gate it. Requiring
+	// snapshot consistency here deadlocked subjects — after a binding change
+	// an errored instance could never be destroyed (INSTANCE_ALREADY_EXISTS
+	// forever).
 	binding, err := o.store.loadBindingForApply(ctx, snapshot.BindingID)
 	if err != nil {
 		return o.failAll(ctx, instance, operations, err)
 	}
-	if binding.VersionID != snapshot.TemplateVersionID || binding.Digest != snapshot.TemplateDigest {
+	if !destroyOnly && (binding.VersionID != snapshot.TemplateVersionID || binding.Digest != snapshot.TemplateDigest) {
 		return o.failAll(ctx, instance, operations, instanceError(CodeTemplateInvalid, "queued snapshot does not match the immutable version", 500))
 	}
 	targets, err := o.store.loadIntegrationTargets(ctx, snapshotIntegrationIDs(snapshot))
@@ -267,6 +273,15 @@ func (o *Orchestrator) HandleJob(ctx context.Context, job Job) error {
 		return err
 	}
 	o.store.syncPentestEnvironmentStatus(ctx, instance.ID, StatusRunning)
+	// Pentest labs: seal the stage flag verifiers at first successful
+	// provisioning. Verification hashes submissions against these sealed
+	// digests; a reset re-seals the same configured values (the flag is
+	// stable for the assignment, never learner-visible).
+	if instance.Scope == ScopePentest {
+		if err := o.injectStageFlags(ctx, instance); err != nil {
+			return err
+		}
+	}
 	if previousStatus != StatusRunning {
 		eventType := events.EventInstanceStarted
 		if previousStatus == StatusProvisioning {
@@ -277,8 +292,32 @@ func (o *Orchestrator) HandleJob(ctx context.Context, job Job) error {
 	return nil
 }
 
-func (o *Orchestrator) applyOperation(ctx context.Context, instance *workerInstance, operation Operation, snapshotNode SnapshotNode, node deployment.Node, rendered deployment.RenderedNode, target integrationTarget, providerID string) error {
-	// A DESTROY for a node that owns no provider object is a no-op: there is
+// injectStageFlags seals one flag verifier per declared stage for the
+// freshly provisioned pentest environment. Flag values resolve from the
+// module's configured stage flag map by the stage's flag_ref; a stage whose
+// reference has no configured value seals nothing (the stage is simply
+// unsolvable until the instructor configures it) — never a fabricated match.
+func (o *Orchestrator) injectStageFlags(ctx context.Context, instance *workerInstance) error {
+	if instance.ModuleID == uuid.Nil {
+		return nil
+	}
+	stages, err := o.store.pentestStageDefs(ctx, instance.ModuleID)
+	if err != nil {
+		return err
+	}
+	for _, stage := range stages {
+		value, err := o.store.stageFlagValue(ctx, instance.ModuleID, stage.FlagRef)
+		if err != nil || value == "" {
+			continue
+		}
+		if err := o.store.InjectStageFlag(ctx, instance.ID, stage.Key, value); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (o *Orchestrator) applyOperation(ctx context.Context, instance *workerInstance, operation Operation, snapshotNode SnapshotNode, node deployment.Node, rendered deployment.RenderedNode, target integrationTarget, providerID string) error {	// A DESTROY for a node that owns no provider object is a no-op: there is
 	// nothing to call and no lease/credential is needed. Checking it before the
 	// lease lookup matters because the lease may already have been released by a
 	// sibling node in the same instance, and this operation must still reach

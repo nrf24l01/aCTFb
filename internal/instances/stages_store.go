@@ -272,8 +272,51 @@ func (st *store) pentestStageProgress(ctx context.Context, moduleID uuid.UUID, s
 	return progress, nil
 }
 
-// InjectStageFlag seals one generated stage flag for an instance: the stored
-// hash verifies submissions and the plaintext reference is returned only to
+// pentestStageDefs returns the module's declared stage objectives.
+func (st *store) pentestStageDefs(ctx context.Context, moduleID uuid.UUID) ([]StageDef, error) {
+	if st == nil || st.db == nil || st.db.Pool == nil {
+		return nil, instanceError(CodeValidationFailed, "no database configured", 500)
+	}
+	rows, err := st.db.Pool.Query(ctx, `
+		SELECT key, title, points, flag_ref, visibility, ord FROM pentest_stage_defs
+		WHERE module_id = $1 ORDER BY ord
+	`, moduleID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	stages := []StageDef{}
+	for rows.Next() {
+		stage := StageDef{}
+		if err := rows.Scan(&stage.Key, &stage.Title, &stage.Points, &stage.FlagRef, &stage.Visibility, &stage.Ord); err != nil {
+			return nil, err
+		}
+		stages = append(stages, stage)
+	}
+	return stages, rows.Err()
+}
+
+// stageFlagValue resolves one stage flag reference to its configured value
+// from the module's submission policy (`stage_flags` map). The plaintext is
+// admin-configured, module-scoped, and never exposed through any
+// participant-facing read.
+func (st *store) stageFlagValue(ctx context.Context, moduleID uuid.UUID, flagRef string) (string, error) {
+	if st == nil || st.db == nil || st.db.Pool == nil {
+		return "", instanceError(CodeValidationFailed, "no database configured", 500)
+	}
+	var payload []byte
+	if err := st.db.Pool.QueryRow(ctx, `
+		SELECT submission_policy->'stage_flags'->>$2 FROM pentest_configs WHERE module_id = $1
+	`, moduleID, flagRef).Scan(&payload); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return "", nil
+		}
+		return "", err
+	}
+	return string(payload), nil
+}
+
+// InjectStageFlag seals one generated stage flag for an instance: the stored// hash verifies submissions and the plaintext reference is returned only to
 // the trusted provisioning path.
 func (st *store) InjectStageFlag(ctx context.Context, instanceID uuid.UUID, stageKey string, flagValue string) error {
 	if st == nil || st.db == nil || st.db.Pool == nil {

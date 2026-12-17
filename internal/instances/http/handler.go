@@ -62,6 +62,9 @@ func (h *Handler) RegisterRoutes(e *echo.Echo) {
 
 	e.GET("/api/v2/admin/boards/:boardUuid/modules/:moduleUuid/pentest/config", h.AdminGetPentestConfig, requireUser)
 	e.PUT("/api/v2/admin/boards/:boardUuid/modules/:moduleUuid/pentest/config", h.AdminPutPentestConfig, requireUser)
+	// Stage ledger admin lane: replace stage definitions and read them back.
+	e.GET("/api/v2/admin/boards/:boardUuid/modules/:moduleUuid/pentest/stages", h.AdminGetPentestStages, requireUser)
+	e.PUT("/api/v2/admin/boards/:boardUuid/modules/:moduleUuid/pentest/stages", h.AdminPutPentestStages, requireUser)
 	e.GET("/api/v2/admin/boards/:boardUuid/modules/:moduleUuid/pentest/environments", h.AdminListPentestEnvironments, requireUser)
 	e.GET("/api/v2/admin/boards/:boardUuid/modules/:moduleUuid/pentest/environments/:environmentUuid", h.AdminGetPentestEnvironment, requireUser)
 	e.POST("/api/v2/admin/boards/:boardUuid/modules/:moduleUuid/pentest/environments/:environmentUuid/actions", h.AdminPentestAction, requireUser)
@@ -301,6 +304,68 @@ func (h *Handler) AdminGetPentestConfig(c *echo.Context) error {
 		return writeServiceError(c, err)
 	}
 	return c.JSON(http.StatusOK, toPentestConfigModel(config))
+}
+
+// AdminPutPentestStages replaces the module's stage ledger. Stage flag values
+// ride the pentest config's stage_flags map (by flag reference), never this
+// payload.
+func (h *Handler) AdminPutPentestStages(c *echo.Context) error {
+	actor, boardID, moduleID, _, err := h.boardModuleParams(c)
+	if err != nil {
+		return err
+	}
+	var request struct {
+		Stages []struct {
+			Key        string `json:"key"`
+			Title      string `json:"title"`
+			Points     int    `json:"points"`
+			FlagRef    string `json:"flagRef"`
+			Visibility string `json:"visibility"`
+			Ord        int    `json:"ord"`
+		} `json:"stages"`
+	}
+	if err := decodeStrict(c, &request); err != nil {
+		return writeBindError(c, err)
+	}
+	if len(request.Stages) == 0 {
+		return writeError(c, 422, models.ErrorCodeVALIDATIONFAILED, "at least one stage is required", "stages")
+	}
+	stages := make([]instances.StageDef, 0, len(request.Stages))
+	for _, stage := range request.Stages {
+		visibility := stage.Visibility
+		if visibility == "" {
+			visibility = "visible"
+		}
+		stages = append(stages, instances.StageDef{
+			Key: stage.Key, Title: stage.Title, Points: stage.Points,
+			FlagRef: stage.FlagRef, Visibility: visibility, Ord: stage.Ord,
+		})
+	}
+	if err := h.service.SetPentestStages(c.Request().Context(), actor, boardID, moduleID, instances.SetStagesInput{Stages: stages}); err != nil {
+		return writeServiceError(c, err)
+	}
+	return c.JSON(http.StatusOK, map[string]any{"saved": len(stages)})
+}
+
+// AdminGetPentestStages lists the declared stages (flag references, never
+// flag values).
+func (h *Handler) AdminGetPentestStages(c *echo.Context) error {
+	actor, boardID, moduleID, _, err := h.boardModuleParams(c)
+	if err != nil {
+		return err
+	}
+	stages, err := h.service.AdminPentestStageDefs(c.Request().Context(), actor, boardID, moduleID)
+	if err != nil {
+		return writeServiceError(c, err)
+	}
+	items := make([]map[string]any, 0, len(stages))
+	for _, stage := range stages {
+		items = append(items, map[string]any{
+			"key": stage.Key, "title": stage.Title, "points": stage.Points,
+			"flagRef": stage.FlagRef, "visibility": stage.Visibility, "ord": stage.Ord,
+		})
+	}
+	return c.JSON(http.StatusOK, map[string]any{"items": items})
 }
 
 func (h *Handler) AdminPutPentestConfig(c *echo.Context) error {
