@@ -19,9 +19,12 @@ import (
 // CheckerVulnerability is the server-owned test selection passed to the trusted
 // checker image. Selectors are never returned to participants.
 type CheckerVulnerability struct {
+	ID              uuid.UUID
 	Key             string
 	ExploitSelector string
 	PatchSelector   string
+	ExploitPoints   int
+	PatchPoints     int
 }
 
 // CheckRequest is the bounded checker input. Image is validated against the

@@ -3,6 +3,7 @@ package attackdefense
 import (
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -210,7 +211,7 @@ func (st *Store) listPersonalAttempts(ctx context.Context, assignmentID uuid.UUI
 		return nil, ErrNotFound
 	}
 	rows, err := st.db.Pool.Query(ctx, `
-		SELECT id, attempt_no, expected_commit_sha, status, created_at
+		SELECT id, attempt_no, expected_commit_sha, status, started_at, finished_at
 		FROM ad_run_attempts WHERE assignment_id = $1
 		ORDER BY created_at DESC
 		LIMIT $2
@@ -222,11 +223,17 @@ func (st *Store) listPersonalAttempts(ctx context.Context, assignmentID uuid.UUI
 	runs := []*PersonalRun{}
 	for rows.Next() {
 		run := &PersonalRun{}
-		if err := rows.Scan(&run.AttemptID, &run.AttemptNo, &run.CommitSHA, &run.Status, &run.StartedAt); err != nil {
+		var started sql.NullTime
+		var finished sql.NullTime
+		if err := rows.Scan(&run.AttemptID, &run.AttemptNo, &run.CommitSHA, &run.Status, &started, &finished); err != nil {
 			return nil, err
 		}
-		// FinishedAt stays nil until attempts carry a real completion
-		// timestamp; never fake run metadata.
+		if started.Valid {
+			run.StartedAt = started.Time
+		}
+		if finished.Valid {
+			run.FinishedAt = &finished.Time
+		}
 		runs = append(runs, run)
 	}
 	return runs, rows.Err()

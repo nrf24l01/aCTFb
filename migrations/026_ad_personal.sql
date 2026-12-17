@@ -33,6 +33,9 @@ CREATE TABLE ad_run_attempts (
     run_id UUID REFERENCES ad_runs(id) ON DELETE SET NULL,
     created_by UUID NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    started_at TIMESTAMPTZ,
+    finished_at TIMESTAMPTZ,
+    CHECK (finished_at IS NULL OR started_at IS NOT NULL),
     UNIQUE (assignment_id, idempotency_key)
 );
 CREATE INDEX ad_run_attempts_assignment_idx ON ad_run_attempts (assignment_id, created_at);
