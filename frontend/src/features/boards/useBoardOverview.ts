@@ -145,7 +145,14 @@ export function useBoardOverview(boardUuid: ComputedRef<string>) {
       } catch (caught) {
         if (stale()) return
         permissions.value = null
-        permissionsError.value = caught
+        // A 403 is the server answering "this viewer is not staff": the
+        // expected state for participants, not an outage. Only leave a real
+        // transport/gateway failure for the degradation banner.
+        if (isApiError(caught) && (caught.status === 403 || caught.code === 'FORBIDDEN' || caught.code === 'BOARD_ACCESS_DENIED')) {
+          permissionsError.value = null
+        } else {
+          permissionsError.value = caught
+        }
       }
     } catch (caught) {
       if (stale()) return

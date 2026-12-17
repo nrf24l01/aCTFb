@@ -44,6 +44,11 @@ x-backend-environment: &backend-environment
   CLAMAV_REQUIRED: ${CLAMAV_REQUIRED:-true}
   # Integrations, plugins and A+D are off unless the operator opts in.
   ACTFB_INTEGRATIONS_ENABLED: ${ACTFB_INTEGRATIONS_ENABLED:-false}
+  # Agent-pack authoring projects (Git drafts, catalog, uploads). The bare
+  # repositories live on a dedicated named volume so the working-tree mount
+  # stays clean.
+  ACTFB_PROJECTS_ENABLED: ${ACTFB_PROJECTS_ENABLED:-false}
+  ACTFB_PROJECTS_REPO_ROOT: ${ACTFB_PROJECTS_REPO_ROOT:-/var/lib/actfb/projects}
   ACTFB_PLUGINS_ENABLED: ${ACTFB_PLUGINS_ENABLED:-false}
   ACTFB_PLUGINS_DIR: ${ACTFB_PLUGINS_DIR:-/app/plugins}
   ACTFB_PLUGIN_SERVICE_KEY: ${ACTFB_PLUGIN_SERVICE_KEY:-}
@@ -86,6 +91,7 @@ services:
       - .:/app
       - go-mod-cache:/go/pkg/mod
       - go-build-cache:/root/.cache/go-build
+      - projects-data:/var/lib/actfb/projects
     environment:
       <<: *backend-environment
       AUTH_RATE_LIMIT_BACKEND: ${AUTH_RATE_LIMIT_BACKEND:-redis}
@@ -624,6 +630,7 @@ services:
 
 volumes:
   postgres-data:
+  projects-data:
   redis-data:
   nats-data:
   rustfs-data:

@@ -1,4 +1,4 @@
-import { apiGet, apiPost, apiPut } from '@/shared/api/client'
+import { apiGet, apiPost, apiPut, getAccessToken } from '@/shared/api/client'
 import { pageQuery, withQuery } from '@/shared/api/query'
 import type {
   PackageClassification,
@@ -74,12 +74,18 @@ export const projectsApi = {
 
   /** Analyze a bounded package upload (≤16 MiB) and return the plan. */
   async analyzeImport(file: File): Promise<PackageClassification> {
+    const token = getAccessToken()
+    const headers: Record<string, string> = {
+      'Content-Type': file.type || 'application/octet-stream',
+      'X-Filename': encodeURIComponent(file.name),
+    }
+    if (token) headers.Authorization = `Bearer ${token}`
     const response = await fetch(`/api/v2/admin/imports`, {
       method: 'POST',
-      headers: {
-        'Content-Type': file.type || 'application/octet-stream',
-        'X-Filename': encodeURIComponent(file.name),
-      },
+      // Same-origin API call: the session cookie must travel with the upload
+      // exactly like every other admin request.
+      credentials: 'include',
+      headers,
       body: file,
     })
     if (!response.ok) {

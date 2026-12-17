@@ -4,7 +4,8 @@ FROM golang:1.27-alpine
 
 ARG AIR_VERSION=v1.67.4
 
-RUN apk add --no-cache ca-certificates tzdata \
+RUN apk add --no-cache ca-certificates tzdata git \
+    && git config --system --add safe.directory /app \
     && go install github.com/air-verse/air@${AIR_VERSION}
 
 ENV GOTOOLCHAIN=local

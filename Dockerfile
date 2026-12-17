@@ -43,6 +43,7 @@ RUN apk add --no-cache \
       ca-certificates \
       tzdata \
       curl \
+      git \
     && addgroup -S -g 10001 actfb \
     && adduser -S -D -H -u 10001 -G actfb actfb \
     && ln -snf /usr/share/zoneinfo/UTC /etc/localtime

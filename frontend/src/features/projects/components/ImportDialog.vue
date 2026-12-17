@@ -30,6 +30,13 @@ async function analyze() {
     const draft = await projectsApi.draft(props.projectId)
     expectedRevision.value = draft.revision
     const result = await projectsApi.analyzeImport(file.value)
+    // Older backends may serialize empty classifications with JSON null
+    // instead of []; normalize so the template can index .length safely.
+    for (const key of ['learnerFiles', 'staffFiles', 'buildFiles', 'dependencies', 'diagnostics'] as const) {
+      if (!Array.isArray(result[key])) {
+        ;(result as unknown as Record<string, unknown>)[key] = []
+      }
+    }
     plan.value = result
     staged.value = { importId: (result as ImportPlanResult).importId, planHash: (result as ImportPlanResult).planHash }
     step.value = 2

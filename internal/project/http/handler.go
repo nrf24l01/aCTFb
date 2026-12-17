@@ -614,15 +614,33 @@ func classificationJSON(classification *project.PackageClassification) map[strin
 			"code": diag.Code, "message": diag.Message, "repair": diag.Repair,
 		})
 	}
+	// Nil slices marshal as JSON null; the API contract promises arrays so
+	// clients can index .length unconditionally.
+	learnerFiles := classification.LearnerFiles
+	if learnerFiles == nil {
+		learnerFiles = []string{}
+	}
+	staffFiles := classification.StaffFiles
+	if staffFiles == nil {
+		staffFiles = []string{}
+	}
+	buildFiles := classification.BuildFiles
+	if buildFiles == nil {
+		buildFiles = []string{}
+	}
+	dependencies := classification.Dependencies
+	if dependencies == nil {
+		dependencies = []string{}
+	}
 	return map[string]any{
 		"root": map[string]any{
 			"kind": classification.Root.Kind, "file": classification.Root.File,
 			"slug": classification.Root.Slug, "name": classification.Root.Name,
 		},
-		"learnerFiles": classification.LearnerFiles,
-		"staffFiles":   classification.StaffFiles,
-		"buildFiles":   classification.BuildFiles,
-		"dependencies": classification.Dependencies,
+		"learnerFiles": learnerFiles,
+		"staffFiles":   staffFiles,
+		"buildFiles":   buildFiles,
+		"dependencies": dependencies,
 		"diagnostics":  diagnostics,
 	}
 }

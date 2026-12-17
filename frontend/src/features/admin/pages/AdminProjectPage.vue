@@ -137,6 +137,11 @@ async function commitDraft() {
     activeDirty.value = false
     saveState.value = 'saved'
     await load()
+    // The commit button lives in the history tab; refresh it so the new
+    // commit appears without a tab switch or reload.
+    if (tab.value === 'history' || tab.value === 'releases') {
+      await loadTab(tab.value)
+    }
   } catch (caught) {
     saveError.value = caught
   } finally {
