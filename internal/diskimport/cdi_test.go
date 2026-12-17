@@ -14,7 +14,7 @@ func TestCDIDataVolumeShape(t *testing.T) {
 		Digest:       "sha256:" + strings.Repeat("ab", 32),
 		Endpoint:     "http://rustfs.internal:9000/actfb/blobs/abcd",
 		Format:       "qcow2",
-		VirtualBytes: 2 << 20, // 2 GiB → 2048 Mi
+		VirtualBytes: 2 << 30, // 2 GiB → 2048 Mi
 	})
 	if err != nil {
 		t.Fatalf("CDIDataVolume: %v", err)
