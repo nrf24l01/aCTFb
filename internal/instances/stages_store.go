@@ -13,16 +13,9 @@ import (
 )
 
 // Stage flag verification: flags are per-stage high-entropy values sealed in
-// instance_secret_values keyed by (instance, node, key). Verification runs
-// against the sealed verifier; the submitted text is never stored.
-
-// stageVerifierInput derives the verifier for one (module, subject, stage).
-// The key version is recorded so a rotation invalidates only new verifiers.
-func stageVerifierKey(moduleID, subjectID uuid.UUID, stageKey string) []byte {
-	mac := hmac.New(sha256.New, []byte("actfb:pentest-stage-flag:v1:"+moduleID.String()+":"+subjectID.String()))
-	mac.Write([]byte(stageKey))
-	return mac.Sum(nil)
-}
+// the per-instance stage secret table keyed by (instance, <stage>#hash).
+// Verification hashes the submitted text inside the transaction and compares
+// digests; the submitted text itself is never stored or logged.
 
 // upsertPentestStages replaces the stage definition set atomically.
 func (st *store) upsertPentestStages(ctx context.Context, moduleID uuid.UUID, stages []StageDef, payload []byte) error {
