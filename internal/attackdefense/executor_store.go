@@ -319,3 +319,17 @@ func gitSanitizedEnv() []string {
 		"LC_ALL=C",
 	}
 }
+
+// hasQueuedPersonalAttempt reports whether any QUEUED manual attempt exists.
+func (st *Store) hasQueuedPersonalAttempt(ctx context.Context) (bool, error) {
+	if st == nil || st.db == nil || st.db.Pool == nil {
+		return false, ErrNotFound
+	}
+	var exists bool
+	err := st.db.Pool.QueryRow(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM ad_run_attempts WHERE status = 'QUEUED' AND trigger = 'manual'
+		)
+	`).Scan(&exists)
+	return exists, err
+}

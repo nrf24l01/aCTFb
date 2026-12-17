@@ -27,6 +27,8 @@ type Service struct {
 	db                   *postgres.DB
 	store                *Store
 	authz                authorization.Authorizer
+	personalRepoRoot     string
+	personalRunnerImage  string
 	sealer               secrets.Sealer
 	keyVersion           uint32
 	integrations         IntegrationResolver

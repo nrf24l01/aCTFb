@@ -179,11 +179,28 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	defer consumer.Stop()
 
 	interval := cfg.AttackDefense.ReconcileInterval
+	personalRepoRoot := strings.TrimSpace(os.Getenv("ACTFB_AD_PERSONAL_REPO_ROOT"))
+	personalRunnerImage := ""
+	if len(allowlist) > 0 {
+		personalRunnerImage = allowlist[0]
+	}
+	_ = personalRunnerImage // surfaced for the executor options below
 	reconcile := func() {
 		reconcileCtx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 		defer cancel()
 		if _, err := worker.ProcessQueued(reconcileCtx, concurrency*4); err != nil && !errors.Is(err, context.Canceled) {
 			logger.Error("ad worker reconciliation failed", "error", err)
+		}
+		// Personal A+D attempts (agent pack): processed on the same reconcile
+		// cadence. Push never creates them — only manual Run tests dispatch.
+		if personalRepoRoot != "" {
+			processed, err := service.ProcessPersonalAttempts(reconcileCtx, concurrency*2)
+			if err != nil && !errors.Is(err, context.Canceled) {
+				logger.Error("personal attempt reconciliation failed", "error", err)
+			}
+			if processed > 0 {
+				logger.Info("processed personal attempts", "count", processed)
+			}
 		}
 	}
 	reconcile()

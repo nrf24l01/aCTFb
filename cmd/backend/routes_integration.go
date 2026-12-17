@@ -89,6 +89,7 @@ func registerExtendedRoutes(e *echo.Echo, services extendedServices, userService
 	}
 	if services.projects != nil {
 		projecthttp.NewHandler(services.projects, userService).RegisterRoutes(e)
+		projecthttp.RegisterMaterializationRoutes(e, services.projects, userService)
 	}
 	if services.artifacts != nil {
 		artifacthttp.RegisterArtifactRoutes(e, services.artifacts, userService)
