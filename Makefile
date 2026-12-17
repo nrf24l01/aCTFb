@@ -49,10 +49,14 @@ backend:
 # Build every worker that exists today into ./bin. Missing worker binaries
 # (for example a future cmd/instance-worker) are intentionally not listed so
 # this target never pretends a component is ready.
-.PHONY: events-dispatcher file-scanner plugin-runner ad-worker instance-worker workers
+.PHONY: events-dispatcher file-scanner plugin-runner ad-worker instance-worker build-worker workers
 events-dispatcher:
 	mkdir -p ./bin
 	go build -o ./bin/events-dispatcher ./cmd/events-dispatcher
+
+build-worker:
+	mkdir -p ./bin
+	go build -o ./bin/build-worker ./cmd/build-worker
 
 file-scanner:
 	mkdir -p ./bin
@@ -70,7 +74,7 @@ instance-worker:
 	mkdir -p ./bin
 	go build -o ./bin/instance-worker ./cmd/instance-worker
 
-workers: events-dispatcher file-scanner plugin-runner ad-worker instance-worker
+workers: events-dispatcher file-scanner plugin-runner ad-worker instance-worker build-worker
 
 # Local gates used by CI. None of these mutate operator keys or .env files.
 .PHONY: vet test build-all

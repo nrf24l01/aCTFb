@@ -205,3 +205,21 @@ func (s *JobService) Reclaimable(ctx context.Context, limit int) ([]*BuildJob, e
 	}
 	return jobs, rows.Err()
 }
+
+// ReleaseLease clears one job's lease so a reclaiming worker can claim it.
+// The fencing generation stays: the previous worker's writes remain rejected.
+func (s *JobService) ReleaseLease(ctx context.Context, jobID uuid.UUID) error {
+	tag, err := s.db.Pool.Exec(ctx, `
+		UPDATE build_jobs
+		SET lease_owner = NULL, lease_expires_at = NULL, state = 'QUEUED', stage_since = NOW()
+		WHERE id = $1 AND state IN ('PREPARING','BUILDING','PUSHING','VERIFYING')
+		  AND (lease_expires_at IS NULL OR lease_expires_at < NOW())
+	`, jobID)
+	if err != nil {
+		return fmt.Errorf("builder: release lease: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrJobConflict
+	}
+	return nil
+}
