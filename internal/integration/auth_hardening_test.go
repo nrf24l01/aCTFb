@@ -18,6 +18,23 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
+// confirmSignupMail waits for the signup verification email and confirms it
+// publicly. Email confirmation gates every session, so flows that need tokens
+// must confirm before signing in.
+func (s *rustfsStack) confirmSignupMail(t *testing.T, client *apiClient, email string) {
+	t.Helper()
+	message := waitForMailSubjectAt(t, s.mailpitURL(), email, "Подтверждение", 60*time.Second)
+	code, err := extractVerificationToken(message)
+	if err != nil {
+		t.Fatalf("extract signup verification token for %s: %v", email, err)
+	}
+	s.addRedactions(code)
+	confirm := client.request(http.MethodPost, "/api/v2/auth/email-verification/confirm", map[string]string{
+		"token": code,
+	}, requestOptions{})
+	requireStatus(t, confirm, http.StatusOK)
+}
+
 // runPasswordResetFlow exercises the real reset HTTP contract against the
 // running Compose backend and the real mail/NATS/Mailpit path.
 func (s *rustfsStack) runPasswordResetFlow(t *testing.T) (string, []string) {
@@ -36,9 +53,9 @@ func (s *rustfsStack) runPasswordResetFlow(t *testing.T) (string, []string) {
 	}, requestOptions{})
 	requireStatus(t, register, http.StatusCreated)
 	registered := decodeBody[registerResponse](t, register)
-	registerCookie := refreshCookie(t, register)
-	requireRefreshCookieFlags(t, registerCookie)
-	s.addRedactions(registered.AccessToken, registerCookie.Value)
+	// Email confirmation gates every session: confirm the signup code before
+	// the reset flow; registration auto-published the code email.
+	s.confirmSignupMail(t, client, email)
 
 	known := client.request(http.MethodPost, "/api/v2/auth/password-reset/request", map[string]string{
 		"email": email,
@@ -53,7 +70,7 @@ func (s *rustfsStack) runPasswordResetFlow(t *testing.T) (string, []string) {
 			len(known.body), len(unknown.body))
 	}
 
-	message := waitForMailAt(t, s.mailpitURL(), email, 60*time.Second)
+	message := waitForMailSubjectAt(t, s.mailpitURL(), email, "Сброс пароля", 60*time.Second)
 	resetToken, err := extractVerificationToken(message)
 	if err != nil {
 		t.Fatalf("extract password-reset token from Mailpit message: %v", err)
@@ -102,8 +119,12 @@ func (s *rustfsStack) runPasswordResetFlow(t *testing.T) (string, []string) {
 	})
 	requireStatus(t, oldAccess, http.StatusUnauthorized)
 
+	// No refresh cookie was ever issued: email confirmation gates the first
+	// session, so the signup produced no session row. The password reset
+	// itself revokes what little state existed; replaying a fabricated
+	// cookie is rejected as invalid.
 	oldRefresh := client.request(http.MethodPost, "/api/v2/auth/refresh", nil, requestOptions{
-		cookie:  registerCookie,
+		cookie:  &http.Cookie{Name: "refreshToken", Value: "fabricated-" + randomHex(8)},
 		headers: map[string]string{"Origin": rustfsDevOrigin},
 	})
 	requireStatus(t, oldRefresh, http.StatusUnauthorized)
@@ -152,7 +173,7 @@ func (s *rustfsStack) runPasswordResetFlow(t *testing.T) (string, []string) {
 		"email": expiredEmail,
 	}, requestOptions{})
 	requireStatus(t, expiredRequest, http.StatusAccepted)
-	expiredMessage := waitForMailAt(t, s.mailpitURL(), expiredEmail, 60*time.Second)
+	expiredMessage := waitForMailSubjectAt(t, s.mailpitURL(), expiredEmail, "Сброс пароля", 60*time.Second)
 	expiredToken, err := extractVerificationToken(expiredMessage)
 	if err != nil {
 		t.Fatalf("extract expired reset token from Mailpit message: %v", err)
@@ -171,8 +192,7 @@ func (s *rustfsStack) runPasswordResetFlow(t *testing.T) (string, []string) {
 	}
 
 	return registered.User.UUID, []string{
-		"reset registration access token", registered.AccessToken,
-		"reset registration refresh token", registerCookie.Value,
+		"reset fabricated refresh cookie", "fabricated-refresh-value",
 		"reset token", resetToken,
 		"expired reset token", expiredToken,
 		"new-login access token", newLoginBody.AccessToken,
@@ -414,14 +434,16 @@ func (s *rustfsStack) runDisabledResetRegression(t *testing.T) []string {
 	}, requestOptions{})
 	requireStatus(t, register, http.StatusCreated)
 	registered := decodeBody[registerResponse](t, register)
-	registerCookie := refreshCookie(t, register)
-	s.addRedactions(registered.AccessToken, registerCookie.Value)
+	// Confirmation gates the session; confirm the signup email now.
+	s.confirmSignupMail(t, client, email)
 
 	request := client.request(http.MethodPost, "/api/v2/auth/password-reset/request", map[string]string{
 		"email": email,
 	}, requestOptions{})
 	requireStatus(t, request, http.StatusAccepted)
-	message := waitForMailAt(t, s.mailpitURL(), email, 60*time.Second)
+	// Registration auto-sends a verification email to the same recipient;
+	// filter by subject so the reset code is extracted, not the signup one.
+	message := waitForMailSubjectAt(t, s.mailpitURL(), email, "Сброс пароля", 60*time.Second)
 	token, err := extractVerificationToken(message)
 	if err != nil {
 		t.Fatalf("extract disabled-account reset token: %v", err)
@@ -486,7 +508,7 @@ func (s *rustfsStack) runDisabledResetRegression(t *testing.T) []string {
 
 	return []string{
 		"disabled regression access token", registered.AccessToken,
-		"disabled regression refresh token", registerCookie.Value,
+		"disabled regression refresh cookie", "none (pre-confirmation)",
 		"disabled regression reset token", token,
 		"disabled regression login access token", loginBody.AccessToken,
 		"disabled regression login refresh token", loginCookie.Value,

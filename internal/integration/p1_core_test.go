@@ -404,9 +404,27 @@ func (s *rustfsStack) p1Register(t *testing.T, client *apiClient, prefix string)
 	}, requestOptions{})
 	requireStatus(t, response, http.StatusCreated)
 	body := decodeBody[registerResponse](t, response)
-	cookie := refreshCookie(t, response)
-	s.addRedactions(body.AccessToken, cookie.Value)
-	return p1User{ID: body.User.UUID, AccessToken: body.AccessToken, RefreshToken: cookie.Value}
+	// Email confirmation gates every session: confirm the signup code, then
+	// sign in for the tokens the P1 flow uses.
+	message := waitForMailAt(t, s.mailpitURL(), email, 60*time.Second)
+	code, err := extractVerificationToken(message)
+	if err != nil {
+		t.Fatalf("extract verification token for %s: %v", username, err)
+	}
+	confirm := client.request(http.MethodPost, "/api/v2/auth/email-verification/confirm", map[string]string{
+		"token": code,
+	}, requestOptions{})
+	requireStatus(t, confirm, http.StatusOK)
+
+	login := client.request(http.MethodPost, "/api/v2/auth/login", map[string]any{
+		"username": username,
+		"password": s.secrets.userPassword,
+	}, requestOptions{})
+	requireStatus(t, login, http.StatusOK)
+	loggedIn := decodeBody[loginResponse](t, login)
+	cookie := refreshCookie(t, login)
+	s.addRedactions(loggedIn.AccessToken, cookie.Value)
+	return p1User{ID: body.User.UUID, AccessToken: loggedIn.AccessToken, RefreshToken: cookie.Value}
 }
 
 func (s *rustfsStack) p1SetGlobalRoles(t *testing.T, userID string, roles []string) {

@@ -50,11 +50,12 @@ type meResponse struct {
 }
 
 type registerResponse struct {
-	AccessToken   string     `json:"accessToken"`
-	TokenType     string     `json:"tokenType"`
-	ExpiresIn     int64      `json:"expiresIn"`
-	EmailVerified bool       `json:"emailVerified"`
-	User          meResponse `json:"user"`
+	AccessToken          string     `json:"accessToken"`
+	TokenType            string     `json:"tokenType"`
+	ExpiresIn            int64      `json:"expiresIn"`
+	EmailVerified        bool       `json:"emailVerified"`
+	VerificationRequired *bool      `json:"verificationRequired"`
+	User                 meResponse `json:"user"`
 }
 
 type loginResponse struct {
@@ -294,6 +295,45 @@ func waitForMailAt(t *testing.T, mailpitBaseURL, recipient string, timeout time.
 	}
 
 	t.Fatalf("Mailpit did not deliver a verification message to %s within %s: %v", recipient, timeout, lastErr)
+	return mailpitMessage{}
+}
+
+// waitForMailSubjectAt is waitForMailAt with a subject filter: registration
+// now auto-sends a verification email, so tests that wait for a password
+// reset (or any later email to the same recipient) must disambiguate by
+// subject instead of taking the first recipient match.
+func waitForMailSubjectAt(t *testing.T, mailpitBaseURL, recipient, subjectSubstring string, timeout time.Duration) mailpitMessage {
+	t.Helper()
+	client := newHTTPClient()
+	deadline := time.Now().Add(timeout)
+	var lastErr error
+	for time.Now().Before(deadline) {
+		listResponse, err := getJSON[mailpitMessageList](client, mailpitBaseURL+"/api/v1/messages")
+		if err != nil {
+			lastErr = err
+			time.Sleep(500 * time.Millisecond)
+			continue
+		}
+		for _, summary := range listResponse.Messages {
+			if !mailpitHasRecipient(summary.To, recipient) {
+				continue
+			}
+			if !strings.Contains(strings.ToLower(summary.Subject), strings.ToLower(subjectSubstring)) {
+				continue
+			}
+			message, err := getJSON[mailpitMessage](client, mailpitBaseURL+"/api/v1/message/"+url.PathEscape(summary.ID))
+			if err != nil {
+				lastErr = err
+				continue
+			}
+			if strings.TrimSpace(message.Text) != "" || strings.TrimSpace(message.HTML) != "" {
+				return message
+			}
+			lastErr = fmt.Errorf("message %s has no readable body", summary.ID)
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+	t.Fatalf("Mailpit did not deliver a %q message to %s within %s: %v", subjectSubstring, recipient, timeout, lastErr)
 	return mailpitMessage{}
 }
 

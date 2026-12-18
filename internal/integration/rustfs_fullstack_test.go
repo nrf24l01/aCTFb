@@ -650,23 +650,14 @@ func (s *rustfsStack) runAuthAndEmailFlow(t *testing.T) []string {
 	}, requestOptions{})
 	requireStatus(t, register, http.StatusCreated)
 	registered := decodeBody[registerResponse](t, register)
-	if registered.AccessToken == "" {
-		t.Fatal("register response did not include an access token")
+	// Email confirmation gates every session: registration carries no tokens,
+	// no refresh cookie, and publishes the verification email itself.
+	if registered.AccessToken != "" {
+		t.Fatal("register response must not include an access token before confirmation")
 	}
 	if registered.EmailVerified {
 		t.Fatal("register emailVerified = true, want false while verification is enabled")
 	}
-	registerCookie := refreshCookie(t, register)
-	requireRefreshCookieFlags(t, registerCookie)
-	s.addRedactions(registered.AccessToken, registerCookie.Value)
-
-	requestVerification := client.request(
-		http.MethodPost,
-		"/api/v2/auth/email-verification/request",
-		nil,
-		requestOptions{accessToken: registered.AccessToken},
-	)
-	requireStatus(t, requestVerification, http.StatusAccepted)
 
 	message := waitForMailAt(t, s.mailpitURL(), email, 60*time.Second)
 	verificationToken, err := extractVerificationToken(message)
@@ -680,7 +671,18 @@ func (s *rustfsStack) runAuthAndEmailFlow(t *testing.T) []string {
 	}, requestOptions{})
 	requireStatus(t, confirm, http.StatusOK)
 
-	me := client.getMe(registered.AccessToken)
+	// The first session is issued by the post-confirmation login.
+	login := client.request(http.MethodPost, "/api/v2/auth/login", map[string]any{
+		"username": username,
+		"password": password,
+	}, requestOptions{})
+	requireStatus(t, login, http.StatusOK)
+	loginBody := decodeBody[loginResponse](t, login)
+	registerCookie := refreshCookie(t, login)
+	requireRefreshCookieFlags(t, registerCookie)
+	s.addRedactions(loginBody.AccessToken, registerCookie.Value)
+
+	me := client.getMe(loginBody.AccessToken)
 	if !me.EmailVerified {
 		t.Fatal("/me emailVerified = false after Mailpit confirmation")
 	}
@@ -694,7 +696,7 @@ func (s *rustfsStack) runAuthAndEmailFlow(t *testing.T) []string {
 		t.Errorf("reused verification token code = %q, want VERIFICATION_TOKEN_USED", parsed.Code)
 	}
 
-	login := client.request(http.MethodPost, "/api/v2/auth/login", map[string]any{
+	login = client.request(http.MethodPost, "/api/v2/auth/login", map[string]any{
 		"username": username,
 		"password": password,
 	}, requestOptions{})

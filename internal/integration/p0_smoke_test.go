@@ -61,7 +61,6 @@ func TestP0AuthEmailIntegration(t *testing.T) {
 	password := s.secrets.userPassword
 
 	var registered registerResponse
-	var registerCookie *http.Cookie
 
 	t.Run("register", func(t *testing.T) {
 		response := client.request(http.MethodPost, "/api/v2/auth/register", map[string]any{
@@ -72,14 +71,20 @@ func TestP0AuthEmailIntegration(t *testing.T) {
 		requireStatus(t, response, http.StatusCreated)
 
 		registered = decodeBody[registerResponse](t, response)
-		if registered.AccessToken == "" {
-			t.Fatal("register response did not include an access token")
+		// Email confirmation gates every session: the registration response
+		// carries no tokens, no refresh cookie, and verificationRequired=true.
+		// The verification email is published as part of registration.
+		if registered.VerificationRequired == nil || !*registered.VerificationRequired {
+			t.Fatalf("register verificationRequired = missing/false, want true when email verification is enabled")
 		}
-		if registered.TokenType != "Bearer" {
-			t.Errorf("register tokenType = %q, want Bearer", registered.TokenType)
+		if registered.AccessToken != "" {
+			t.Fatal("register response must not include an access token before confirmation")
 		}
-		if registered.ExpiresIn <= 0 {
-			t.Errorf("register expiresIn = %d, want > 0", registered.ExpiresIn)
+		if registered.TokenType != "" {
+			t.Errorf("register tokenType = %q, want empty before confirmation", registered.TokenType)
+		}
+		if registered.ExpiresIn != 0 {
+			t.Errorf("register expiresIn = %d, want 0 before confirmation", registered.ExpiresIn)
 		}
 		if registered.EmailVerified {
 			t.Fatalf("register emailVerified = true, want false when email verification is enabled")
@@ -91,22 +96,13 @@ func TestP0AuthEmailIntegration(t *testing.T) {
 			t.Fatalf("new registration roles = %v, want to include user", registered.User.Roles)
 		}
 
-		registerCookie = refreshCookie(t, response)
-		requireRefreshCookieFlags(t, registerCookie)
-		s.addRedactions(registered.AccessToken, registerCookie.Value)
-
-		me := client.getMe(registered.AccessToken)
-		if me.UUID != registered.User.UUID {
-			t.Errorf("/me uuid = %q, want %q", me.UUID, registered.User.UUID)
-		}
-		if me.Email != strings.ToLower(email) {
-			t.Errorf("/me email = %q, want %q", me.Email, strings.ToLower(email))
-		}
-		if me.EmailVerified {
-			t.Fatal("/me emailVerified = true before confirmation")
-		}
-		if hasRole(me.Roles, "admin") {
-			t.Fatalf("/me roles = %v, normal account must not be admin", me.Roles)
+		// Confirmation gates the session: no refresh cookie, no tokens.
+		// (Inline extraction — refreshCookie() fails the test when absent,
+		// and absence is exactly what this subtest asserts.)
+		for _, cookieHeader := range response.header.Values("Set-Cookie") {
+			if strings.Contains(cookieHeader, "refreshToken=") {
+				t.Fatalf("refresh cookie must not be set before email confirmation: %s", cookieHeader)
+			}
 		}
 	})
 
@@ -132,10 +128,6 @@ func TestP0AuthEmailIntegration(t *testing.T) {
 			if hasRole(body.User.Roles, "admin") {
 				t.Fatalf("registration request fields granted admin: %v", body.User.Roles)
 			}
-			me := client.getMe(body.AccessToken)
-			if hasRole(me.Roles, "admin") {
-				t.Fatalf("live /me shows admin after role injection: %v", me.Roles)
-			}
 		case http.StatusUnprocessableEntity, http.StatusBadRequest:
 			// Expected: the OpenAPI schema forbids additional properties.
 		default:
@@ -155,6 +147,27 @@ func TestP0AuthEmailIntegration(t *testing.T) {
 		if hasRole(second.User.Roles, "admin") {
 			t.Fatalf("normal second account roles = %v, want no admin", second.User.Roles)
 		}
+		// Registration auto-sends the confirmation email; confirm it so the
+		// session-family subtest can sign the second account in.
+		secondMessage := s.waitForMail(t, secondEmail, 45*time.Second)
+		secondCode, extractErr := extractVerificationToken(secondMessage)
+		if extractErr != nil {
+			t.Fatalf("extract token from second account mail: %v", extractErr)
+		}
+		secondConfirm := client.request(http.MethodPost, "/api/v2/auth/email-verification/confirm", map[string]string{
+			"token": secondCode,
+		}, requestOptions{})
+		requireStatus(t, secondConfirm, http.StatusOK)
+
+		// Confirmation gates the session: the login issued after confirm is
+		// the second account's first credential.
+		secondLogin := client.request(http.MethodPost, "/api/v2/auth/login", map[string]any{
+			"username": secondUsername,
+			"password": password,
+		}, requestOptions{})
+		requireStatus(t, secondLogin, http.StatusOK)
+		secondLoginBody := decodeBody[loginResponse](t, secondLogin)
+		second.AccessToken = secondLoginBody.AccessToken
 		s.addRedactions(second.AccessToken)
 
 		patch := client.request(http.MethodPatch, "/api/v2/me", map[string]any{
@@ -183,14 +196,9 @@ func TestP0AuthEmailIntegration(t *testing.T) {
 	var verificationToken string
 
 	t.Run("email_verification_end_to_end", func(t *testing.T) {
-		requestResponse := client.request(
-			http.MethodPost,
-			"/api/v2/auth/email-verification/request",
-			nil,
-			requestOptions{accessToken: registered.AccessToken},
-		)
-		requireStatus(t, requestResponse, http.StatusAccepted)
-
+		// Registration published the verification email itself; the code the
+		// learner received is the signup one. The authenticated request lane
+		// (resend) is exercised after login instead.
 		message := s.waitForMail(t, email, 45*time.Second)
 		token, err := extractVerificationToken(message)
 		if err != nil {
@@ -209,7 +217,17 @@ func TestP0AuthEmailIntegration(t *testing.T) {
 			t.Errorf("confirm status = %q, want verified", status.Status)
 		}
 
-		me := client.getMe(registered.AccessToken)
+		// Confirmation gates the first session: the login issued after
+		// confirmation is what produces tokens.
+		login := client.request(http.MethodPost, "/api/v2/auth/login", map[string]any{
+			"username": username,
+			"password": password,
+		}, requestOptions{})
+		requireStatus(t, login, http.StatusOK)
+		loginBody := decodeBody[loginResponse](t, login)
+		s.addRedactions(loginBody.AccessToken)
+
+		me := client.getMe(loginBody.AccessToken)
 		if !me.EmailVerified {
 			t.Fatal("/me emailVerified = false after public confirm, want true")
 		}
@@ -460,7 +478,6 @@ func TestP0AuthEmailIntegration(t *testing.T) {
 			"JWT refresh signing secret", s.secrets.jwtRefresh,
 			"registration access token", registered.AccessToken,
 			"login access token", loginResponseBody.AccessToken,
-			"registration refresh token", registerCookie.Value,
 			"login refresh token", loginCookie.Value,
 			"email verification token", verificationToken,
 		)
