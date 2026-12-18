@@ -358,6 +358,11 @@ services:
       - go-mod-cache:/go/pkg/mod
       - go-build-cache:/root/.cache/go-build
       - /var/run/docker.sock:/var/run/docker.sock
+      # The checker bind-mounts the archived checkout path directly; the
+      # daemon resolves mount sources on the HOST filesystem, so the worker's
+      # os.MkdirTemp paths must exist on the host (production topology runs
+      # the trusted worker on the host; dev shares /tmp).
+      - /tmp:/tmp
       - ad-repos-data:/var/lib/actfb/ad-repos
     environment:
       CONFIG_FILE: /app/config.dev.yml
