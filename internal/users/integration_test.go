@@ -69,9 +69,9 @@ func TestPostgresAuthIntegration(t *testing.T) {
 		t.Fatal("integration user should start unverified")
 	}
 
-	if err := service.AskEmailVerification(ctx, result.User.ID); err != nil {
-		t.Fatalf("ask email verification: %v", err)
-	}
+	// Registration auto-sends the verification email; the token under test is
+	// the signup one (an immediate AskEmailVerification would hit the resend
+	// cooldown by design).
 	if len(publisher.token) != 43 {
 		t.Fatalf("published token length = %d, want 43", len(publisher.token))
 	}
