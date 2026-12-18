@@ -1787,7 +1787,42 @@ Defects found & fixed in this slice (all verified in the live flow):
   snapshot-vs-binding version match (subjects were permanently locked out
   after a binding change).
 
-### 2026-12-18 — Email delivery flows (COMPLETE)
+### 2026-12-18 — Checks run on runner machines (instance trust model)
+
+Following the instance model, untrusted-code lanes now dispatch to runner
+machines instead of the worker's own host. Implemented + live-verified:
+
+- **A+D checker runners**: module config gains runnerIntegrationUuid
+  (migration 038). The ad-worker resolves the COMPUTE integration (strict
+  settings: registryAllowlist, allowImagePull, dedicatedNode+verified;
+  mTLS clientCert/clientKey/caPEM in sealed credentials — integrations
+  contract extended for container drivers), connects over the Engine API
+  (HTTPS, containerapi.NewHTTP finally wired) and RemoteChecker runs the
+  checker with identical isolation flags (network none, read-only rootfs,
+  cap-drop ALL, uid 65534). Checkout delivery is two-phase via per-attempt
+  named volumes uploaded through a helper container — archive PUT is
+  refused into read-only-rootfs containers, and host bind mounts are never
+  used. containerapi gains PullImage (digest-aware; pull streams answer
+  200 even on failure, stream errors are surfaced) and accepts NetworkMode
+  'none' (stronger than a dedicated network).
+- **Live verification**: docker-in-docker runner (mTLS, self-signed CA in
+  deploy/dev-certs) + registry reachable from the runner network. Checker
+  containers ran ONLY on the runner; host saw none. EXPLOIT @ vulnerable
+  commit PASSED, PATCH @ fixed commit PASSED, EXPLOIT @ fixed commit
+  correctly FAILED. Image digest cascade handled (bake /source /exploit
+  /work into the checker image, re-push, re-allowlist).
+- Null runner integration = local CLI (dev topology) — both lanes (legacy
+  webhook runs and personal attempts) resolve per module.
+
+Note for reviewers: a goldfish report claimed corrupted SQL in
+UpsertConfig ('branXCLUDED') — verified FALSE (terminal-rendering
+artifact); the actual store.go block is correct.
+
+Residuals (honest): plugin-runner still runs on the worker host (its
+checks are staff-authored plugin code, lower risk; same runner path
+applies when wired); docker integration settings schema still pins
+endpoint to unix:// (remote endpoints go through baseUrl + SSRF
+allowlist, which is the enforced path used here).
 
 Both email loops executed end-to-end with the real Mailpit catch-all:
 
