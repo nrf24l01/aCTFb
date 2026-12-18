@@ -75,7 +75,7 @@ func TestPostgresAuthHTTPIntegration(t *testing.T) {
 		t.Fatalf("register status = %d; body=%s", response.StatusCode, readBody(t, response))
 	}
 	register := decodeBody[oapimodels.RegisterResponse](t, response)
-	if register.User == nil || register.AccessToken == nil || *register.AccessToken == "" {
+	if register.User == nil || register.AccessToken == "" {
 		t.Fatal("register response missing user or access token")
 	}
 	userID := uuid.MustParse(string(*register.User.UUID))
@@ -92,7 +92,7 @@ func TestPostgresAuthHTTPIntegration(t *testing.T) {
 		t.Fatalf("unexpected refresh cookie attributes: %+v", oldRefresh[0])
 	}
 
-	meResponse := doJSON(t, client, stdhttp.MethodGet, server.URL+"/api/v2/me", "", "Bearer "+*register.AccessToken)
+	meResponse := doJSON(t, client, stdhttp.MethodGet, server.URL+"/api/v2/me", "", "Bearer "+register.AccessToken)
 	if meResponse.StatusCode != stdhttp.StatusOK {
 		t.Fatalf("me status = %d; body=%s", meResponse.StatusCode, readBody(t, meResponse))
 	}

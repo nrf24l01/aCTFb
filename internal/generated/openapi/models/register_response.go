@@ -4,11 +4,13 @@ package models
 
 import (
 	"context"
+	"encoding/json"
 	stderrors "errors"
 
 	"github.com/go-openapi/errors"
 	"github.com/go-openapi/strfmt"
 	"github.com/go-openapi/swag/jsonutils"
+	"github.com/go-openapi/swag/typeutils"
 	"github.com/go-openapi/validate"
 )
 
@@ -16,76 +18,36 @@ import (
 //
 // swagger:model RegisterResponse
 type RegisterResponse struct {
-	TokenResponse
+
+	// Present only when email verification is not required and a session was issued immediately.
+	// Min Length: 20
+	AccessToken string `json:"accessToken,omitempty"`
 
 	// email verified
 	// Required: true
 	EmailVerified *bool `json:"emailVerified"`
 
+	// Present only together with accessToken.
+	ExpiresIn int64 `json:"expiresIn,omitempty"`
+
+	// Present only together with accessToken.
+	// Enum: ["Bearer"]
+	TokenType string `json:"tokenType,omitempty"`
+
 	// user
 	// Required: true
 	User *Me `json:"user"`
-}
 
-// UnmarshalJSON unmarshals this object from a JSON structure
-func (m *RegisterResponse) UnmarshalJSON(raw []byte) error {
-	// AO0
-	var aO0 TokenResponse
-	if err := jsonutils.ReadJSON(raw, &aO0); err != nil {
-		return err
-	}
-	m.TokenResponse = aO0
-
-	// AO1
-	var dataAO1 struct {
-		EmailVerified *bool `json:"emailVerified"`
-
-		User *Me `json:"user"`
-	}
-	if err := jsonutils.ReadJSON(raw, &dataAO1); err != nil {
-		return err
-	}
-
-	m.EmailVerified = dataAO1.EmailVerified
-
-	m.User = dataAO1.User
-
-	return nil
-}
-
-// MarshalJSON marshals this object to a JSON structure
-func (m RegisterResponse) MarshalJSON() ([]byte, error) {
-	_parts := make([][]byte, 0, 2)
-
-	aO0, err := jsonutils.WriteJSON(m.TokenResponse)
-	if err != nil {
-		return nil, err
-	}
-	_parts = append(_parts, aO0)
-	var dataAO1 struct {
-		EmailVerified *bool `json:"emailVerified"`
-
-		User *Me `json:"user"`
-	}
-
-	dataAO1.EmailVerified = m.EmailVerified
-
-	dataAO1.User = m.User
-
-	jsonDataAO1, errAO1 := jsonutils.WriteJSON(dataAO1)
-	if errAO1 != nil {
-		return nil, errAO1
-	}
-	_parts = append(_parts, jsonDataAO1)
-	return jsonutils.ConcatJSON(_parts...), nil
+	// True when the deployment requires email confirmation; the response carries no session tokens until the emailed code is confirmed.
+	// Required: true
+	VerificationRequired *bool `json:"verificationRequired"`
 }
 
 // Validate validates this register response
 func (m *RegisterResponse) Validate(formats strfmt.Registry) error {
 	var res []error
 
-	// validation for a type composition with TokenResponse
-	if err := m.TokenResponse.Validate(formats); err != nil {
+	if err := m.validateAccessToken(formats); err != nil {
 		res = append(res, err)
 	}
 
@@ -93,7 +55,15 @@ func (m *RegisterResponse) Validate(formats strfmt.Registry) error {
 		res = append(res, err)
 	}
 
+	if err := m.validateTokenType(formats); err != nil {
+		res = append(res, err)
+	}
+
 	if err := m.validateUser(formats); err != nil {
+		res = append(res, err)
+	}
+
+	if err := m.validateVerificationRequired(formats); err != nil {
 		res = append(res, err)
 	}
 
@@ -103,9 +73,60 @@ func (m *RegisterResponse) Validate(formats strfmt.Registry) error {
 	return nil
 }
 
+func (m *RegisterResponse) validateAccessToken(formats strfmt.Registry) error {
+	if typeutils.IsZero(m.AccessToken) { // not required
+		return nil
+	}
+
+	if err := validate.MinLength("accessToken", "body", m.AccessToken, 20); err != nil {
+		return err
+	}
+
+	return nil
+}
+
 func (m *RegisterResponse) validateEmailVerified(formats strfmt.Registry) error {
 
 	if err := validate.Required("emailVerified", "body", m.EmailVerified); err != nil {
+		return err
+	}
+
+	return nil
+}
+
+var registerResponseTypeTokenTypePropEnum []any
+
+func init() {
+	var res []string
+	if err := json.Unmarshal([]byte(`["Bearer"]`), &res); err != nil {
+		panic(err)
+	}
+	for _, v := range res {
+		registerResponseTypeTokenTypePropEnum = append(registerResponseTypeTokenTypePropEnum, v)
+	}
+}
+
+const (
+
+	// RegisterResponseTokenTypeBearer captures enum value "Bearer"
+	RegisterResponseTokenTypeBearer string = "Bearer"
+)
+
+// prop value enum
+func (m *RegisterResponse) validateTokenTypeEnum(path, location string, value string) error {
+	if err := validate.EnumCase(path, location, value, registerResponseTypeTokenTypePropEnum, true); err != nil {
+		return err
+	}
+	return nil
+}
+
+func (m *RegisterResponse) validateTokenType(formats strfmt.Registry) error {
+	if typeutils.IsZero(m.TokenType) { // not required
+		return nil
+	}
+
+	// value enum
+	if err := m.validateTokenTypeEnum("tokenType", "body", m.TokenType); err != nil {
 		return err
 	}
 
@@ -136,14 +157,18 @@ func (m *RegisterResponse) validateUser(formats strfmt.Registry) error {
 	return nil
 }
 
+func (m *RegisterResponse) validateVerificationRequired(formats strfmt.Registry) error {
+
+	if err := validate.Required("verificationRequired", "body", m.VerificationRequired); err != nil {
+		return err
+	}
+
+	return nil
+}
+
 // ContextValidate validate this register response based on the context it is used
 func (m *RegisterResponse) ContextValidate(ctx context.Context, formats strfmt.Registry) error {
 	var res []error
-
-	// validation for a type composition with TokenResponse
-	if err := m.TokenResponse.ContextValidate(ctx, formats); err != nil {
-		res = append(res, err)
-	}
 
 	if err := m.contextValidateUser(ctx, formats); err != nil {
 		res = append(res, err)

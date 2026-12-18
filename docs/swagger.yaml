@@ -185,6 +185,7 @@ paths:
         - INVALID_CREDENTIALS
         '403':
         - USER_DISABLED
+        - EMAIL_NOT_VERIFIED
         '415':
         - UNSUPPORTED_MEDIA_TYPE
         '422':
@@ -27014,6 +27015,7 @@ definitions:
     - BOARD_SLUG_ALREADY_EXISTS
     - CURRENT_PASSWORD_INCORRECT
     - EMAIL_ALREADY_VERIFIED
+    - EMAIL_NOT_VERIFIED
     - INTEGRATION_NAME_ALREADY_EXISTS
     - INVALID_JSON
     - ORIGIN_NOT_ALLOWED
@@ -27335,17 +27337,32 @@ definitions:
         type: integer
         minimum: 1
   RegisterResponse:
-    allOf:
-    - $ref: '#/definitions/TokenResponse'
-    - type: object
-      required:
-      - emailVerified
-      - user
-      properties:
-        emailVerified:
-          type: boolean
-        user:
-          $ref: '#/definitions/Me'
+    required:
+    - emailVerified
+    - user
+    - verificationRequired
+    properties:
+      accessToken:
+        type: string
+        minLength: 20
+        description: Present only when email verification is not required and a
+          session was issued immediately.
+      tokenType:
+        type: string
+        enum:
+        - Bearer
+        description: Present only together with accessToken.
+      expiresIn:
+        type: integer
+        description: Present only together with accessToken.
+      emailVerified:
+        type: boolean
+      user:
+        $ref: '#/definitions/Me'
+      verificationRequired:
+        type: boolean
+        description: True when the deployment requires email confirmation; the
+          response carries no session tokens until the emailed code is confirmed.
   LoginResponse:
     allOf:
     - $ref: '#/definitions/TokenResponse'

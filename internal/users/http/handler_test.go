@@ -305,7 +305,8 @@ func TestRegisterSuccessSetsRefreshCookieAndDoesNotLeakPassword(t *testing.T) {
 			if input.Username != "alice" || input.Email != "alice@example.test" {
 				t.Fatalf("unexpected input: %+v", input)
 			}
-			return testAuthResult(), nil
+			result := testAuthResult()
+			return result, nil
 		},
 	}
 	handler := newUserHandler(service, testHandlerConfig())
@@ -322,8 +323,11 @@ func TestRegisterSuccessSetsRefreshCookieAndDoesNotLeakPassword(t *testing.T) {
 	}
 
 	response := decodeResponse[oapimodels.RegisterResponse](t, recorder)
-	if response.AccessToken == nil || *response.AccessToken != "header.payload.signature-value" {
-		t.Fatalf("access token missing: %+v", response.TokenResponse)
+	if response.VerificationRequired == nil || *response.VerificationRequired {
+		t.Fatalf("verificationRequired must be false for instant access: %+v", response)
+	}
+	if response.AccessToken != "header.payload.signature-value" {
+		t.Fatalf("access token missing: %+v", response)
 	}
 	if response.User == nil || response.User.Roles[0] != "user" {
 		t.Fatalf("user/roles missing: %+v", response.User)
@@ -338,6 +342,59 @@ func TestRegisterSuccessSetsRefreshCookieAndDoesNotLeakPassword(t *testing.T) {
 	}
 	if cookie.Value != "opaque-refresh-token" || cookie.Path != refreshCookiePath || !cookie.HttpOnly || cookie.SameSite != stdhttp.SameSiteStrictMode {
 		t.Fatalf("unexpected refresh cookie: %+v", cookie)
+	}
+}
+
+func TestRegisterVerificationRequiredIssuesNoSession(t *testing.T) {
+	service := &fakeAuthService{
+		registerFn: func(_ context.Context, _ users.RegisterInput) (*users.AuthResult, error) {
+			// Email-confirmation deployments: no tokens, no refresh cookie.
+			return &users.AuthResult{User: testUser(), VerificationRequired: true}, nil
+		},
+	}
+	handler := newUserHandler(service, testHandlerConfig())
+
+	ctx, recorder := newTestContext(t, stdhttp.MethodPost, "/api/v2/auth/register",
+		`{"email":"bob@example.test","username":"bob","password":"password1"}`,
+		"application/json; charset=utf-8", nil)
+	if err := handler.Register(ctx); err != nil {
+		t.Fatalf("handler error: %v", err)
+	}
+	if recorder.Code != stdhttp.StatusCreated {
+		t.Fatalf("status = %d, body=%s", recorder.Code, recorder.Body.String())
+	}
+	response := decodeResponse[oapimodels.RegisterResponse](t, recorder)
+	if response.VerificationRequired == nil || !*response.VerificationRequired {
+		t.Fatalf("verificationRequired missing: %+v", response)
+	}
+	if response.AccessToken != "" || response.TokenType != "" || response.ExpiresIn != 0 {
+		t.Fatalf("session tokens must be absent when verification is required: %+v", response)
+	}
+	if findCookie(recorder, refreshCookieName) != nil {
+		t.Fatal("refresh cookie must not be set when verification is required")
+	}
+}
+
+func TestLoginUnverifiedEmailIsForbidden(t *testing.T) {
+	service := &fakeAuthService{
+		loginFn: func(_ context.Context, _, _ string) (*users.AuthResult, error) {
+			return nil, users.ErrEmailNotVerified
+		},
+	}
+	handler := newUserHandler(service, testHandlerConfig())
+
+	ctx, recorder := newTestContext(t, stdhttp.MethodPost, "/api/v2/auth/login",
+		`{"username":"bob","password":"password1"}`,
+		"application/json; charset=utf-8", nil)
+	if err := handler.Login(ctx); err != nil {
+		t.Fatalf("handler error: %v", err)
+	}
+	if recorder.Code != stdhttp.StatusForbidden {
+		t.Fatalf("status = %d, body=%s", recorder.Code, recorder.Body.String())
+	}
+	body := recorder.Body.String()
+	if !strings.Contains(body, "EMAIL_NOT_VERIFIED") {
+		t.Fatalf("error code missing: %s", body)
 	}
 }
 

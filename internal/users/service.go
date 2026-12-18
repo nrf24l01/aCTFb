@@ -58,10 +58,11 @@ type RegisterInput struct {
 }
 
 type AuthResult struct {
-	User         *User
-	AccessToken  string
-	RefreshToken string
-	ExpiresIn    int64
+	User                 *User
+	AccessToken          string
+	RefreshToken         string
+	ExpiresIn            int64
+	VerificationRequired bool
 }
 
 func NewUserService(db *postgres.DB, cfg *config.Config, emailClient *nats.EmailTaskPublisher) *UserService {
@@ -113,33 +114,64 @@ func (us *UserService) Register(ctx context.Context, input RegisterInput) (*Auth
 		return nil, err
 	}
 
+	verifyRequired := us.config.Email.Enabled && us.config.Security.EmailVerifyEnabled
+
 	now := time.Now()
-	refresh, refreshHash, refreshExpiresAt, expiresIn, err := us.newRefreshToken(now)
-	if err != nil {
-		return nil, err
+	var refresh string
+	var refreshHash []byte
+	var refreshExpiresAt time.Time
+	var expiresIn int64
+	if !verifyRequired {
+		// Email confirmation is disabled: the registration session is issued
+		// immediately (legacy instant-access behavior).
+		var err error
+		refresh, refreshHash, refreshExpiresAt, expiresIn, err = us.newRefreshToken(now)
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	// The token subject depends on the generated user id, so create the user
 	// first inside the store transaction and sign the access token after it
-	// returns. The refresh hash is independent of the user id.
-	user, err := us.store.createUserWithSession(ctx, params, refreshHash, refreshExpiresAt)
+	// returns. The refresh hash is independent of the user id. When email
+	// confirmation gates access, no session row is created at all: the first
+	// session is issued by the first confirmed login.
+	var user *User
+	if verifyRequired {
+		user, err = us.store.createUser(ctx, params)
+	} else {
+		user, err = us.store.createUserWithSession(ctx, params, refreshHash, refreshExpiresAt)
+	}
 	if err != nil {
 		return nil, err
 	}
 
-	access, err := signAccessToken(user.ID, user.AuthVersion, us.config.JWT.Access.Secret, us.accessTTL(), now)
-	if err != nil {
-		// The account and session were created atomically; returning an error
-		// here would strand a session. Revoke it best-effort.
-		_ = us.store.revokeSession(ctx, refreshHash)
-		return nil, err
+	var access string
+	if !verifyRequired {
+		access, err = signAccessToken(user.ID, user.AuthVersion, us.config.JWT.Access.Secret, us.accessTTL(), now)
+		if err != nil {
+			// The account and session were created atomically; returning an error
+			// here would strand a session. Revoke it best-effort.
+			_ = us.store.revokeSession(ctx, refreshHash)
+			return nil, err
+		}
+	} else {
+		// Email confirmation gates every session: deliver the code now so the
+		// confirmation screen is usable the moment registration completes.
+		if err := us.AskEmailVerification(ctx, user.ID); err != nil {
+			// A verification-capable deployment must never strand an unverified
+			// account: surface the delivery failure as a registration failure
+			// (the HTTP layer answers 503 and the user retries signup).
+			return nil, err
+		}
 	}
 
 	return &AuthResult{
-		User:         user,
-		AccessToken:  access,
-		RefreshToken: refresh,
-		ExpiresIn:    expiresIn,
+		User:                  user,
+		AccessToken:           access,
+		RefreshToken:          refresh,
+		ExpiresIn:             expiresIn,
+		VerificationRequired:  verifyRequired,
 	}, nil
 }
 
@@ -169,6 +201,12 @@ func (us *UserService) Login(ctx context.Context, username, password string) (*A
 			us.logger.Warn("password verification failed", "user_id", user.ID)
 		}
 		return nil, ErrInvalidCredentials
+	}
+	// Email confirmation gates every session when the deployment verifies
+	// addresses: an unverified account gets no tokens, refresh cookies or
+	// participant access until the emailed code is confirmed.
+	if us.config.Email.Enabled && us.config.Security.EmailVerifyEnabled && !user.EmailVerified {
+		return nil, ErrEmailNotVerified
 	}
 	if user.Disabled {
 		return nil, ErrUserDisabled

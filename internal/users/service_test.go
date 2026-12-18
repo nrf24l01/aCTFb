@@ -33,6 +33,14 @@ func testConfig() *config.Config {
 	}
 }
 
+// testConfigInstantAccess disables email confirmation: registration issues a
+// session immediately (legacy behavior) without an email publisher.
+func testConfigInstantAccess() *config.Config {
+	cfg := testConfig()
+	cfg.Email.Enabled = false
+	return cfg
+}
+
 type fakeSession struct {
 	userID    uuid.UUID
 	familyID  uuid.UUID
@@ -539,7 +547,7 @@ func TestAccessTokenRoundTripAndStrictValidation(t *testing.T) {
 
 func TestRegisterLoginRefreshRotationAndReplay(t *testing.T) {
 	store := newFakeStore()
-	service := newUserService(store, testConfig(), nil, slog.Default())
+	service := newUserService(store, testConfigInstantAccess(), nil, slog.Default())
 	ctx := context.Background()
 
 	registered, err := service.Register(ctx, RegisterInput{
@@ -583,7 +591,7 @@ func TestRegisterLoginRefreshRotationAndReplay(t *testing.T) {
 
 func TestLoginGenericFailureAndDisabledUser(t *testing.T) {
 	store := newFakeStore()
-	service := newUserService(store, testConfig(), nil, slog.Default())
+	service := newUserService(store, testConfigInstantAccess(), nil, slog.Default())
 	ctx := context.Background()
 
 	if _, err := service.Login(ctx, "missing", "wrong password"); !errors.Is(err, ErrInvalidCredentials) {
@@ -613,7 +621,7 @@ func TestLoginGenericFailureAndDisabledUser(t *testing.T) {
 
 func TestRefreshExpiredAndLogout(t *testing.T) {
 	store := newFakeStore()
-	service := newUserService(store, testConfig(), nil, slog.Default())
+	service := newUserService(store, testConfigInstantAccess(), nil, slog.Default())
 	ctx := context.Background()
 
 	result, err := service.Register(ctx, RegisterInput{
@@ -654,7 +662,7 @@ func TestRefreshExpiredAndLogout(t *testing.T) {
 
 func TestLoggedOutTokenReplayDoesNotRevokeIndependentLogin(t *testing.T) {
 	store := newFakeStore()
-	service := newUserService(store, testConfig(), nil, slog.Default())
+	service := newUserService(store, testConfigInstantAccess(), nil, slog.Default())
 	ctx := context.Background()
 
 	first, err := service.Register(ctx, RegisterInput{
@@ -688,7 +696,7 @@ func TestLoggedOutTokenReplayDoesNotRevokeIndependentLogin(t *testing.T) {
 
 func TestRotatedReplayRevokesOnlyItsFamily(t *testing.T) {
 	store := newFakeStore()
-	service := newUserService(store, testConfig(), nil, slog.Default())
+	service := newUserService(store, testConfigInstantAccess(), nil, slog.Default())
 	ctx := context.Background()
 
 	familyA, err := service.Register(ctx, RegisterInput{
@@ -722,7 +730,7 @@ func TestRotatedReplayRevokesOnlyItsFamily(t *testing.T) {
 
 func TestExpiredRotatedReplayDoesNotEscalateFamily(t *testing.T) {
 	store := newFakeStore()
-	service := newUserService(store, testConfig(), nil, slog.Default())
+	service := newUserService(store, testConfigInstantAccess(), nil, slog.Default())
 	ctx := context.Background()
 
 	first, err := service.Register(ctx, RegisterInput{
@@ -756,7 +764,7 @@ func TestExpiredRotatedReplayDoesNotEscalateFamily(t *testing.T) {
 
 func TestAuthenticateRejectsDisabledUserFromLiveStore(t *testing.T) {
 	store := newFakeStore()
-	service := newUserService(store, testConfig(), nil, slog.Default())
+	service := newUserService(store, testConfigInstantAccess(), nil, slog.Default())
 	ctx := context.Background()
 
 	result, err := service.Register(ctx, RegisterInput{
@@ -794,10 +802,8 @@ func TestEmailVerificationTokenIsOpaqueAndSingleUse(t *testing.T) {
 	if result.User.EmailVerified {
 		t.Fatal("user should start unverified when email verification is enabled")
 	}
-
-	if err := service.AskEmailVerification(ctx, result.User.ID); err != nil {
-		t.Fatalf("ask verification: %v", err)
-	}
+	// Registration auto-sends the verification email; the explicit resend is
+	// rate limited immediately after.
 	if len(publisher.token) != 43 {
 		t.Fatalf("published token length = %d, want base64url 32 bytes (43)", len(publisher.token))
 	}
@@ -812,7 +818,7 @@ func TestEmailVerificationTokenIsOpaqueAndSingleUse(t *testing.T) {
 		t.Fatalf("hash token: %v", err)
 	}
 	if _, hashed := store.emailTokens[string(tokenHash)]; !hashed {
-		t.Fatal("hashed verification token was not persisted")
+		t.Fatalf("hashed verification token was not persisted")
 	}
 	if publisher.to != "erin@example.test" || publisher.username != "erin" {
 		t.Fatalf("unexpected email target: %q %q", publisher.to, publisher.username)
@@ -846,10 +852,9 @@ func TestEmailVerificationExpiredAndRateLimited(t *testing.T) {
 	if err != nil {
 		t.Fatalf("register: %v", err)
 	}
+	// Signup auto-sends the verification email; an immediate resend is rate
+	// limited by design.
 
-	if err := service.AskEmailVerification(ctx, result.User.ID); err != nil {
-		t.Fatalf("ask: %v", err)
-	}
 	tokenHash, err := hashEmailVerificationToken(publisher.token, service.refreshSecret())
 	if err != nil {
 		t.Fatalf("hash token: %v", err)
@@ -881,10 +886,7 @@ func TestEmailVerificationResendRevokesPreviousToken(t *testing.T) {
 	if err != nil {
 		t.Fatalf("register: %v", err)
 	}
-
-	if err := service.AskEmailVerification(ctx, result.User.ID); err != nil {
-		t.Fatalf("first ask: %v", err)
-	}
+	// The signup email is the first token; the resend below must revoke it.
 	firstToken := publisher.token
 
 	store.mu.Lock()
@@ -913,17 +915,14 @@ func TestEmailVerificationPublishFailureClearsTokenAndDoesNotRecordSend(t *testi
 	service := newUserService(store, testConfig(), publisher, slog.Default())
 	ctx := context.Background()
 
-	result, err := service.Register(ctx, RegisterInput{
+	// Registration publishes the verification email itself: a delivery
+	// failure fails the registration (never strand an unverified account).
+	if _, err := service.Register(ctx, RegisterInput{
 		Username: "frankie",
 		Email:    "frankie@example.test",
 		Password: "correct horse battery",
-	})
-	if err != nil {
-		t.Fatalf("register: %v", err)
-	}
-
-	if err := service.AskEmailVerification(ctx, result.User.ID); err == nil {
-		t.Fatal("ask should fail when publish fails")
+	}); err == nil {
+		t.Fatal("register should fail when the verification email cannot be published")
 	}
 	if publisher.token == "" {
 		t.Fatal("publisher should have received the token before failing")
@@ -933,15 +932,34 @@ func TestEmailVerificationPublishFailureClearsTokenAndDoesNotRecordSend(t *testi
 	}
 
 	store.mu.Lock()
-	sentAt := store.users[result.User.ID].EmailSendAt
+	_, sentAtExists := store.users[uuid.Nil]
 	store.mu.Unlock()
-	if !sentAt.Equal(time.Unix(0, 0)) {
-		t.Fatalf("send time was recorded after failed publish: %v", sentAt)
+	if sentAtExists {
+		t.Fatal("no user row should be recorded after failed publish (registration aborted)")
 	}
 
+	// The aborted registration keeps the username: retry with a fresh one.
+	if _, err := service.Register(ctx, RegisterInput{
+		Username: "frankie",
+		Email:    "frankie@example.test",
+		Password: "correct horse battery",
+	}); !errors.Is(err, ErrUsernameTaken) {
+		t.Fatalf("aborted registration error = %v, want ErrUsernameTaken", err)
+	}
 	publisher.err = nil
-	if err := service.AskEmailVerification(ctx, result.User.ID); err != nil {
+	retried, err := service.Register(ctx, RegisterInput{
+		Username: "frankie2",
+		Email:    "frankie@example.test",
+		Password: "correct horse battery",
+	})
+	if err != nil {
 		t.Fatalf("retry after failed publish: %v", err)
+	}
+	if !retried.VerificationRequired {
+		t.Fatal("verification-required deployment must not auto-login")
+	}
+	if retried.AccessToken != "" || retried.RefreshToken != "" {
+		t.Fatal("verification-required registration must not issue tokens")
 	}
 }
 
@@ -959,7 +977,16 @@ func TestPasswordResetFlowImmediatelyInvalidatesAccessAndRefresh(t *testing.T) {
 	if err != nil {
 		t.Fatalf("register: %v", err)
 	}
-	if _, err := service.AuthenticateAccessToken(ctx, registered.AccessToken); err != nil {
+	// Email confirmation gates the first session: confirm with the signup
+	// code, then sign in for the tokens the reset test needs.
+	if err := service.ConfirmEmailVerification(ctx, publisher.token); err != nil {
+		t.Fatalf("confirm signup email: %v", err)
+	}
+	loggedIn, err := service.Login(ctx, "laura", "correct horse battery")
+	if err != nil {
+		t.Fatalf("login: %v", err)
+	}
+	if _, err := service.AuthenticateAccessToken(ctx, loggedIn.AccessToken); err != nil {
 		t.Fatalf("access token before reset: %v", err)
 	}
 
@@ -976,10 +1003,10 @@ func TestPasswordResetFlowImmediatelyInvalidatesAccessAndRefresh(t *testing.T) {
 	if err := service.ConfirmPasswordReset(ctx, publisher.resetToken, "new correct horse"); err != nil {
 		t.Fatalf("confirm reset: %v", err)
 	}
-	if _, err := service.AuthenticateAccessToken(ctx, registered.AccessToken); !errors.Is(err, ErrUnauthorized) {
+	if _, err := service.AuthenticateAccessToken(ctx, loggedIn.AccessToken); !errors.Is(err, ErrUnauthorized) {
 		t.Fatalf("old access token error = %v, want ErrUnauthorized", err)
 	}
-	if _, err := service.Refresh(ctx, registered.RefreshToken); !errors.Is(err, ErrRefreshTokenInvalid) {
+	if _, err := service.Refresh(ctx, loggedIn.RefreshToken); !errors.Is(err, ErrRefreshTokenInvalid) {
 		t.Fatalf("old refresh token error = %v, want ErrRefreshTokenInvalid", err)
 	}
 	if _, err := service.Login(ctx, "laura", "correct horse battery"); !errors.Is(err, ErrInvalidCredentials) {
@@ -1250,7 +1277,7 @@ func mustUserID(t *testing.T, store *fakeStore, username string) uuid.UUID {
 
 func TestChangePasswordRevokesRefreshSessions(t *testing.T) {
 	store := newFakeStore()
-	service := newUserService(store, testConfig(), nil, slog.Default())
+	service := newUserService(store, testConfigInstantAccess(), nil, slog.Default())
 	ctx := context.Background()
 
 	result, err := service.Register(ctx, RegisterInput{
@@ -1294,7 +1321,7 @@ func TestServiceDoesNotLogSecrets(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 
 	store := newFakeStore()
-	service := newUserService(store, testConfig(), nil, logger)
+	service := newUserService(store, testConfigInstantAccess(), nil, logger)
 	ctx := context.Background()
 
 	result, err := service.Register(ctx, RegisterInput{

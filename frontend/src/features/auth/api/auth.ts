@@ -30,7 +30,10 @@ export async function register(body: RegisterRequest): Promise<RegisterResponse>
     body,
     auth: false,
   }))
-  setAccessToken(response.accessToken)
+  // Email-confirmation deployments issue no tokens until the emailed code is
+  // confirmed; only establish a session when one was returned.
+  if (response.accessToken) setAccessToken(response.accessToken)
+  else setAccessToken(null)
   return response
 }
 

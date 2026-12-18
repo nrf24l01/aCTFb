@@ -19,6 +19,7 @@ const form = reactive({ username: '', password: '' })
 const problems = ref<Record<string, string | undefined>>({})
 const error = ref<unknown>(null)
 const pending = ref(false)
+const emailNotVerified = computed(() => isApiError(error.value) && error.value.code === 'EMAIL_NOT_VERIFIED')
 
 const notice = computed(() => signInNotice(route.query.notice))
 
@@ -66,7 +67,16 @@ async function submit() {
       <AlertDescription class="text-status-success-ink">{{ notice }}</AlertDescription>
     </Alert>
 
-    <ErrorAlert v-if="error" :error="error" title="Could not sign in">
+    <Alert v-if="emailNotVerified" class="rounded-none border-status-attention-border bg-status-attention-surface">
+      <AlertTitle>Confirm your email to sign in</AlertTitle>
+      <AlertDescription class="text-status-attention-ink">
+        Enter the code we emailed you when you registered.
+        <RouterLink :to="{ path: '/confirm-email', query: { email: form.username } }" class="underline">Go to the confirmation screen</RouterLink>
+        or request a new code from your profile after signing in.
+      </AlertDescription>
+    </Alert>
+
+    <ErrorAlert v-if="error && !emailNotVerified" :error="error" title="Could not sign in">
       <p v-if="isApiError(error) && error.code === 'RATE_LIMITED'" class="mt-1 text-xs text-muted-foreground">
         Too many attempts. Wait a minute, then retry.
       </p>

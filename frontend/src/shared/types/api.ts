@@ -114,9 +114,13 @@ export interface LoginResponse extends TokenResponse {
   user: Me
 }
 
-export interface RegisterResponse extends TokenResponse {
+export interface RegisterResponse {
+  accessToken?: string
+  tokenType?: 'Bearer'
+  expiresIn?: number
   emailVerified: boolean
   user: Me
+  verificationRequired: boolean
 }
 
 export interface StatusResponse {

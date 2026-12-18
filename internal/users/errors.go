@@ -18,6 +18,7 @@ var (
 	ErrOriginNotAllowed    = errors.New("request origin is not allowed")
 
 	ErrEmailAlreadyVerified     = errors.New("email already verified")
+	ErrEmailNotVerified         = errors.New("email address is not verified")
 	ErrEmailUnavailable         = errors.New("email delivery is not configured")
 	ErrVerificationTokenInvalid = errors.New("invalid email verification token")
 	ErrVerificationTokenExpired = errors.New("email verification token expired")

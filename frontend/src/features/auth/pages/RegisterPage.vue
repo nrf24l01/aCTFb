@@ -30,7 +30,12 @@ async function submit() {
 
   pending.value = true
   try {
-    await signUp(form.email.trim(), form.username.trim(), form.password)
+    const verificationRequired = await signUp(form.email.trim(), form.username.trim(), form.password)
+    if (verificationRequired) {
+      // Confirmation gates every session: show the code entry screen.
+      await router.replace({ path: '/confirm-email', query: { registered: '1', email: form.email.trim() } })
+      return
+    }
     await router.replace({ path: '/boards', query: { notice: 'registered' } })
   } catch (caught) {
     if (isApiError(caught)) {
@@ -59,7 +64,8 @@ async function submit() {
     <Alert class="rounded-none border-border bg-card">
       <AlertTitle>Email verification</AlertTitle>
       <AlertDescription>
-        After creating your account, check your email verification status in Profile and request a confirmation link there.
+        After creating your account we email you a confirmation code. Enter it on the
+        confirmation screen to activate your account before signing in.
       </AlertDescription>
     </Alert>
 

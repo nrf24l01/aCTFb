@@ -114,13 +114,21 @@ func (h *UserHandler) Register(c *echo.Context) error {
 		return h.writeServiceError(c, err)
 	}
 
-	h.setRefreshCookie(c, result.RefreshToken)
 	emailVerified := result.User.EmailVerified
-	return c.JSON(http.StatusCreated, &oapimodels.RegisterResponse{
-		TokenResponse: tokenResponse(result),
-		EmailVerified: &emailVerified,
-		User:          toMe(result.User),
-	})
+	response := &oapimodels.RegisterResponse{
+		EmailVerified:        &emailVerified,
+		User:                 toMe(result.User),
+		VerificationRequired: &result.VerificationRequired,
+	}
+	if !result.VerificationRequired {
+		// Instant-access deployments: the session rides the registration
+		// response and the refresh cookie.
+		response.AccessToken = result.AccessToken
+		response.TokenType = "Bearer"
+		response.ExpiresIn = result.ExpiresIn
+		h.setRefreshCookie(c, result.RefreshToken)
+	}
+	return c.JSON(http.StatusCreated, response)
 }
 
 func (h *UserHandler) Login(c *echo.Context) error {
@@ -658,6 +666,8 @@ func (h *UserHandler) writeServiceError(c *echo.Context, err error) error {
 		return apiProblem{status: http.StatusUnauthorized, code: oapimodels.ErrorCodeREFRESHTOKENINVALID, message: "Invalid refresh token"}.write(c)
 	case errors.Is(err, users.ErrEmailAlreadyVerified):
 		return apiProblem{status: http.StatusConflict, code: oapimodels.ErrorCodeEMAILALREADYVERIFIED, message: "Email already verified"}.write(c)
+	case errors.Is(err, users.ErrEmailNotVerified):
+		return apiProblem{status: http.StatusForbidden, code: oapimodels.ErrorCodeEMAILNOTVERIFIED, message: "Email address is not verified; enter the code from the confirmation email"}.write(c)
 	case errors.Is(err, users.ErrVerificationTokenExpired):
 		return apiProblem{status: http.StatusGone, code: oapimodels.ErrorCodeVERIFICATIONTOKENEXPIRED, message: "Email verification token expired"}.write(c)
 	case errors.Is(err, users.ErrVerificationTokenUsed):

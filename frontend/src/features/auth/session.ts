@@ -98,16 +98,25 @@ export async function signIn(username: string, password: string): Promise<void> 
   publishSessionInvalidation('identity-changed')
 }
 
-export async function signUp(email: string, username: string, password: string): Promise<void> {
+export async function signUp(email: string, username: string, password: string): Promise<boolean> {
   coordinateSession()
   const id = ++generation
   const response = await authApi.register({ email, username, password })
   if (id !== generation) throw new DOMException('Session changed', 'AbortError')
+  if (response.verificationRequired) {
+    // No session yet: the emailed code must be confirmed first.
+    clearAccessToken()
+    state.user = null
+    state.status = 'anonymous'
+    state.error = null
+    return true
+  }
   state.user = response.user
   state.status = 'authenticated'
   state.error = null
   state.sessionLost = false
   publishSessionInvalidation('identity-changed')
+  return false
 }
 
 export async function signOut(): Promise<string | null> {
