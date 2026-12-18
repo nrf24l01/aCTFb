@@ -654,7 +654,14 @@ lifecycle:
     await page.locator('#allowlist-module').fill(moduleUuid)
     await page.locator('#allowlist-integration').click()
     await page.getByRole('option', { name: integrationName }).click()
+    // Wait for the POST itself: asserting "no failure text" races the request
+    // (the alert renders only after the response, so a fast GET could observe
+    // the list before the row exists).
+    const allowlistCreated = page.waitForResponse(
+      (response) => response.request().method() === 'POST' && response.url().endsWith(`/api/v2/admin/deployment-templates/${templateUuid}/allowlist`),
+    )
     await page.getByRole('button', { name: 'Create allowlist' }).click()
+    expect((await allowlistCreated).status()).toBe(201)
     await expect(page.getByText('Allowlist action failed')).toHaveCount(0)
     const allowlists = await api(page, token, 'GET', `/api/v2/admin/deployment-templates/${templateUuid}/allowlist`)
     expect((allowlists.items as Array<Record<string, unknown>>).some((item) => item.boardUuid === boardUuid)).toBeTruthy()
@@ -910,7 +917,12 @@ lifecycle:
     await page.locator('#allowlist-module').fill(moduleUuid)
     await page.locator('#allowlist-integration').click()
     await page.getByRole('option', { name: integrationName }).click()
+    // Same race guard as the first allowlist block: wait for the POST.
+    const lifetimeAllowlistCreated = page.waitForResponse(
+      (response) => response.request().method() === 'POST' && response.url().endsWith(`/api/v2/admin/deployment-templates/${templateUuid}/allowlist`),
+    )
     await page.getByRole('button', { name: 'Create allowlist' }).click()
+    expect((await lifetimeAllowlistCreated).status()).toBe(201)
     await expect(page.getByText('Allowlist action failed')).toHaveCount(0)
 
     // --- task with a narrowed lifetime override ----------------------------
