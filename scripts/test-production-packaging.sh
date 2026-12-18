@@ -381,7 +381,7 @@ if command -v docker >/dev/null 2>&1; then
     and .services["instance-worker"].image == "ghcr.io/nrf24l01/actfb-instance-worker:latest"
     and (.services["notification"].profiles == ["email"])
     and (.services["file-scanner"].profiles == ["files"])
-    and (.services["storage-init"].profiles == ["files"])
+    and (.services["storage-init"].profiles == ["files", "s3"])
     and (.services["plugin-runner"].profiles == ["plugins"])
     and (.services["ad-worker"].profiles == ["ad"])
     and (.services["instance-worker"].profiles == ["runtime"])
@@ -476,7 +476,10 @@ if [[ "${ACTFB_TEST_IMAGES:-0}" == "1" ]]; then
           test "$(stat -c %a /app/plugins)" != 777
           mkdir /app/plugins/contract-smoke
           rmdir /app/plugins/contract-smoke
-          if command -v git >/dev/null; then exit 1; fi
+          # git is required: the Library (projects) feature shells out to git
+          # for private bare repositories. The backend still never mounts a
+          # docker socket or any daemon credential.
+          command -v git >/dev/null
           if command -v docker >/dev/null; then exit 1; fi
           ;;
         notification)
