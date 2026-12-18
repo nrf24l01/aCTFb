@@ -44,6 +44,8 @@ x-backend-environment: &backend-environment
   CLAMAV_REQUIRED: ${CLAMAV_REQUIRED:-true}
   # Integrations, plugins and A+D are off unless the operator opts in.
   ACTFB_INTEGRATIONS_ENABLED: ${ACTFB_INTEGRATIONS_ENABLED:-false}
+  # Operator allowlist for remote provider base URLs (SSRF policy).
+  ACTFB_PROVIDER_ALLOWED_HOSTS: ${ACTFB_PROVIDER_ALLOWED_HOSTS:-}
   # Agent-pack authoring projects (Git drafts, catalog, uploads). The bare
   # repositories live on a dedicated named volume so the working-tree mount
   # stays clean.
@@ -95,6 +97,7 @@ services:
       - go-build-cache:/root/.cache/go-build
       - projects-data:/var/lib/actfb/projects
       - ad-repos-data:/var/lib/actfb/ad-repos
+      - ./deploy/dev-certs:/certs:ro
     environment:
       <<: *backend-environment
       AUTH_RATE_LIMIT_BACKEND: ${AUTH_RATE_LIMIT_BACKEND:-redis}
@@ -364,6 +367,8 @@ services:
       # the trusted worker on the host; dev shares /tmp).
       - /tmp:/tmp
       - ad-repos-data:/var/lib/actfb/ad-repos
+      # Runner machine server-CA trust for remote checker runners.
+      - ./deploy/dev-certs:/certs:ro
     environment:
       CONFIG_FILE: /app/config.dev.yml
       POSTGRES_HOST: postgres
@@ -382,6 +387,8 @@ services:
       # Personal A+D: the worker archives pinned learner commits from the same
       # volume the backend's git smart-HTTP service writes to.
       ACTFB_AD_PERSONAL_REPO_ROOT: ${ACTFB_AD_PERSONAL_REPO_ROOT:-/var/lib/actfb/ad-repos}
+      # Runner machine server-CA trust (remote checker runners).
+      SSL_CERT_FILE: /certs/runner-ca.pem
     depends_on:
       postgres:
         condition: service_healthy

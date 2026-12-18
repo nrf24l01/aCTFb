@@ -13,6 +13,7 @@ import (
 	"github.com/nrf24l01/actfb/internal/integrations"
 	"github.com/nrf24l01/actfb/internal/platform/postgres"
 	"github.com/nrf24l01/actfb/internal/platform/secrets"
+	"github.com/nrf24l01/actfb/internal/runtime/containerapi"
 )
 
 // CredentialAAD is the cross-lane handshake with the integration CRUD worker.
@@ -164,6 +165,120 @@ func (r *PostgresIntegrationResolver) ResolveIntegration(ctx context.Context, in
 	}
 	record.Credentials = credentials
 	return &record, nil
+}
+
+// ComputeIntegrationRunner is the trusted read model for the A+D checker
+// runner. It mirrors the instance Target trust fields: the endpoint comes
+// from strict integration settings, credentials (when present) were opened
+// with the shared sealer in the trusted worker, and the dedicated-node gate
+// must be operator-verified before untrusted learner code runs there.
+type ComputeIntegrationRunner struct {
+	ID            uuid.UUID
+	Name          string
+	Endpoint      string
+	RegistryAllow []string
+	AllowPull     bool
+	DedicatedNode string
+	NodeVerified  bool
+	// ClientCert/ClientKey are the optional mTLS keypair and CAPEM the server
+	// trust anchor for the runner's Engine API (write-only sealed credentials,
+	// opened only in the trusted worker).
+	ClientCert string
+	ClientKey  string
+	CAPEM      string
+}
+
+// ComputeIntegrationResolver is implemented by IntegrationResolver
+// implementations that can also resolve compute runners (the instance
+// integration kinds: docker/podman/kubernetes endpoints).
+type ComputeIntegrationResolver interface {
+	ResolveComputeIntegration(ctx context.Context, integrationID uuid.UUID) (*ComputeIntegrationRunner, error)
+}
+
+// ResolveComputeIntegration resolves one compute integration to a checker
+// runner endpoint. Unlike the Git lane, missing credentials are legal
+// (socket-local daemons are reached without secrets); the strict settings
+// block and the verified dedicated node are mandatory — the runner refuses
+// to send untrusted learner code to an unverified host.
+func (r *PostgresIntegrationResolver) ResolveComputeIntegration(ctx context.Context, integrationID uuid.UUID) (*ComputeIntegrationRunner, error) {
+	if r == nil || r.db == nil || r.db.Pool == nil {
+		return nil, ErrNoDatabase
+	}
+	if integrationID == uuid.Nil {
+		return nil, ErrIntegrationNotFound
+	}
+	var (
+		category   string
+		name       string
+		baseURL    *string
+		ciphertext []byte
+		keyVersion *int
+		settings   []byte
+	)
+	err := r.db.Pool.QueryRow(ctx, `
+		SELECT category, name, base_url, credentials_ciphertext, credentials_key_version, settings
+		FROM integrations
+		WHERE id = $1
+	`, integrationID).Scan(&category, &name, &baseURL, &ciphertext, &keyVersion, &settings)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrIntegrationNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("attackdefense: read integration: %w", err)
+	}
+	if category != "COMPUTE" {
+		return nil, fmt.Errorf("%w: runner integration must be a compute integration", ErrIntegrationNotGit)
+	}
+	parsed, err := containerapi.ParseSettings(json.RawMessage(settings))
+	if err != nil {
+		return nil, fmt.Errorf("%w: runner integration settings are invalid", ErrIntegrationNotGit)
+	}
+	endpoint := strings.TrimSpace(parsed.Endpoint)
+	if endpoint == "" {
+		endpoint = strings.TrimSpace(deref(baseURL))
+	}
+	if endpoint == "" {
+		return nil, fmt.Errorf("%w: runner integration has no engine endpoint", ErrIntegrationNotGit)
+	}
+	if !strings.HasPrefix(endpoint, "http://") && !strings.HasPrefix(endpoint, "https://") {
+		endpoint = "http://" + endpoint
+	}
+	if !parsed.DedicatedNodeVerified || strings.TrimSpace(parsed.DedicatedNode) == "" {
+		return nil, fmt.Errorf("%w: runner node is not a verified dedicated worker node", ErrRunnerUnavailable)
+	}
+	runner := &ComputeIntegrationRunner{
+		ID:            integrationID,
+		Name:          name,
+		Endpoint:      endpoint,
+		RegistryAllow: parsed.RegistryAllowlist,
+		AllowPull:     parsed.AllowImagePull,
+		DedicatedNode: parsed.DedicatedNode,
+		NodeVerified:  parsed.DedicatedNodeVerified,
+	}
+	// Credentials are optional for compute runners (socket-local daemons);
+	// presence is validated by opening them with the shared sealer. A client
+	// keypair rides the sealed credentials for runners that demand mTLS.
+	if len(ciphertext) > 0 {
+		values, openErr := integrations.OpenCredentials(r.sealer, integrationID, integrations.SealedCredentials{
+			Ciphertext: ciphertext,
+			KeyVersion: uint32(derefInt(keyVersion, 1)),
+		})
+		if openErr != nil {
+			return nil, ErrIntegrationCredentials
+		}
+		decode := mapAny(values)
+		runner.ClientCert = firstString(decode, "clientCert", "client_cert", "cert")
+		runner.ClientKey = firstString(decode, "clientKey", "client_key", "key")
+		runner.CAPEM = firstString(decode, "caPEM", "ca", "serverCa")
+	}
+	return runner, nil
+}
+
+func derefInt(value *int, fallback int) int {
+	if value == nil || *value < 1 {
+		return fallback
+	}
+	return *value
 }
 
 // RepositoryAllowed enforces the integration's optional Git settings

@@ -141,10 +141,26 @@ func (e *PersonalRunExecutor) execute(ctx context.Context, claim *personalAttemp
 	// network, read-only checkouts, bounded output. Kind comes from the
 	// attempt row: EXPLOIT proves the learner can trigger the flaw in their
 	// own copy; PATCH proves the flaw is fixed and regression still passes.
-	checkResult, checkErr := e.checker.Check(ctx, CheckRequest{
+	// Runner selection is per module: a configured compute integration
+	// executes the checker on that runner machine through the Engine API
+	// (archive-endpoint checkout delivery, no host bind mounts); otherwise
+	// the executor's checker (the worker's local docker CLI) runs it.
+	image := e.options.RunnerImage
+	checker := e.checker
+	if resolved, resolveErr := e.service.checkerFor(ctx, claim.ModuleID); resolveErr == nil {
+		if resolved.Checker != nil {
+			checker = resolved.Checker
+		}
+		if resolved.Image != "" {
+			image = resolved.Image
+		}
+	} else if !errors.Is(resolveErr, ErrConfigNotFound) {
+		return result, fmt.Errorf("runner resolution: %w", resolveErr)
+	}
+	checkResult, checkErr := checker.Check(ctx, CheckRequest{
 		RunID:           claim.AttemptID,
 		Kind:            claim.Kind,
-		Image:           e.options.RunnerImage,
+		Image:           image,
 		SourceDir:       checkoutDir,
 		ExploitDir:      checkoutDir,
 		Vulnerabilities: vulns,

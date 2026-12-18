@@ -224,12 +224,12 @@ func (s *Store) Config(ctx context.Context, moduleID uuid.UUID) (*Config, error)
 	err := s.db.Pool.QueryRow(ctx, `
 		SELECT default_source_branch, default_exploit_branch, runner_image,
 		       run_timeout_seconds, max_concurrent_runs_per_subject, manual_rerun_enabled,
-		       created_by, updated_at
+		       checker_integration_id, created_by, updated_at
 		FROM ad_configs WHERE module_id=$1
 	`, moduleID).Scan(
 		&record.DefaultSourceBranch, &record.DefaultExploitBranch, &record.RunnerImage,
 		&record.RunTimeoutSeconds, &record.MaxConcurrentRunsPerSubject, &record.ManualRerunEnabled,
-		&record.CreatedBy, &record.UpdatedAt,
+		&record.CheckerIntegrationID, &record.CreatedBy, &record.UpdatedAt,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrConfigNotFound
@@ -251,8 +251,8 @@ func (s *Store) UpsertConfig(ctx context.Context, actor uuid.UUID, record *Confi
 	err = tx.QueryRow(ctx, `
 		INSERT INTO ad_configs (module_id, default_source_branch, default_exploit_branch,
 			runner_image, run_timeout_seconds, max_concurrent_runs_per_subject,
-			manual_rerun_enabled, created_by, updated_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,NOW())
+			manual_rerun_enabled, checker_integration_id, created_by, updated_at)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,NOW())
 		ON CONFLICT (module_id) DO UPDATE SET
 			default_source_branch=EXCLUDED.default_source_branch,
 			default_exploit_branch=EXCLUDED.default_exploit_branch,
@@ -260,15 +260,17 @@ func (s *Store) UpsertConfig(ctx context.Context, actor uuid.UUID, record *Confi
 			run_timeout_seconds=EXCLUDED.run_timeout_seconds,
 			max_concurrent_runs_per_subject=EXCLUDED.max_concurrent_runs_per_subject,
 			manual_rerun_enabled=EXCLUDED.manual_rerun_enabled,
+			checker_integration_id=EXCLUDED.checker_integration_id,
 			updated_at=NOW()
 		RETURNING default_source_branch, default_exploit_branch, runner_image,
 		          run_timeout_seconds, max_concurrent_runs_per_subject, manual_rerun_enabled,
-		          created_by, updated_at
+		          checker_integration_id, created_by, updated_at
 	`, record.ModuleID, record.DefaultSourceBranch, record.DefaultExploitBranch, record.RunnerImage,
-		record.RunTimeoutSeconds, record.MaxConcurrentRunsPerSubject, record.ManualRerunEnabled, actor,
+		record.RunTimeoutSeconds, record.MaxConcurrentRunsPerSubject, record.ManualRerunEnabled,
+		checkerIntegrationID(record.CheckerIntegrationID), actor,
 	).Scan(&out.DefaultSourceBranch, &out.DefaultExploitBranch, &out.RunnerImage,
 		&out.RunTimeoutSeconds, &out.MaxConcurrentRunsPerSubject, &out.ManualRerunEnabled,
-		&out.CreatedBy, &out.UpdatedAt)
+		&out.CheckerIntegrationID, &out.CreatedBy, &out.UpdatedAt)
 	if err != nil {
 		return nil, fmt.Errorf("attackdefense: upsert ad config: %w", err)
 	}
@@ -491,4 +493,13 @@ func trimTo(value string, max int) string {
 		return value
 	}
 	return strings.ToValidUTF8(value[:max], "")
+}
+
+// checkerIntegrationID maps the optional runner integration to the nullable
+// column: nil is stored as SQL NULL, uuid.Nil is rejected by validation.
+func checkerIntegrationID(id *uuid.UUID) any {
+	if id == nil {
+		return nil
+	}
+	return *id
 }

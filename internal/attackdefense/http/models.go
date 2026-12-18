@@ -36,6 +36,11 @@ func toConfigModel(config *attackdefense.Config) *oapimodels.ADConfig {
 	timeout := int64(config.RunTimeoutSeconds)
 	concurrency := int64(config.MaxConcurrentRunsPerSubject)
 	manual := config.ManualRerunEnabled
+	var runnerIntegration *strfmt.UUID
+	if config.CheckerIntegrationID != nil {
+		parsed := strfmt.UUID(config.CheckerIntegrationID.String())
+		runnerIntegration = &parsed
+	}
 	return &oapimodels.ADConfig{
 		DefaultSourceBranch:         branch(config.DefaultSourceBranch),
 		DefaultExploitBranch:        branch(config.DefaultExploitBranch),
@@ -43,6 +48,7 @@ func toConfigModel(config *attackdefense.Config) *oapimodels.ADConfig {
 		RunTimeoutSeconds:           &timeout,
 		MaxConcurrentRunsPerSubject: &concurrency,
 		ManualRerunEnabled:          &manual,
+		RunnerIntegrationUUID:       runnerIntegration,
 	}
 }
 

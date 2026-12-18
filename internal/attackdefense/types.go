@@ -94,8 +94,13 @@ type Config struct {
 	RunTimeoutSeconds           int
 	MaxConcurrentRunsPerSubject int
 	ManualRerunEnabled          bool
-	CreatedBy                   uuid.UUID
-	UpdatedAt                   time.Time
+	// CheckerIntegrationID selects the runner machine that executes the
+	// isolated checker (instance trust model: strict settings, sealed
+	// credentials, archive-endpoint delivery). nil keeps the legacy dev
+	// topology — the ad-worker's local docker CLI.
+	CheckerIntegrationID *uuid.UUID
+	CreatedBy            uuid.UUID
+	UpdatedAt            time.Time
 }
 
 // Vulnerability is the admin-owned hidden test definition. Test selectors are

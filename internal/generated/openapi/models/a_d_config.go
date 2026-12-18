@@ -8,6 +8,7 @@ import (
 	"github.com/go-openapi/errors"
 	"github.com/go-openapi/strfmt"
 	"github.com/go-openapi/swag/jsonutils"
+	"github.com/go-openapi/swag/typeutils"
 	"github.com/go-openapi/validate"
 )
 
@@ -49,6 +50,10 @@ type ADConfig struct {
 	// Max Length: 512
 	// Min Length: 1
 	RunnerImage *string `json:"runnerImage"`
+
+	// Compute integration that executes the isolated checker on a runner machine (instance trust model). Null keeps the ad-worker local docker CLI (development topology).
+	// Format: uuid
+	RunnerIntegrationUUID *strfmt.UUID `json:"runnerIntegrationUuid,omitempty"`
 }
 
 // Validate validates this a d config
@@ -76,6 +81,10 @@ func (m *ADConfig) Validate(formats strfmt.Registry) error {
 	}
 
 	if err := m.validateRunnerImage(formats); err != nil {
+		res = append(res, err)
+	}
+
+	if err := m.validateRunnerIntegrationUUID(formats); err != nil {
 		res = append(res, err)
 	}
 
@@ -173,6 +182,18 @@ func (m *ADConfig) validateRunnerImage(formats strfmt.Registry) error {
 	}
 
 	if err := validate.MaxLength("runnerImage", "body", *m.RunnerImage, 512); err != nil {
+		return err
+	}
+
+	return nil
+}
+
+func (m *ADConfig) validateRunnerIntegrationUUID(formats strfmt.Registry) error {
+	if typeutils.IsZero(m.RunnerIntegrationUUID) { // not required
+		return nil
+	}
+
+	if err := validate.FormatOf("runnerIntegrationUuid", "body", "uuid", m.RunnerIntegrationUUID.String(), formats); err != nil {
 		return err
 	}
 

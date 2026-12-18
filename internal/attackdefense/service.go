@@ -2,9 +2,12 @@ package attackdefense
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"regexp"
 	"strings"
 	"time"
@@ -14,6 +17,7 @@ import (
 	"github.com/nrf24l01/actfb/internal/authorization"
 	"github.com/nrf24l01/actfb/internal/platform/postgres"
 	"github.com/nrf24l01/actfb/internal/platform/secrets"
+	"github.com/nrf24l01/actfb/internal/runtime/containerapi"
 )
 
 // JobPublisher publishes wake-up identifiers only. The database is the source
@@ -110,7 +114,7 @@ func WithStore(store *Store) Option {
 // noopSealer satisfies the sealer interface for metadata-only service use.
 type noopSealer struct{}
 
-func (noopSealer) Seal(plaintext []byte, aad []byte) ([]byte, error) { return plaintext, nil }
+func (noopSealer) Seal(plaintext []byte, aad []byte) ([]byte, error)  { return plaintext, nil }
 func (noopSealer) Open(ciphertext []byte, aad []byte) ([]byte, error) { return ciphertext, nil }
 
 func WithJobPublisher(publisher JobPublisher) Option {
@@ -289,4 +293,69 @@ func ValidateRunnerImage(image string, allowlist []string) error {
 		}
 	}
 	return ErrRunnerUnavailable
+}
+
+// ModuleChecker is one resolved checker execution: the checker plus the
+// image to run (the module config's runner image, which the caller must
+// validate against the worker allowlist).
+type ModuleChecker struct {
+	Checker Checker
+	Image   string
+}
+
+// checkerFor returns the checker for one module execution. Modules without a
+// runner integration use the service checker (the ad-worker's local docker
+// CLI - development topology); modules with one resolve the compute
+// integration and execute on that runner machine through the Engine API. The
+// returned image is the module's configured runner image (empty when the
+// module has no config: the caller keeps its own default).
+func (s *Service) checkerFor(ctx context.Context, moduleID uuid.UUID) (ModuleChecker, error) {
+	cfg, err := s.store.Config(ctx, moduleID)
+	if errors.Is(err, ErrConfigNotFound) {
+		// No configured runner: the legacy local topology.
+		return ModuleChecker{Checker: s.checker}, nil
+	}
+	if err != nil {
+		return ModuleChecker{}, err
+	}
+	return s.checkerForConfig(ctx, cfg)
+}
+
+func (s *Service) checkerForConfig(ctx context.Context, cfg *Config) (ModuleChecker, error) {
+	if cfg == nil || cfg.CheckerIntegrationID == nil {
+		return ModuleChecker{Checker: s.checker, Image: cfg.RunnerImage}, nil
+	}
+	resolver, ok := s.integrations.(ComputeIntegrationResolver)
+	if !ok {
+		return ModuleChecker{}, fmt.Errorf("%w: runner resolver is unavailable", ErrRunnerUnavailable)
+	}
+	runner, err := resolver.ResolveComputeIntegration(ctx, *cfg.CheckerIntegrationID)
+	if err != nil {
+		return ModuleChecker{}, err
+	}
+	// The runner's Engine API is HTTPS with operator-provisioned server trust
+	// (SSL_CERT_FILE in the trusted worker); a sealed client keypair is
+	// presented when the runner demands mTLS.
+	httpClient := &http.Client{}
+	tlsConfig := &tls.Config{MinVersion: tls.VersionTLS12}
+	if runner.CAPEM != "" {
+		pool := x509.NewCertPool()
+		if !pool.AppendCertsFromPEM([]byte(runner.CAPEM)) {
+			return ModuleChecker{}, fmt.Errorf("%w: runner CA certificate is invalid", ErrRunnerUnavailable)
+		}
+		tlsConfig.RootCAs = pool
+	}
+	if runner.ClientCert != "" && runner.ClientKey != "" {
+		cert, certErr := tls.X509KeyPair([]byte(runner.ClientCert), []byte(runner.ClientKey))
+		if certErr != nil {
+			return ModuleChecker{}, fmt.Errorf("%w: runner client keypair is invalid", ErrRunnerUnavailable)
+		}
+		tlsConfig.Certificates = []tls.Certificate{cert}
+	}
+	httpClient.Transport = &http.Transport{TLSClientConfig: tlsConfig}
+	client, err := containerapi.NewHTTP("ad-checker-runner", runner.Endpoint, httpClient)
+	if err != nil {
+		return ModuleChecker{}, fmt.Errorf("%w: runner endpoint is invalid", ErrRunnerUnavailable)
+	}
+	return ModuleChecker{Checker: NewRemoteChecker(client, runner.AllowPull, cfg.RunnerImage), Image: cfg.RunnerImage}, nil
 }

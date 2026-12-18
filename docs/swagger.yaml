@@ -29687,6 +29687,13 @@ definitions:
         maximum: 10
       manualRerunEnabled:
         type: boolean
+      runnerIntegrationUuid:
+        type: string
+        format: uuid
+        x-nullable: true
+        description: Compute integration that executes the isolated checker on a
+          runner machine (instance trust model). Null keeps the ad-worker local
+          docker CLI (development topology).
     x-security-rules:
     - Runner executes with least privilege, no host Docker socket, bounded CPU/memory/PIDs/time and restricted
       outbound network according to deployment policy.

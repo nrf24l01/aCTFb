@@ -245,6 +245,13 @@ func (h *Handler) AdminPutConfig(c *echo.Context) error {
 		MaxConcurrentRunsPerSubject: int(derefInt64(request.MaxConcurrentRunsPerSubject)),
 		ManualRerunEnabled:          request.ManualRerunEnabled != nil && *request.ManualRerunEnabled,
 	}
+	if request.RunnerIntegrationUUID != nil && strings.TrimSpace(string(*request.RunnerIntegrationUUID)) != "" {
+		if parsed, err := uuid.Parse(string(*request.RunnerIntegrationUUID)); err == nil && parsed != uuid.Nil {
+			config.CheckerIntegrationID = &parsed
+		} else {
+			return writeProblem(c, http.StatusUnprocessableEntity, "VALIDATION_FAILED", "runnerIntegrationUuid must be a valid integration id")
+		}
+	}
 	stored, err := h.service.AdminPutConfig(c.Request().Context(), actor, boardID, moduleID, config)
 	if err != nil {
 		return writeServiceError(c, err)

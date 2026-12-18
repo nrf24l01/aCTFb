@@ -108,7 +108,15 @@ func (w *Worker) RunOnce(ctx context.Context, runID uuid.UUID) (*Run, error) {
 		})
 	}
 	timeout := time.Duration(execution.Config.RunTimeoutSeconds) * time.Second
-	result, checkErr := service.checker.Check(ctx, CheckRequest{
+	// Runner selection is per module: a configured compute integration
+	// executes the checker on that runner machine; otherwise the worker's
+	// local docker CLI (development topology).
+	resolved, checkerErr := w.service.checkerForConfig(ctx, &execution.Config)
+	if checkerErr != nil {
+		return w.fail(ctx, execution, "RUNNER_UNAVAILABLE", []string{"runner resolution failed: " + safeErrorCode(checkerErr)})
+	}
+	checker := resolved.Checker
+	result, checkErr := checker.Check(ctx, CheckRequest{
 		RunID: runID, Kind: execution.Run.Kind, Image: execution.Config.RunnerImage,
 		SourceDir: sourceDir, ExploitDir: exploitDir,
 		Vulnerabilities: checkerVulnerabilities, Timeout: timeout,

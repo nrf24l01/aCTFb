@@ -485,6 +485,10 @@ func allowedCredentialKeys(typ Type) map[string]struct{} {
 		}
 	}
 	switch typ {
+	case TypeDocker, TypePodman, TypeContainer:
+		// Remote runner machines: mTLS client keypair + server CA. Socket-local
+		// daemons simply omit them.
+		add("clientCert", "clientKey", "caPEM")
 	case TypeProxmox:
 		add("tokenID", "tokenSecret", "caPEM")
 	case TypeKubeVirt, TypeKubernetes:

@@ -6,6 +6,7 @@ package containerapi
 
 import (
 	"archive/tar"
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -276,11 +277,11 @@ type ContainerSpec struct {
 	Hostname   string
 	StopSignal string
 
-	NetworkMode     string
+	NetworkMode string
 	// StaticIPv4 requests an exact address on the NetworkMode network at
 	// creation (agent pack named networks with platform-owned addressing).
-	StaticIPv4  string
-	Mounts      []Mount
+	StaticIPv4      string
+	Mounts          []Mount
 	ReadOnlyRootFS  bool
 	CPUMillicores   int
 	MemoryMiB       int
@@ -447,7 +448,10 @@ func (c *Client) CreateContainer(ctx context.Context, spec ContainerSpec) (strin
 		}
 		hostConfig["Mounts"] = mounts
 	}
-	// Never attach to the default bridge or any pre-existing network.
+	// Never attach to the default bridge or any pre-existing network. "none"
+	// is accepted for workloads that must have NO connectivity at all (the
+	// A+D checker contract) — it is strictly stronger than a dedicated
+	// internal network.
 	if spec.NetworkMode == "" || spec.NetworkMode == "default" || spec.NetworkMode == "bridge" || spec.NetworkMode == "host" {
 		return "", errors.New("containerapi: a dedicated platform network is required")
 	}
@@ -480,6 +484,50 @@ func (c *Client) StartContainer(ctx context.Context, id string) error {
 		return err
 	}
 	response.Body.Close()
+	return nil
+}
+
+// PullImage makes one image available on this daemon through the Engine API
+// create-image endpoint. Digest-pinned references carry the digest in the
+// fromImage query; progress output is bounded and discarded. Only callers
+// whose settings allow pulling may invoke this.
+func (c *Client) PullImage(ctx context.Context, imageRef string) error {
+	ref := strings.TrimSpace(imageRef)
+	if ref == "" || strings.ContainsAny(ref, " \t\r\n") {
+		return errors.New("containerapi: invalid image reference")
+	}
+	query := url.Values{}
+	if at := strings.Index(ref, "@"); at > 0 {
+		query.Set("fromImage", ref[:at])
+		query.Set("tag", ref[at+1:])
+	} else if colon := strings.LastIndex(ref, ":"); colon > strings.LastIndex(ref, "/") {
+		query.Set("fromImage", ref[:colon])
+		query.Set("tag", ref[colon+1:])
+	} else {
+		query.Set("fromImage", ref)
+	}
+	// Standard pull: no fromSrc (that would be a docker-import stream).
+	response, err := c.do(ctx, http.MethodPost, "/images/create?"+query.Encode(), nil, nil)
+	if err != nil {
+		return err
+	}
+	defer response.Body.Close()
+	// The pull stream answers 200 even when the pull itself fails: the
+	// progress lines carry {"error":"..."} JSON entries. Fail if any appears.
+	scanner := bufio.NewScanner(io.LimitReader(response.Body, 1<<20))
+	scanner.Buffer(make([]byte, 0, 64<<10), 512<<10)
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+		if !strings.Contains(line, "\"error\"") {
+			continue
+		}
+		var progress struct {
+			Error string `json:"error"`
+		}
+		if json.Unmarshal([]byte(line), &progress) == nil && progress.Error != "" {
+			return fmt.Errorf("containerapi: pull %s: %s", ref, progress.Error)
+		}
+	}
 	return nil
 }
 
