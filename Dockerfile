@@ -43,7 +43,6 @@ RUN apk add --no-cache \
       ca-certificates \
       tzdata \
       curl \
-      git \
     && addgroup -S -g 10001 actfb \
     && adduser -S -D -H -u 10001 -G actfb actfb \
     && ln -snf /usr/share/zoneinfo/UTC /etc/localtime
@@ -68,7 +67,10 @@ USER 10001:10001
 FROM runtime AS backend
 
 USER root
-RUN mkdir -p /app/plugins/incoming \
+# git is required: the Library (projects) feature shells out to git for
+# private bare repositories. No daemon credential rides with it.
+RUN apk add --no-cache git \
+    && mkdir -p /app/plugins/incoming \
     && chown -R 10001:10001 /app/plugins \
     && chmod 750 /app/plugins /app/plugins/incoming
 USER 10001:10001
