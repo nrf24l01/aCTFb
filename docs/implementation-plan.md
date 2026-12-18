@@ -1787,6 +1787,23 @@ Defects found & fixed in this slice (all verified in the live flow):
   snapshot-vs-binding version match (subjects were permanently locked out
   after a binding change).
 
+### 2026-12-18 — Email delivery flows (COMPLETE)
+
+Both email loops executed end-to-end with the real Mailpit catch-all:
+
+**Registration verification** — PASSED: Profile → "Resend verification
+email" → Mailpit receives the code email → code entered at /confirm-email →
+`email_verified = t`. Design note: signup itself does NOT auto-send; the
+email is request-driven from Profile (the register page copy already says
+so). The email carries a CODE, not a link; the Profile copy mentioning a
+"link" is slightly off (cosmetic).
+
+**Password reset** — PASSED: /reset-password → request accepted (no
+account enumeration in the copy) → Mailpit receives the one-time code →
+code + new password at /reset-password/confirm → all sessions revoked
+immediately ("Session expired") → login works with the new password and
+the old password returns 401.
+
 Residuals (honest): pentest report submission (manual review lane) is
 wired but unexercised end-to-end (needs a reviewer); template inline
 `nodes` unsupported by design (immutable binding only); alpine lab node
