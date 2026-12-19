@@ -1818,6 +1818,21 @@ Note for reviewers: a goldfish report claimed corrupted SQL in
 UpsertConfig ('branXCLUDED') — verified FALSE (terminal-rendering
 artifact); the actual store.go block is correct.
 
+### 2026-12-19 — Live production-bundle deployment + deployment examples
+
+- Deployed the real operator bundle from ~/actfb-deploy (deploy/compose.yaml
+  + config.yaml + .env): core + s3(files) + runtime profiles, bucket created
+  via storage-init, admin user reset through the CLI, login verified over
+  the loopback-published frontend. Learned operator-mode constraints live:
+  0640-group-10001 needs root (0644 documented alternative used); the
+  actfb-prod Postgres volume pre-dated the deploy so the original
+  POSTGRES_PASSWORD from the previous operator .env had to be recovered
+  (volume wins over fresh .env — document 'volume wins' in production docs).
+- Added docs/examples/deployments/{minimal,bundled-s3,external-s3,full}/
+  with .env.example + config.yaml + nginx vhost snippets (frontend + S3
+  presign passthrough). Every .env.example validated against
+  deploy/compose.yaml with the scenario's profile set; commit f0e0172.
+
 Residuals (honest): plugin-runner still runs on the worker host (its
 checks are staff-authored plugin code, lower risk; same runner path
 applies when wired); docker integration settings schema still pins
