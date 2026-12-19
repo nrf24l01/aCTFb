@@ -62,6 +62,10 @@ gateway:
 	mkdir -p ./bin
 	go build -o ./bin/gateway ./cmd/gateway
 
+tplctl:
+	mkdir -p ./bin
+	go build -o ./bin/tplctl ./cmd/tplctl
+
 wg-gateway:
 	mkdir -p ./bin
 	go build -o ./bin/wg-gateway ./cmd/wg-gateway
@@ -82,7 +86,7 @@ instance-worker:
 	mkdir -p ./bin
 	go build -o ./bin/instance-worker ./cmd/instance-worker
 
-workers: events-dispatcher file-scanner plugin-runner ad-worker instance-worker build-worker gateway wg-gateway
+workers: events-dispatcher file-scanner plugin-runner ad-worker instance-worker build-worker gateway wg-gateway tplctl
 
 # Local gates used by CI. None of these mutate operator keys or .env files.
 .PHONY: vet test build-all
