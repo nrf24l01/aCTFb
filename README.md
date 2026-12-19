@@ -307,3 +307,9 @@ Links: [configuration](docs/configuration.md), [production operations](docs/prod
 ## License
 
 MIT. See [LICENSE](LICENSE).
+
+## Docs
+
+- [docs/instances.md](docs/instances.md) — runtime instances: authoring, deployment, lifecycle, runners, failure modes
+- `cmd/tplctl` — offline template authoring tool (`scaffold` / `validate` / `render`)
+- [docs/examples/deployments](docs/examples/deployments/) — deployment bundles per scenario (minimal, bundled-s3, external-s3, full)
