@@ -1,0 +1,108 @@
+# Minimal deployment: core platform, no optional features.
+# Sign in works without email; JWT secrets are the only required secrets.
+jwt:
+  access:
+    secret: CHANGE_ME_ACCESS_SECRET   # openssl rand -hex 48
+    expiry: 900
+  refresh:
+    secret: CHANGE_ME_REFRESH_SECRET  # openssl rand -hex 48 (must differ)
+    expiry: 604800
+
+web_app:
+  app_host: 0.0.0.0
+  port: 8080
+  # Local HTTP demo: false. Public HTTPS: true.
+  secure_cookies: false
+  allowed_origins:
+    - http://localhost:8080
+  trusted_proxies:
+    - 10.213.77.0/28
+
+argon2id:
+  time: 2
+  memory: 65536
+  threads: 2
+  key_len: 32
+
+security:
+  email_verify: false
+  email_verify_period: 15m
+  auth_rate_limit_backend: redis
+  password_reset_period: 15m
+
+email:
+  enabled: false
+  templates_dir: /app/email_templates
+  smtp:
+    port: 587
+
+logging:
+  level: info
+
+deployment:
+  enabled: true
+  credential_key: CHANGE_ME_CREDENTIAL_KEY   # openssl rand -base64 32
+  key_version: 1
+
+plugins:
+  enabled: false
+  root: /app/plugins
+  iframe_origin: http://127.0.0.2:8091
+  assets_listen_address: 127.0.0.2:8091
+  http_timeout: 5s
+  max_body_bytes: 1048576
+  allow_exec: false
+  allow_trusted_js: false
+  service_key: ""
+  runner_url: ""
+  runner_token: ""
+  runner_listen_address: 127.0.0.2:8092
+  runner_id: actfb-prod-plugin-runner
+  core_sdk_url: ""
+
+files:
+  enabled: true
+  scan_key: CHANGE_ME_SCAN_KEY
+  require_clamav: false
+
+attack_defense:
+  enabled: true
+  git_repo_root: /var/lib/actfb/ad-repos
+  # Digest-pinned checker images on the worker allowlist. The module may also
+  # name a compute integration as its runner machine (volume delivery, mTLS).
+  runner_images:
+    - ghcr.io/nrf24l01/actfb-ad-checker@sha256:CHANGE_ME_64HEX_DIGEST
+  webhook_base_url: ""
+  allow_insecure_loopback: false
+  worker_concurrency: 1
+  checker_cpus: "1"
+  checker_memory: "512m"
+  checker_pids: 128
+  checker_tmpfs: "64m"
+  docker_binary: docker
+  git_binary: git
+  git_timeout: 2m
+
+projects:
+  enabled: true
+  repo_root: /var/lib/actfb/projects
+  artifact_bucket: ""
+  upload_ttl: 24h
+  max_direct_package_bytes: 16777216
+  placement_profiles:
+    lab-local:
+      container_integration: ""
+      vm_integration: ""
+      fabric: "lab-fabric"
+  reconcile_interval: 30s
+
+integrations:
+  enabled: false
+  allowed_hosts: []
+
+retention:
+  days: 7
+  interval: 1h
+  batch_size: 500
+  max_batches: 100
+  run_timeout: 5m
