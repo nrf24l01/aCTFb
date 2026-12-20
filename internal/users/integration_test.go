@@ -48,7 +48,7 @@ func TestPostgresAuthIntegration(t *testing.T) {
 	}
 
 	publisher := &fakePublisher{}
-	service := NewUserService(db, cfg, nil)
+	service := NewUserService(db, cfg, nil, nil)
 	service.email = publisher
 	service.SetLogger(nil)
 
@@ -418,7 +418,7 @@ func integrationAuthService(db *postgres.DB) *UserService {
 		},
 		Argon2id: config.Argon2idConfig{Time: 1, Memory: 8 * 1024, Threads: 1, KeyLen: 32},
 	}
-	service := NewUserService(db, cfg, nil)
+	service := NewUserService(db, cfg, nil, nil)
 	service.SetLogger(nil)
 	return service
 }
@@ -607,7 +607,7 @@ func integrationAuthServiceWithEmail(db *postgres.DB, publisher *fakePublisher) 
 		Email:    config.EmailConfig{Enabled: true},
 		Security: config.SecurityConfig{PasswordResetPeriod: 10 * time.Minute},
 	}
-	service := NewUserService(db, cfg, nil)
+	service := NewUserService(db, cfg, nil, nil)
 	service.email = publisher
 	service.SetLogger(nil)
 	return service

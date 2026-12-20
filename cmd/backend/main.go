@@ -22,6 +22,7 @@ import (
 	"github.com/nrf24l01/actfb/internal/attackdefense"
 	"github.com/nrf24l01/actfb/internal/artifact"
 	"github.com/nrf24l01/actfb/internal/authorization"
+	"github.com/nrf24l01/actfb/internal/authtokens"
 	"github.com/nrf24l01/actfb/internal/operationshttp"
 	"github.com/nrf24l01/actfb/internal/boards"
 	"github.com/nrf24l01/actfb/internal/config"
@@ -136,7 +137,8 @@ func run(ctx context.Context, logger *slog.Logger) error {
 		}()
 	}
 
-	userService := users.NewUserService(db, cfg, mail.publisher)
+	tokenStore := authtokens.NewTokenStore(db)
+	userService := users.NewUserService(db, cfg, mail.publisher, tokenStore)
 	userService.SetLogger(logger)
 
 	authLimiter, redisClient, err := newAuthLimiter(cfg)

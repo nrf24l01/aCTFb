@@ -60,7 +60,7 @@ func newNoSealerBoardFixtureWith(t *testing.T, logger *slog.Logger) noSealerBoar
 		},
 		Argon2id: config.Argon2idConfig{Time: 1, Memory: 8 * 1024, Threads: 1, KeyLen: 32},
 	}
-	userService := users.NewUserService(db, cfg, nil)
+	userService := users.NewUserService(db, cfg, nil, nil)
 	authz := authorization.NewAuthorizer(db)
 	accessSvc := access.NewService(db, authz)
 	// No boards.WithSealer: exactly what boot does when credential_key is empty.
