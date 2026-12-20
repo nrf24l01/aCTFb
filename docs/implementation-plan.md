@@ -1892,7 +1892,10 @@ task statement — planting it in the lab is the next authoring slice).
   destroy queued. `actfb_integrations_list` returns the runner integration.
   Five skills committed under `.opencode/skill/` (deploy, instances, ad,
   pentest, mcp). tplctl server commands committed (`cmd/tplctl/server.go`),
-  `go test ./cmd/tplctl/` + vet clean.
+  `go test ./cmd/tplctl/` + vet clean. Project-level OpenCode config shipped
+  (0fcd197): `.opencode/opencode.json` + `mcp/actfb/run-mcp.sh` credential
+  wrapper (env → ACTFB_PASSWORD_FILE → ~/actfb-deploy/.admin-password); live
+  reload verified, `opencode mcp list` shows actfb connected.
 - [ ] **Critical** — gateway identity protocol: `GenerateIdentityKey` discards the private half;
   `cmd/gateway` persists the PUBLIC key as the identity and the loader then rejects it; the
   control client sends no client certificate on snapshot/ack/heartbeat while
