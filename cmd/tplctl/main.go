@@ -99,6 +99,20 @@ Usage:
       Render nodes exactly as the instance worker would provision them.
       Generated values (passwords/hex) are preview placeholders — real
       values are sealed per instance at provisioning time.
+
+Guides (github.com/nrf24l01/aCTFb):
+  docs/instances.md                    full authoring → publish → allowlist →
+                                       bind → lifecycle reference, failure-mode
+                                       table, and diagnostics
+  docs/production.md                   operator deployment of the bundle
+  docs/examples/deployments/           ready-to-adapt deployment scenarios
+                                       (minimal, bundled-s3, external-s3, full)
+  docs/examples/deployments/full/      the shape needed for instances, A+D
+                                       checkers on runner machines, and
+                                       pentest labs
+  Workflow: scaffold → validate → publish in the admin UI (Templates) →
+  allowlist the exact version for your board/module → bind it to an INSTANCE
+  task or pentest module config → participants start it.
 `)
 }
 
@@ -376,5 +390,11 @@ checks:
     endpoint: web-http
 lifecycle:
   reset: RECREATE
+
+# Validate offline:   tplctl validate this-file.yaml
+# Preview rendering:  tplctl render this-file.yaml --param difficulty=hard
+# Full guide:         https://github.com/nrf24l01/aCTFb/blob/main/docs/instances.md
+# Next steps (admin UI): publish this draft, allowlist the version for your
+# board/module, bind it to an INSTANCE task or pentest module config.
 `
 }

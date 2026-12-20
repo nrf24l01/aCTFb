@@ -311,5 +311,6 @@ MIT. See [LICENSE](LICENSE).
 ## Docs
 
 - [docs/instances.md](docs/instances.md) — runtime instances: authoring, deployment, lifecycle, runners, failure modes
-- `cmd/tplctl` — offline template authoring tool (`scaffold` / `validate` / `render`)
+- `cmd/tplctl` — offline template authoring tool (`scaffold` / `validate` / `render`); its `--help` and `scaffold` output link to the guides
 - [docs/examples/deployments](docs/examples/deployments/) — deployment bundles per scenario (minimal, bundled-s3, external-s3, full)
+- Guides for creating **instances**, **A+D** (attack/defense with personal repos and runner machines) and **pentest** labs live in docs/instances.md plus the admin-UI flows (Templates → Integrations → Library)
