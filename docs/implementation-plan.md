@@ -1931,9 +1931,17 @@ Subagent review of admin + boards frontend; claims re-verified against the worki
 - [x] Verified (spot-check): `AdminBoardPage.vue` 674 lines, `AdminTemplateEditorPage.vue` 578;
   `AdminProjectPage` hand-rolls atob/btoa helpers (lines 49–65); `AdminHubPage.vue` (35 lines)
   referenced nowhere in `frontend/src`.
-- [ ] Not started (owner decision pending): delete dead dialogs + tests + stale comments,
-  consolidate the pagination walker into `studio/`, add the `AdminProjectPage` discard guard,
-  split oversized pages.
+- [x] **Implemented (9f9e6ea, 2026-12-20)** — dead code + HIGH fixes: deleted the three legacy
+  editor dialogs, `useDiscardGuard` + tests, unreachable `AdminHubPage`, stale comments;
+  `studio/loadAllAdminModules` is now the single pagination walker (`resume` option,
+  `{items,total}` result; board page keeps the short-walk error, task page uses the helper);
+  `AdminProjectPage` guards unsaved edits via `useEditorPageGuard` + `ConfirmDialog`. New tests
+  for the walker (5 cases) and the page guard (2 cases). Evidence: vitest 113 files/1155 tests
+  exit 0, `vue-tsc -b` exit 0, `vite build` exit 0.
+- [ ] Deferred (owner scope decision): split oversized `AdminBoardPage` (674) /
+  `AdminTemplateEditorPage` (578), unify the three editor-composable dirty-guard idioms,
+  dedupe list-page load scaffolding, hand-rolled vue-router mocks, duplicated base64 helpers
+  and setup-time keydown listener in `AdminProjectPage`.
 
 ### Environmental / owner-gated (unchanged)
 - [ ] Proxmox pair (A10/A18) — BLOCKED on owner host.
