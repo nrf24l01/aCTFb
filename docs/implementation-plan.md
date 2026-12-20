@@ -1882,6 +1882,17 @@ task statement — planting it in the lab is the next authoring slice).
   files feature with ClamAV or scan disabled); alpine test node with a long-running command.
 
 ### Gateway control plane (review rounds 3–4, still open)
+- [x] **MCP server + skills pack (246693a)** — `mcp/actfb` (16 tools, stdio, env
+  credentials, auto Idempotency-Key, 401 re-login). Registered in the operator's
+  opencode.json against actfb-prod. Full chain verified **through the MCP runtime**:
+  health/me → template_publish (immutable v1, digest) → board_create (admin
+  auto-joined) → allowlist (versionUuid pinned) → task_instance_create →
+  board_publish (ACTIVE) → instance_start (202 PROVISIONING) →
+  wait_running (**RUNNING**, endpoint `web-http 10.200.34.2:80 PRIVATE`) →
+  destroy queued. `actfb_integrations_list` returns the runner integration.
+  Five skills committed under `.opencode/skill/` (deploy, instances, ad,
+  pentest, mcp). tplctl server commands committed (`cmd/tplctl/server.go`),
+  `go test ./cmd/tplctl/` + vet clean.
 - [ ] **Critical** — gateway identity protocol: `GenerateIdentityKey` discards the private half;
   `cmd/gateway` persists the PUBLIC key as the identity and the loader then rejects it; the
   control client sends no client certificate on snapshot/ack/heartbeat while
