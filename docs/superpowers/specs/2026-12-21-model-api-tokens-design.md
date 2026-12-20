@@ -1,7 +1,7 @@
 # Design: API tokens with per-token permission grants (model/agent access)
 
-Date: 2026-12-21
-Status: draft for owner approval
+Status: **APPROVED by owner 2026-12-21** (Decision 12 settled: tokens survive password
+change). Builder check completed; findings settled in Decisions 9–12.
 Owner decision on record: **Design B** — token-scoped permission subset; admin creates
 the token for a (possibly admin) user; the token is the access credential for that
 user's AI agent (the aCTFb MCP server).
@@ -89,6 +89,10 @@ re-read doctrine and adds a second credential class.
 
 ## Decided (owner + design calls)
 
+0. **Holder is the admin user** (owner statement, 2026-12-21: "admin creates token for admin, it
+   is like access for his ai agent"). The E2E gate and presets assume an admin holder; the
+   intersection then reduces to the token grants because the admin live decision covers the core
+   catalog. Non-admin holders are still supported by the general rule in (9).
 1. **Token format**: `actfb_<tokenID>_<secret>`; `tokenID` is a UUID enabling O(1)
    lookup; `secret` is 32 random bytes (base64url). Store SHA-256(secret) only;
    verify constant-time. Prefix shown in UI: first 12 chars.
@@ -101,12 +105,12 @@ re-read doctrine and adds a second credential class.
    `token_id UUID`.
 3. **Authentication path**: `AuthenticateAccessToken` detects the `actfb_` prefix and
    routes to a token store (JWT path untouched otherwise). Builds the holder user
-   (disabled holder ⇒ 401; expired/revoked token ⇒ 401) and sets `Principal.TokenID`.
+   (disabled holder ⇒ 401; expired/revoked token ⇒ 401) and carries `TokenID`.
 4. **Authorization path**: `Authorize` loads the token row live (same transaction
    pattern as roles), checks expiry/revocation, computes effective grants, intersects
-   with the holder's own decision, and audits with `token_id`. Unknown permission in a
-   grant ⇒ deny (registry lookup, same as today). Expired binding or lost binding ⇒
-   the intersection is empty ⇒ deny.
+   with the holder's own decision (definition in (9)), and audits with `token_id`.
+   Unknown permission in a grant ⇒ deny (registry lookup, same as today). Expired
+   binding or lost binding ⇒ the intersection is empty ⇒ deny.
 5. **Admin HTTP** (all `x-required-permissions: platform.users.manage` + the grant
    being given must itself be within the creating admin's own live permissions):
    - `POST /api/v2/admin/users/{userUuid}/api-tokens` → 201, returns the secret
@@ -115,13 +119,17 @@ re-read doctrine and adds a second credential class.
      grants, created, last used, expiry, revoked).
    - `DELETE /api/v2/admin/api-tokens/{tokenUuid}` → revoke (204).
    - `GET /api/v2/admin/permissions` → registry catalog for the picker (new read;
-     registry `List()` already exists).
+     registry `List()` exists; filtered per (10)).
 6. **Frontend**: `AdminUsersPage` per-user "API tokens" section — create dialog with
    name, optional expiry, permission picker grouped by scope (global / per board /
-   per module) fed by `GET /admin/permissions`, and three presets:
-   - **Board operator (agent)**: board.read/update/publish, module.create/update/
-     delete/tasks.manage/submissions.read, instance.start_own/manage_own, scoped to
-     selected boards.
+   per module) fed by `GET /admin/permissions`, and three presets (amended after
+   builder check: INSTANCE task creation additionally requires
+   `deployment_templates.use` per `internal/instances/binding.go`, and the MCP's
+   self-join needs `board.participants.manage`):
+   - **Board operator (agent)**: board.read/update/publish, board.participants.manage,
+     module.create/update/delete/tasks.manage/submissions.read,
+     deployment_templates.use, instance.start_own/manage_own — scoped to selected
+     boards (participants.manage, templates.use, instances admin at board scope).
    - **Board creator (agent)**: preset above + global `board.create`.
    - **Read-only (agent)**: board.read + submissions.read scoped to selected boards.
    Secret is shown once with a copy button; tokens list shows prefix/last-used and
@@ -132,13 +140,42 @@ re-read doctrine and adds a second credential class.
    `AdminTaskCreateRequest`; FLAG takes `acceptedAnswers`, INSTANCE validates template
    binding presence client-side and returns backend errors verbatim, EXTENSION sends
    `extensionKey` and surfaces backend 422 findings honestly). Existing tools keep
-   working under token auth; `actfb_board_create`/`actfb_allowlist` etc. fail with the
-   backend's 403 verbatim when the token lacks the grant — errors are never
-   paraphrased.
+   working under token auth; failures carry the backend's 403 verbatim when the token
+   lacks the grant — errors are never paraphrased.
 8. **Verification slice**: service tests (grant validation, intersection, live
    revocation), HTTP tests (create-once secret, revoke, disabled holder), an
-   end-to-end Playwright-free check via the MCP against the live stack (token created
-   in UI → task created as agent → revoke → 401).
+   end-to-end check via the MCP against the live stack with an **admin holder**
+   (token created in UI → task created as agent → revoke → 401).
+9. **Holder-side definition for the intersection** (builder check Q1, settled):
+   the holder side is the holder's **full live `Authorize` decision** — role matrix
+   + participation + the holder's own explicit `permission_grants`. This matches the
+   existing composition in `decideWithGrants`/`HasGrant` exactly: a token can never
+   enable anything the holder could not already do, and a non-admin holder can carry
+   `board.create` through a token only if the admin also creates the matching explicit
+   grant row (the create dialog will warn when a grant can never be effective for this
+   holder).
+10. **Grantable permissions are core-only** (builder check Q4, settled): token grants
+    accept only core-catalog permissions (29 entries — count corrected after builder
+    check); plugin permissions stay explicit-grant-only through the existing
+    `permission_grants` system and are excluded from `GET /admin/permissions` for the
+    token picker. Rationale: keeps "no new permission names", avoids a picker full of
+    items the create-guard would reject, and plugin grants keep their deliberate
+    explicit-only semantics.
+11. **Auth seam extension** (builder check Q5, settled — contract change, owned by the
+    main agent per AGENTS.md): `AccessTokenAuthenticator.AuthenticateAccessToken`
+    gains an explicit second return value `AuthContext{TokenID uuid.UUID}` (JWT path
+    returns a zero TokenID). `docs/p1-core-contracts.md` § AuthenticateAccessToken is
+    updated in the same commit as the code (the repo requires an explicit, compatible
+    migration proposal for contract docs — this is it), and the ~15 test fakes are
+    updated mechanically. A transient field on `users.User` or a stateful second
+    interface method were rejected (hidden state, race-prone).
+12. **Token lifetime vs holder password change** (owner decision, 2026-12-21):
+    tokens **survive** a holder password change — token auth does not check
+    `auth_version`. A token dies only on explicit revocation, expiry, or holder
+    disable (the disabled-holder 401 stays). Rationale: the agent must survive admin
+    password rotations. Security note accepted by owner: unlike sessions, a password
+    change alone cannot evict a leaked token — revocation via the admin UI is the
+    eviction path, so the tokens list must make revoke one click.
 
 ## Left to the builder
 
