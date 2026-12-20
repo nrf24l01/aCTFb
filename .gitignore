@@ -9,3 +9,5 @@ bin/
 !deploy/.env.example
 /config.yaml
 aCTFb_Codex_kit.zip
+mcp/**/node_modules/
+.VSCodeCounter/

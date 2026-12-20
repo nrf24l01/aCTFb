@@ -1,0 +1,72 @@
+---
+name: actfb-mcp
+description: Set up and use the aCTFb MCP server (mcp/actfb) — 16 admin/lab tools over stdio, env-based credentials, registration in opencode.json, and the live smoke-test flow. Use when the user wants to configure the MCP server, add it to OpenCode, or drive aCTFb through MCP tools.
+---
+
+# aCTFb MCP server
+
+Source: `mcp/actfb/` (TypeScript, Bun, `@modelcontextprotocol/sdk`, stdio).
+Config comes from environment variables only:
+
+| Var | Meaning |
+|---|---|
+| `ACTFB_BASE_URL` | backend base URL (default `http://127.0.0.1:8080`) |
+| `ACTFB_TOKEN` | fixed admin bearer token (skips login) |
+| `ACTFB_USERNAME` / `ACTFB_PASSWORD` | admin login (password auto-relogin on 401) |
+
+## Register in OpenCode
+
+Add to `~/.config/opencode/opencode.json` under `mcp.servers`:
+
+```json
+"actfb": {
+  "type": "local",
+  "command": ["bun", "run",
+    "/home/Technik12345/vscodeprojects/aCTFb/mcp/actfb/src/index.ts"],
+  "environment": {
+    "ACTFB_BASE_URL": "http://127.0.0.1:8080",
+    "ACTFB_USERNAME": "admin",
+    "ACTFB_PASSWORD": "<from ~/actfb-deploy/.admin-password>"
+  }
+}
+```
+
+## Tools (16)
+
+- **Connectivity**: `actfb_health` (health + whoami — call first).
+- **Boards**: `actfb_board_create` (board+module, admin auto-joined as
+  participant — required for instance starts), `actfb_board_publish`,
+  `actfb_join_code`.
+- **Templates**: `actfb_template_publish` (manifest YAML + base64 files →
+  immutable version; 422 carries validator findings verbatim),
+  `actfb_template_versions`, `actfb_integrations_list`,
+  `actfb_allowlist` (exact version × board × module × integration).
+- **Bindings**: `actfb_task_instance_create` (INSTANCE task),
+  `actfb_pentest_bind` (PENTEST module config).
+- **Instances**: `actfb_instance_start` (202 PROVISIONING),
+  `actfb_instance_status`, `actfb_instance_wait_running` (polls to
+  RUNNING/ERROR/EXPIRED, returns endpoints), `actfb_instance_destroy`.
+- **Pentest lane**: `actfb_pentest_flag_submit` (wrong flag = generic 422),
+  `actfb_pentest_progress`.
+
+## Behavior notes
+
+- Every mutating call carries an auto `Idempotency-Key` (`mcp-<uuid>`).
+- Failures return `{error, ...}` with `isError: true` and the backend status +
+  body verbatim — surface it, don't paraphrase it.
+- `actfb_board_create` joins the calling admin to the board because instance
+  starts are participant-scoped (403 otherwise).
+- Start answers **202 Accepted**; only `wait_running` confirms RUNNING.
+
+## Smoke test (no OpenCode needed)
+
+```bash
+printf '%s\n%s\n' \
+ '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"smoke","version":"0"}}}' \
+ '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' \
+ | ACTFB_USERNAME=admin ACTFB_PASSWORD=$(cat ~/actfb-deploy/.admin-password) \
+   timeout 15 bun run mcp/actfb/src/index.ts
+```
+
+Verified live against actfb-prod: tools/list → 16 tools; `actfb_board_create`
+→ real board + module UUIDs.

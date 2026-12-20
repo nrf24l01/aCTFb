@@ -57,6 +57,22 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return cmdValidate(args[1:], stdout, stderr)
 	case "render":
 		return cmdRender(args[1:], stdout, stderr)
+	case "board":
+		return cmdServerBoard(args[1:], stdout, stderr)
+	case "board-publish":
+		return cmdServerBoardPublish(args[1:], stdout, stderr)
+	case "publish":
+		return cmdServerPublish(args[1:], stdout, stderr)
+	case "allowlist":
+		return cmdServerAllowlist(args[1:], stdout, stderr)
+	case "task-instance":
+		return cmdServerTaskInstance(args[1:], stdout, stderr)
+	case "pentest-bind":
+		return cmdServerPentestBind(args[1:], stdout, stderr)
+	case "instance":
+		return cmdServerInstance(args[1:], stdout, stderr)
+	case "verify":
+		return cmdServerVerify(args[1:], stdout, stderr)
 	case "-h", "--help", "help":
 		usage(stdout)
 		return exitOK
@@ -99,6 +115,21 @@ Usage:
       Render nodes exactly as the instance worker would provision them.
       Generated values (passwords/hex) are preview placeholders — real
       values are sealed per instance at provisioning time.
+  tplctl board --slug S --name N [--module M --module-type TASKS|PENTEST]
+      Create a test board (and module) on a live backend.
+  tplctl publish <manifest.yaml> [--template UUID] [--note N] --files DIR
+      Create or update the draft and publish an immutable version.
+  tplctl allowlist --template U --version N --board U [--module U] --integration U
+      Approve the exact version for the board/module scope.
+  tplctl task-instance --board U --module U --template U --version N
+      Create an INSTANCE task bound to the approved version.
+  tplctl pentest-bind --board U --module U --template U --version N
+      Bind the approved version to a PENTEST module config.
+  tplctl instance --board U --module U --task U [--action start|destroy|reset] [--wait]
+      Start/poll/destroy the caller's instance and print endpoints.
+  tplctl verify <manifest.yaml> --integration U
+      End-to-end: board + module → publish → allowlist → task → publish
+      board → start → wait RUNNING → print endpoints → destroy.
 
 Guides (github.com/nrf24l01/aCTFb):
   docs/instances.md                    full authoring → publish → allowlist →
@@ -117,9 +148,14 @@ Guides (github.com/nrf24l01/aCTFb):
 }
 
 // cmdValidate parses the manifest and runs the full platform validator.
+// filesDirFlag carries --files from offline commands; server publish/verify
+// reuse it for package files.
+var filesDirFlag = new(string)
+
 func cmdValidate(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("validate", flag.ContinueOnError)
-	filesDir := fs.String("files", "", "directory of package files referenced by the manifest")
+	filesDir := filesDirFlag
+	fs.StringVar(filesDir, "files", "", "directory of package files referenced by the manifest")
 	flags, positionals := splitFlags(args, map[string]bool{"files": true})
 	if err := fs.Parse(flags); err != nil {
 		return exitUsage
@@ -141,7 +177,7 @@ func cmdValidate(args []string, stdout, stderr io.Writer) int {
 		return exitFail
 	}
 
-	files, fileErr := readFilesDir(*filesDir)
+	files, fileErr := readFilesDir(*filesDirFlag)
 	if fileErr != nil {
 		fmt.Fprintf(stderr, "tplctl: %v\n", fileErr)
 		return exitFail
@@ -170,7 +206,8 @@ func cmdValidate(args []string, stdout, stderr io.Writer) int {
 // placeholder generated values.
 func cmdRender(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("render", flag.ContinueOnError)
-	filesDir := fs.String("files", "", "directory of package files referenced by the manifest")
+	filesDir := filesDirFlag
+	fs.StringVar(filesDir, "files", "", "directory of package files referenced by the manifest")
 	params := multiFlag{}
 	fs.Var(&params, "param", "parameter KEY=VALUE (repeatable)")
 	flags, positionals := splitFlags(args, map[string]bool{"files": true, "param": true})
@@ -194,7 +231,7 @@ func cmdRender(args []string, stdout, stderr io.Writer) int {
 		return exitFail
 	}
 
-	files, fileErr := readFilesDir(*filesDir)
+	files, fileErr := readFilesDir(*filesDirFlag)
 	if fileErr != nil {
 		fmt.Fprintf(stderr, "tplctl: %v\n", fileErr)
 		return exitFail

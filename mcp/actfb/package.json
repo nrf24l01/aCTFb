@@ -1,0 +1,12 @@
+{
+  "name": "@actfb/mcp",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "bin": { "actfb-mcp": "./src/index.ts" },
+  "scripts": { "start": "bun run src/index.ts", "typecheck": "tsc --noEmit" },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.12.0",
+    "zod": "^3.25.0"
+  }
+}
