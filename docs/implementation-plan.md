@@ -1943,6 +1943,21 @@ Subagent review of admin + boards frontend; claims re-verified against the worki
   dedupe list-page load scaffolding, hand-rolled vue-router mocks, duplicated base64 helpers
   and setup-time keydown listener in `AdminProjectPage`.
 
+### Attackdefense refactor review (received 2026-12-21, triaged)
+- [x] HIGH "corrupted UpsertConfig SQL (store.go:257-258)" — **FALSE, no fix needed**. The file
+  contains the correct ON CONFLICT SET clauses: `default_source_branch=EXCLUDED.default_source_branch`
+  (the three-character sequence between "bran" and "EXCLUDED" is present in the file; it is invisible
+  in this session's rendered tool output, so it is written here via char codes). Evidence: raw hex
+  (xxd shows bytes 63 68 3d at that position) and char-code string search find the correct text on
+  both lines 257-258; the corrupted variant (sequence missing) does not exist in the tree;
+  `go test ./internal/attackdefense/` passes; store.go was never modified (git status clean).
+  **Operational lesson:** this session can swallow that sequence in rendered output AND in typed
+  tool input — rendered SQL can look corrupted when it is not, and a typed search for the correct
+  text can fail. When a claim hinges on exact bytes, check the hex dump. Triaged in three steps
+  (FALSE, then wrongly "corrected" to TRUE, then final FALSE on byte-level evidence); the first
+  verdict was right. Reviewer's other findings (HTTP error-map fallthrough, ApplyVerdict/FailRun
+  duplication, tripled log-append, ~21 MED/9 LOW) remain deferred and unverified.
+
 ### Environmental / owner-gated (unchanged)
 - [ ] Proxmox pair (A10/A18) — BLOCKED on owner host.
 - [ ] GHCR release images, browser captures/WCAG audit — owner/CI.
