@@ -16,6 +16,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/labstack/echo/v5"
 
+	"github.com/nrf24l01/actfb/internal/authorization"
 	"github.com/nrf24l01/actfb/internal/deployment"
 	"github.com/nrf24l01/actfb/internal/generated/openapi/models"
 	"github.com/nrf24l01/actfb/internal/httpapi"
@@ -472,28 +473,16 @@ func (h *Handler) AdminPentestAction(c *echo.Context) error {
 
 // --- parameter helpers ------------------------------------------------------
 
-func (h *Handler) taskParams(c *echo.Context) (actor struct {
-	UserID      uuid.UUID
-	GlobalRoles []string
-}, boardID, moduleID, taskID uuid.UUID, err error) {
+func (h *Handler) taskParams(c *echo.Context) (actor authorization.Principal, boardID, moduleID, taskID uuid.UUID, err error) {
 	return firstPrincipalTask(h, c)
 }
 
-func firstPrincipalTask(h *Handler, c *echo.Context) (struct {
-	UserID      uuid.UUID
-	GlobalRoles []string
-}, uuid.UUID, uuid.UUID, uuid.UUID, error) {
+func firstPrincipalTask(h *Handler, c *echo.Context) (authorization.Principal, uuid.UUID, uuid.UUID, uuid.UUID, error) {
 	principal, ok := httpapi.CurrentPrincipal(c)
 	if !ok {
-		return struct {
-			UserID      uuid.UUID
-			GlobalRoles []string
-		}{}, uuid.Nil, uuid.Nil, uuid.Nil, writeError(c, http.StatusUnauthorized, models.ErrorCodeUNAUTHORIZED, "Authentication required", "")
+		return authorization.Principal{}, uuid.Nil, uuid.Nil, uuid.Nil, writeError(c, http.StatusUnauthorized, models.ErrorCodeUNAUTHORIZED, "Authentication required", "")
 	}
-	actor := struct {
-		UserID      uuid.UUID
-		GlobalRoles []string
-	}{UserID: principal.UserID, GlobalRoles: principal.GlobalRoles}
+	actor := authorization.Principal{UserID: principal.UserID, GlobalRoles: principal.GlobalRoles, TokenID: principal.TokenID}
 	boardID, err := pathUUID(c, "boardUuid")
 	if err != nil {
 		return actor, uuid.Nil, uuid.Nil, uuid.Nil, writeError(c, 422, models.ErrorCodeVALIDATIONFAILED, "Validation failed", "boardUuid")
@@ -509,23 +498,23 @@ func firstPrincipalTask(h *Handler, c *echo.Context) (struct {
 	return actor, boardID, moduleID, taskID, nil
 }
 
-func (h *Handler) boardModuleParams(c *echo.Context) (authorizationPrincipal, uuid.UUID, uuid.UUID, uuid.UUID, error) {
+func (h *Handler) boardModuleParams(c *echo.Context) (authorization.Principal, uuid.UUID, uuid.UUID, uuid.UUID, error) {
 	principal, ok := httpapi.CurrentPrincipal(c)
 	if !ok {
-		return authorizationPrincipal{}, uuid.Nil, uuid.Nil, uuid.Nil, writeError(c, http.StatusUnauthorized, models.ErrorCodeUNAUTHORIZED, "Authentication required", "")
+		return authorization.Principal{}, uuid.Nil, uuid.Nil, uuid.Nil, writeError(c, http.StatusUnauthorized, models.ErrorCodeUNAUTHORIZED, "Authentication required", "")
 	}
 	boardID, err := pathUUID(c, "boardUuid")
 	if err != nil {
-		return authorizationPrincipal{}, uuid.Nil, uuid.Nil, uuid.Nil, writeError(c, 422, models.ErrorCodeVALIDATIONFAILED, "Validation failed", "boardUuid")
+		return authorization.Principal{}, uuid.Nil, uuid.Nil, uuid.Nil, writeError(c, 422, models.ErrorCodeVALIDATIONFAILED, "Validation failed", "boardUuid")
 	}
 	moduleID, err := pathUUID(c, "moduleUuid")
 	if err != nil {
-		return authorizationPrincipal{}, uuid.Nil, uuid.Nil, uuid.Nil, writeError(c, 422, models.ErrorCodeVALIDATIONFAILED, "Validation failed", "moduleUuid")
+		return authorization.Principal{}, uuid.Nil, uuid.Nil, uuid.Nil, writeError(c, 422, models.ErrorCodeVALIDATIONFAILED, "Validation failed", "moduleUuid")
 	}
-	return authorizationPrincipal{UserID: principal.UserID, GlobalRoles: principal.GlobalRoles}, boardID, moduleID, uuid.Nil, nil
+	return authorization.Principal{UserID: principal.UserID, GlobalRoles: principal.GlobalRoles, TokenID: principal.TokenID}, boardID, moduleID, uuid.Nil, nil
 }
 
-func (h *Handler) boardModuleParamsWithEnvironment(c *echo.Context) (authorizationPrincipal, uuid.UUID, uuid.UUID, uuid.UUID, error) {
+func (h *Handler) boardModuleParamsWithEnvironment(c *echo.Context) (authorization.Principal, uuid.UUID, uuid.UUID, uuid.UUID, error) {
 	actor, boardID, moduleID, _, err := h.boardModuleParams(c)
 	if err != nil {
 		return actor, uuid.Nil, uuid.Nil, uuid.Nil, err
@@ -535,11 +524,6 @@ func (h *Handler) boardModuleParamsWithEnvironment(c *echo.Context) (authorizati
 		return actor, uuid.Nil, uuid.Nil, uuid.Nil, writeError(c, 422, models.ErrorCodeVALIDATIONFAILED, "Validation failed", "environmentUuid")
 	}
 	return actor, boardID, moduleID, environmentID, nil
-}
-
-type authorizationPrincipal = struct {
-	UserID      uuid.UUID
-	GlobalRoles []string
 }
 
 func bindAction(c *echo.Context) (string, error) {

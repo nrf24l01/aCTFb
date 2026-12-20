@@ -17,8 +17,8 @@ type fakeAuthenticator struct {
 	user *users.User
 }
 
-func (f fakeAuthenticator) AuthenticateAccessToken(context.Context, string) (*users.User, error) {
-	return f.user, nil
+func (f fakeAuthenticator) AuthenticateAccessToken(context.Context, string) (*users.User, users.AuthContext, error) {
+	return f.user, users.AuthContext{}, nil
 }
 
 func TestInstallEnableTrueIsRejectedBeforeManager(t *testing.T) {

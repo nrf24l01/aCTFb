@@ -65,6 +65,13 @@ type AuthResult struct {
 	VerificationRequired bool
 }
 
+// AuthContext carries authentication metadata alongside the resolved User.
+// TokenID is zero for password-session JWTs and set when the bearer was an
+// API token.
+type AuthContext struct {
+	TokenID uuid.UUID
+}
+
 func NewUserService(db *postgres.DB, cfg *config.Config, emailClient *nats.EmailTaskPublisher) *UserService {
 	var publisher emailPublisher
 	if emailClient != nil {
@@ -313,36 +320,36 @@ func (us *UserService) Logout(ctx context.Context, rawRefreshToken string) error
 	return us.store.revokeSession(ctx, hash)
 }
 
-func (us *UserService) AuthenticateAccessToken(ctx context.Context, token string) (*User, error) {
+func (us *UserService) AuthenticateAccessToken(ctx context.Context, token string) (*User, AuthContext, error) {
 	claims, err := parseAccessToken(token, us.config.JWT.Access.Secret, time.Now())
 	if err != nil {
 		if errors.Is(err, ErrAuthConfiguration) {
-			return nil, err
+			return nil, AuthContext{}, err
 		}
-		return nil, ErrUnauthorized
+		return nil, AuthContext{}, ErrUnauthorized
 	}
 
 	userID, err := uuid.Parse(claims.Subject)
 	if err != nil {
-		return nil, ErrUnauthorized
+		return nil, AuthContext{}, ErrUnauthorized
 	}
 
 	user, err := us.store.getUserByID(ctx, userID)
 	if errors.Is(err, ErrUserNotFound) {
-		return nil, ErrUnauthorized
+		return nil, AuthContext{}, ErrUnauthorized
 	}
 	if err != nil {
-		return nil, err
+		return nil, AuthContext{}, err
 	}
 	if user.Disabled {
 		// Bearer authentication has no documented USER_DISABLED response on
 		// /me; treat it as an invalid principal.
-		return nil, ErrUnauthorized
+		return nil, AuthContext{}, ErrUnauthorized
 	}
 	if claims.AuthVersion != user.AuthVersion {
-		return nil, ErrUnauthorized
+		return nil, AuthContext{}, ErrUnauthorized
 	}
-	return user, nil
+	return user, AuthContext{}, nil
 }
 
 func (us *UserService) GetUser(ctx context.Context, id uuid.UUID) (*User, error) {

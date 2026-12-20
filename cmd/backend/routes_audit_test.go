@@ -18,8 +18,8 @@ import (
 
 type staticAuditAuthenticator struct{ user *users.User }
 
-func (s staticAuditAuthenticator) AuthenticateAccessToken(context.Context, string) (*users.User, error) {
-	return s.user, nil
+func (s staticAuditAuthenticator) AuthenticateAccessToken(context.Context, string) (*users.User, users.AuthContext, error) {
+	return s.user, users.AuthContext{}, nil
 }
 
 func TestAdminAuditLogAuthorizesAndRedacts(t *testing.T) {

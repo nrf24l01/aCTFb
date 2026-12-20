@@ -35,7 +35,7 @@ type authService interface {
 	Login(ctx context.Context, username, password string) (*users.AuthResult, error)
 	Refresh(ctx context.Context, rawRefreshToken string) (*users.AuthResult, error)
 	Logout(ctx context.Context, rawRefreshToken string) error
-	AuthenticateAccessToken(ctx context.Context, token string) (*users.User, error)
+	AuthenticateAccessToken(ctx context.Context, token string) (*users.User, users.AuthContext, error)
 	GetUser(ctx context.Context, id uuid.UUID) (*users.User, error)
 	UpdateUsername(ctx context.Context, id uuid.UUID, username string) (*users.User, error)
 	ChangePassword(ctx context.Context, id uuid.UUID, currentPassword, newPassword string) error
@@ -416,7 +416,7 @@ func (h *UserHandler) requireAuth(next echo.HandlerFunc) echo.HandlerFunc {
 			return h.writeServiceError(c, users.ErrUnauthorized)
 		}
 
-		user, err := h.service.AuthenticateAccessToken(c.Request().Context(), token)
+		user, _, err := h.service.AuthenticateAccessToken(c.Request().Context(), token)
 		if err != nil {
 			return h.writeServiceError(c, err)
 		}

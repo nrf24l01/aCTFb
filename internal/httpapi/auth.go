@@ -17,7 +17,7 @@ import (
 // boards and authorization HTTP packages. The implementation must resolve the
 // live user and preserve access-token auth-version/disabled checks.
 type AccessTokenAuthenticator interface {
-	AuthenticateAccessToken(ctx context.Context, token string) (*users.User, error)
+	AuthenticateAccessToken(ctx context.Context, token string) (*users.User, users.AuthContext, error)
 }
 
 const principalContextKey = "auth_principal"
@@ -39,7 +39,7 @@ func RequireUser(auth AccessTokenAuthenticator) echo.MiddlewareFunc {
 				)
 			}
 
-			user, err := auth.AuthenticateAccessToken(c.Request().Context(), token)
+			user, authCtx, err := auth.AuthenticateAccessToken(c.Request().Context(), token)
 			if err != nil || user == nil {
 				return writeAPIError(
 					c,
@@ -49,7 +49,9 @@ func RequireUser(auth AccessTokenAuthenticator) echo.MiddlewareFunc {
 				)
 			}
 
-			c.Set(principalContextKey, PrincipalFromUser(user))
+			principal := PrincipalFromUser(user)
+			principal.TokenID = authCtx.TokenID
+			c.Set(principalContextKey, principal)
 			return next(c)
 		}
 	}
@@ -69,11 +71,13 @@ func OptionalUser(auth AccessTokenAuthenticator) echo.MiddlewareFunc {
 			if !ok || auth == nil {
 				return writeAPIError(c, http.StatusUnauthorized, oapimodels.ErrorCodeUNAUTHORIZED, "Authentication required or credentials invalid")
 			}
-			user, err := auth.AuthenticateAccessToken(c.Request().Context(), token)
+			user, authCtx, err := auth.AuthenticateAccessToken(c.Request().Context(), token)
 			if err != nil || user == nil {
 				return writeAPIError(c, http.StatusUnauthorized, oapimodels.ErrorCodeUNAUTHORIZED, "Authentication required or credentials invalid")
 			}
-			c.Set(principalContextKey, PrincipalFromUser(user))
+			principal := PrincipalFromUser(user)
+			principal.TokenID = authCtx.TokenID
+			c.Set(principalContextKey, principal)
 			return next(c)
 		}
 	}

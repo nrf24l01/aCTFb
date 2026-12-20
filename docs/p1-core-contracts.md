@@ -44,8 +44,9 @@ may be landing their own scoped code in the shared tree.
   transaction; remote CI is unverified (delivery condition, not a code bug).
 - Broader RBAC 4B future scopes (deployment templates, instances, extensions) remain missing; TEAM/PUBLIC/MANUAL/
   INSTANCE/Audience/access-groups/files remain explicit 422/unsupported and are the next P1 slice.
-- Existing auth hook: `(*users.UserService).AuthenticateAccessToken(ctx, token) (*users.User, error)` with live
-  `AuthVersion`, disabled-account and role checks. `users.User` has `ID`, `Roles`, `AuthVersion`.
+- Existing auth hook: `(*users.UserService).AuthenticateAccessToken(ctx, token) (*users.User, users.AuthContext, error)` with live
+  `AuthVersion`, disabled-account and role checks. `users.User` has `ID`, `Roles`, `AuthVersion`;
+  `users.AuthContext` has `TokenID uuid.UUID` (zero for password-session JWTs; set when the bearer was an API token).
 - Existing OpenAPI generator command: `make swagger` (`swagger generate model -f docs/swagger.yaml -t
   ./internal/generated/openapi`). Generated models must be regenerated, never hand-edited. Current contract:
   115 paths / 159 operations / 358 definitions; 9 new model files + 14 modified model files (six flattened P1
@@ -567,6 +568,7 @@ const (
 type Principal struct {
     UserID      uuid.UUID
     GlobalRoles []string
+    TokenID     uuid.UUID // zero for password-session JWTs; set when the bearer was an API token — authorization intersects token grants
 }
 type Scope struct {
     BoardID  uuid.UUID
@@ -716,13 +718,19 @@ func (h *Handler) RegisterRoutes(e *echo.Echo)
 Shared auth adapter (new `internal/httpapi/auth.go` or equivalent, owned by the integration worker):
 
 ```go
+type AuthContext struct {
+    TokenID uuid.UUID // zero for password-session JWTs; set when the bearer was an API token
+}
 type AccessTokenAuthenticator interface {
-    AuthenticateAccessToken(context.Context, string) (*users.User, error)
+    AuthenticateAccessToken(context.Context, string) (*users.User, users.AuthContext, error)
 }
 func RequireUser(auth AccessTokenAuthenticator) echo.MiddlewareFunc
 func CurrentPrincipal(c *echo.Context) (authorization.Principal, bool)
 func PrincipalFromUser(user *users.User) authorization.Principal
 ```
+
+`RequireUser` and `OptionalUser` copy `AuthContext.TokenID` into `authorization.Principal.TokenID` before `c.Set`.
+The password-session JWT path returns a zero `AuthContext{}`; only API-token authentication sets `TokenID`.
 
 Handlers bind generated request models (`AdminBoardCreateRequest`, `AdminModuleCreateRequest`,
 `AdminTaskCreateRequest`, `FinalizeSubmissionRequest`, etc.), convert to domain inputs, call service, and return

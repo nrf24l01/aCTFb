@@ -25,7 +25,7 @@ type fakeAuthService struct {
 	loginFn          func(context.Context, string, string) (*users.AuthResult, error)
 	refreshFn        func(context.Context, string) (*users.AuthResult, error)
 	logoutFn         func(context.Context, string) error
-	authenticateFn   func(context.Context, string) (*users.User, error)
+	authenticateFn   func(context.Context, string) (*users.User, users.AuthContext, error)
 	getUserFn        func(context.Context, uuid.UUID) (*users.User, error)
 	updateUsernameFn func(context.Context, uuid.UUID, string) (*users.User, error)
 	changePasswordFn func(context.Context, uuid.UUID, string, string) error
@@ -66,9 +66,9 @@ func (f *fakeAuthService) Logout(ctx context.Context, token string) error {
 	return f.logoutFn(ctx, token)
 }
 
-func (f *fakeAuthService) AuthenticateAccessToken(ctx context.Context, token string) (*users.User, error) {
+func (f *fakeAuthService) AuthenticateAccessToken(ctx context.Context, token string) (*users.User, users.AuthContext, error) {
 	if f.authenticateFn == nil {
-		return nil, users.ErrUnauthorized
+		return nil, users.AuthContext{}, users.ErrUnauthorized
 	}
 	return f.authenticateFn(ctx, token)
 }
@@ -541,11 +541,11 @@ func TestMeRequiresBearerAndReturnsLiveRoles(t *testing.T) {
 	user.Roles = []string{"user", "admin"}
 
 	service := &fakeAuthService{
-		authenticateFn: func(_ context.Context, token string) (*users.User, error) {
+		authenticateFn: func(_ context.Context, token string) (*users.User, users.AuthContext, error) {
 			if token != "valid-token" {
-				return nil, users.ErrUnauthorized
+				return nil, users.AuthContext{}, users.ErrUnauthorized
 			}
-			return user, nil
+			return user, users.AuthContext{}, nil
 		},
 	}
 	handler := newUserHandler(service, testHandlerConfig())
@@ -635,7 +635,9 @@ func TestEmailVerificationRequestRequiresAuthAndMapsCooldown(t *testing.T) {
 	ctx, recorder = newTestContext(t, stdhttp.MethodPost, "/api/v2/auth/email-verification/request", "", "", map[string]string{
 		"Authorization": "Bearer valid-token",
 	})
-	service.authenticateFn = func(context.Context, string) (*users.User, error) { return testUser(), nil }
+	service.authenticateFn = func(context.Context, string) (*users.User, users.AuthContext, error) {
+		return testUser(), users.AuthContext{}, nil
+	}
 	if err := handler.requireAuth(handler.AskEmailVerification)(ctx); err != nil {
 		t.Fatalf("handler error: %v", err)
 	}

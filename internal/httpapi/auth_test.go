@@ -24,10 +24,10 @@ type fakeAccessTokenAuthenticator struct {
 	lastToken string
 }
 
-func (f *fakeAccessTokenAuthenticator) AuthenticateAccessToken(_ context.Context, token string) (*users.User, error) {
+func (f *fakeAccessTokenAuthenticator) AuthenticateAccessToken(_ context.Context, token string) (*users.User, users.AuthContext, error) {
 	f.calls++
 	f.lastToken = token
-	return f.user, f.err
+	return f.user, users.AuthContext{}, f.err
 }
 
 func TestRequireUserStrictBearerSetsPrincipal(t *testing.T) {

@@ -780,7 +780,7 @@ func TestAuthenticateRejectsDisabledUserFromLiveStore(t *testing.T) {
 	store.users[result.User.ID].Disabled = true
 	store.mu.Unlock()
 
-	if _, err := service.AuthenticateAccessToken(ctx, result.AccessToken); !errors.Is(err, ErrUnauthorized) {
+	if _, _, err := service.AuthenticateAccessToken(ctx, result.AccessToken); !errors.Is(err, ErrUnauthorized) {
 		t.Fatalf("disabled auth error = %v, want ErrUnauthorized", err)
 	}
 }
@@ -986,7 +986,7 @@ func TestPasswordResetFlowImmediatelyInvalidatesAccessAndRefresh(t *testing.T) {
 	if err != nil {
 		t.Fatalf("login: %v", err)
 	}
-	if _, err := service.AuthenticateAccessToken(ctx, loggedIn.AccessToken); err != nil {
+	if _, _, err := service.AuthenticateAccessToken(ctx, loggedIn.AccessToken); err != nil {
 		t.Fatalf("access token before reset: %v", err)
 	}
 
@@ -1003,7 +1003,7 @@ func TestPasswordResetFlowImmediatelyInvalidatesAccessAndRefresh(t *testing.T) {
 	if err := service.ConfirmPasswordReset(ctx, publisher.resetToken, "new correct horse"); err != nil {
 		t.Fatalf("confirm reset: %v", err)
 	}
-	if _, err := service.AuthenticateAccessToken(ctx, loggedIn.AccessToken); !errors.Is(err, ErrUnauthorized) {
+	if _, _, err := service.AuthenticateAccessToken(ctx, loggedIn.AccessToken); !errors.Is(err, ErrUnauthorized) {
 		t.Fatalf("old access token error = %v, want ErrUnauthorized", err)
 	}
 	if _, err := service.Refresh(ctx, loggedIn.RefreshToken); !errors.Is(err, ErrRefreshTokenInvalid) {
@@ -1295,7 +1295,7 @@ func TestChangePasswordRevokesRefreshSessions(t *testing.T) {
 	if err := service.ChangePassword(ctx, result.User.ID, "correct horse battery", "new correct horse"); err != nil {
 		t.Fatalf("change password: %v", err)
 	}
-	if _, err := service.AuthenticateAccessToken(ctx, result.AccessToken); !errors.Is(err, ErrUnauthorized) {
+	if _, _, err := service.AuthenticateAccessToken(ctx, result.AccessToken); !errors.Is(err, ErrUnauthorized) {
 		t.Fatalf("old access token after password change error = %v, want ErrUnauthorized", err)
 	}
 	if _, err := service.Login(ctx, "grace", "correct horse battery"); !errors.Is(err, ErrInvalidCredentials) {
