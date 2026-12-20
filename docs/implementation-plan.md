@@ -1890,7 +1890,7 @@ task statement — planting it in the lab is the next authoring slice).
   board_publish (ACTIVE) → instance_start (202 PROVISIONING) →
   wait_running (**RUNNING**, endpoint `web-http 10.200.34.2:80 PRIVATE`) →
   destroy queued. `actfb_integrations_list` returns the runner integration.
-  Five skills committed under `.opencode/skill/` (deploy, instances, ad,
+  Five skills committed under `.opencode/skills/` (deploy, instances, ad,
   pentest, mcp). tplctl server commands committed (`cmd/tplctl/server.go`),
   `go test ./cmd/tplctl/` + vet clean. Project-level OpenCode config shipped
   (0fcd197): `.opencode/opencode.json` + `mcp/actfb/run-mcp.sh` credential

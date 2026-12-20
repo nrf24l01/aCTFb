@@ -17,5 +17,5 @@ bun run src/index.ts
 ```
 
 Tool catalog, registration notes, and the smoke-test command are documented in
-[`.opencode/skill/actfb-mcp/SKILL.md`](../../.opencode/skill/actfb-mcp/SKILL.md).
+[`.opencode/skills/actfb-mcp/SKILL.md`](../../.opencode/skills/actfb-mcp/SKILL.md).
 Platform concepts: `docs/instances.md`, `docs/production.md`.
