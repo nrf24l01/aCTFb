@@ -287,7 +287,6 @@ func TestAuthenticateAPITokenWithRealStore(t *testing.T) {
 			{name: "empty secret", token: "actfb_" + token.ID.String() + "_"},
 			{name: "unknown token id", token: rawAPIToken(uuid.New(), "malformed-secret")},
 			{name: "empty uuid", token: "actfb__malformed-secret"},
-			{name: "too many parts", token: rawAPIToken(token.ID, "malformed_secret")},
 		}
 		for _, tt := range malformed {
 			t.Run(tt.name, func(t *testing.T) {
@@ -299,6 +298,36 @@ func TestAuthenticateAPITokenWithRealStore(t *testing.T) {
 					t.Fatalf("malformed token returned user=%+v authCtx=%+v, want zero values", user, authCtx)
 				}
 			})
+		}
+	})
+
+	t.Run("secret containing underscore authenticates", func(t *testing.T) {
+		holder := insertTokenTestUser(t, db, "holder-underscore-secret", false)
+		secret := "ab_cd_ef"
+		token := createTokenTestToken(t, tokenStore, holder, "underscore-secret", secret, nil)
+
+		user, authCtx, err := service.AuthenticateAccessToken(ctx, rawAPIToken(token.ID, secret))
+		if err != nil {
+			t.Fatalf("authenticate token with underscore secret: %v", err)
+		}
+		if user == nil || user.ID != holder {
+			t.Fatalf("authenticated user = %+v, want holder %s", user, holder)
+		}
+		if authCtx.TokenID != token.ID {
+			t.Fatalf("AuthContext.TokenID = %s, want %s", authCtx.TokenID, token.ID)
+		}
+	})
+
+	t.Run("missing underscore after uuid is unauthorized", func(t *testing.T) {
+		holder := insertTokenTestUser(t, db, "holder-no-secret", false)
+		token := createTokenTestToken(t, tokenStore, holder, "no-secret", "no-secret-value", nil)
+
+		user, authCtx, err := service.AuthenticateAccessToken(ctx, "actfb_"+token.ID.String())
+		if !errors.Is(err, ErrUnauthorized) {
+			t.Fatalf("token without secret separator error = %v, want ErrUnauthorized", err)
+		}
+		if user != nil || authCtx.TokenID != uuid.Nil {
+			t.Fatalf("token without secret returned user=%+v authCtx=%+v, want zero values", user, authCtx)
 		}
 	})
 

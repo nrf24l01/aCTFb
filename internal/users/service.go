@@ -377,21 +377,22 @@ func (us *UserService) AuthenticateAccessToken(ctx context.Context, token string
 	return user, AuthContext{}, nil
 }
 
-// authenticateAPIToken authenticates an actfb_<uuid>_<secret> bearer token.
-// Every failure returns ErrUnauthorized with no distinct error so token ids,
-// revocation, expiry, and disabled holders are not enumerable. API tokens are
-// intentionally not invalidated by a password change (auth_version bump); only
-// disabling the holder revokes access.
+// authenticateAPIToken authenticates an actfb_<uuid>_<secret> bearer token;
+// the secret is everything after the second underscore and may contain
+// underscores (base64url). Every failure returns ErrUnauthorized with no
+// distinct error so token ids, revocation, expiry, and disabled holders are
+// not enumerable. API tokens are intentionally not invalidated by a password
+// change (auth_version bump); only disabling the holder revokes access.
 func (us *UserService) authenticateAPIToken(ctx context.Context, raw string) (*User, AuthContext, error) {
 	if us.tokens == nil {
 		return nil, AuthContext{}, ErrUnauthorized
 	}
 
-	parts := strings.Split(raw, "_")
-	if len(parts) != 3 || parts[0] != "actfb" || parts[2] == "" {
+	parts := strings.SplitN(strings.TrimPrefix(raw, apiTokenPrefix), "_", 2)
+	if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
 		return nil, AuthContext{}, ErrUnauthorized
 	}
-	tokenID, err := uuid.Parse(parts[1])
+	tokenID, err := uuid.Parse(parts[0])
 	if err != nil || tokenID == uuid.Nil {
 		return nil, AuthContext{}, ErrUnauthorized
 	}
@@ -404,7 +405,7 @@ func (us *UserService) authenticateAPIToken(ctx context.Context, raw string) (*U
 		return nil, AuthContext{}, err
 	}
 
-	sum := sha256.Sum256([]byte(parts[2]))
+	sum := sha256.Sum256([]byte(parts[1]))
 	if subtle.ConstantTimeCompare(sum[:], token.SecretHash) != 1 {
 		return nil, AuthContext{}, ErrUnauthorized
 	}
