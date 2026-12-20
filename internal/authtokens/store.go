@@ -24,16 +24,16 @@ func NewTokenStore(db *postgres.DB) *TokenStore {
 	return &TokenStore{db: db}
 }
 
-// Create persists one token row. A zero ID is generated, a zero CreatedAt is
-// filled with the database clock, and nil Grants is stored as an empty JSON
-// array. A live token with the same (user_id, name) is rejected with
-// ErrTokenNameExists.
+// Create persists one token row. The caller must supply a non-nil ID; a zero
+// CreatedAt is filled with the database clock and nil Grants is stored as an
+// empty JSON array. A live token with the same (user_id, name) is rejected
+// with ErrTokenNameExists.
 func (s *TokenStore) Create(ctx context.Context, t Token) error {
+	if t.ID == uuid.Nil {
+		return ErrTokenIDRequired
+	}
 	if s == nil || s.db == nil || s.db.Pool == nil {
 		return ErrNoDatabase
-	}
-	if t.ID == uuid.Nil {
-		t.ID = uuid.New()
 	}
 	grants := t.Grants
 	if grants == nil {

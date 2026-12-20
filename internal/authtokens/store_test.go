@@ -347,13 +347,35 @@ func TestTokenStoreUniqueLiveNameIndex(t *testing.T) {
 	}
 }
 
+func TestTokenStoreCreateRequiresID(t *testing.T) {
+	db := newTestDB(t)
+	admin := insertUser(t, db, "admin")
+	user := insertUser(t, db, "holder")
+	store := NewTokenStore(db)
+	ctx := context.Background()
+
+	missing := testToken(user, admin, "no-id", nil)
+	missing.ID = uuid.Nil
+	if err := store.Create(ctx, missing); !errors.Is(err, ErrTokenIDRequired) {
+		t.Fatalf("create with zero id = %v, want ErrTokenIDRequired", err)
+	}
+	listed, err := store.ListForUser(ctx, user)
+	if err != nil {
+		t.Fatalf("list tokens: %v", err)
+	}
+	if len(listed) != 0 {
+		t.Fatalf("zero-id create inserted %d rows, want 0", len(listed))
+	}
+}
+
 func TestTokenStoreNilDatabase(t *testing.T) {
 	ctx := context.Background()
 	var nilStore *TokenStore
 	store := NewTokenStore(nil)
+	validID := uuid.New()
 	for name, call := range map[string]func() error{
 		"create": func() error {
-			return store.Create(ctx, Token{})
+			return store.Create(ctx, Token{ID: validID})
 		},
 		"list": func() error {
 			_, err := store.ListForUser(ctx, uuid.New())
@@ -367,7 +389,7 @@ func TestTokenStoreNilDatabase(t *testing.T) {
 			return err
 		},
 		"nil receiver create": func() error {
-			return nilStore.Create(ctx, Token{})
+			return nilStore.Create(ctx, Token{ID: validID})
 		},
 	} {
 		if err := call(); !errors.Is(err, ErrNoDatabase) {

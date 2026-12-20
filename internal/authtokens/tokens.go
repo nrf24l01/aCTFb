@@ -36,6 +36,8 @@ type Token struct {
 var (
 	// ErrTokenNotFound reports that no live token exists for the requested id.
 	ErrTokenNotFound = errors.New("authtokens: token not found")
+	// ErrTokenIDRequired reports that Create was called without a token id.
+	ErrTokenIDRequired = errors.New("authtokens: token id is required")
 	// ErrNoDatabase reports that the token store has no database configured.
 	ErrNoDatabase = errors.New("authtokens: database is not configured")
 	// ErrTokenNameExists reports that the user already has a live token with
