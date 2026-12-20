@@ -1917,6 +1917,24 @@ task statement — planting it in the lab is the next authoring slice).
 - [ ] Swagger docs for the newer endpoints (personal A+D, releases, uploads, operations,
   pentest flags/progress) per `make swagger` (pinned go-swagger v0.36.7).
 
+### Frontend admin refactor review (triaged 2026-12-20, awaiting scope decision)
+Subagent review of admin + boards frontend; claims re-verified against the working tree before any change:
+- [x] Verified: legacy editor dialogs are dead code — `ModuleEditorDialog`, `TaskEditorDialog`,
+  `BoardSettingsDialog` + `useDiscardGuard` are imported only by their own test files; no router,
+  page, or parent imports. The "kept for entry-point" comments no longer match reality
+  (~1.7k lines incl. 6 test specs).
+- [x] Verified: admin-module pagination walker triplicated — `AdminTaskEditorPage.loadAllModules`
+  ≈ `studio/loadAllAdminModules` ≈ inline while-loop in `AdminBoardPage` (same API call,
+  limit=100, same accumulation).
+- [x] Verified: `AdminProjectPage` tracks `activeDirty` but registers no discard guard
+  (no `useDiscardGuard` / `beforeunload` / `popstate`).
+- [x] Verified (spot-check): `AdminBoardPage.vue` 674 lines, `AdminTemplateEditorPage.vue` 578;
+  `AdminProjectPage` hand-rolls atob/btoa helpers (lines 49–65); `AdminHubPage.vue` (35 lines)
+  referenced nowhere in `frontend/src`.
+- [ ] Not started (owner decision pending): delete dead dialogs + tests + stale comments,
+  consolidate the pagination walker into `studio/`, add the `AdminProjectPage` discard guard,
+  split oversized pages.
+
 ### Environmental / owner-gated (unchanged)
 - [ ] Proxmox pair (A10/A18) — BLOCKED on owner host.
 - [ ] GHCR release images, browser captures/WCAG audit — owner/CI.
