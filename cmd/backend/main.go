@@ -162,6 +162,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 		db,
 		authorization.WithPermissionRegistry(registry),
 		authorization.WithGrantChecker(grantStore),
+		authorization.WithTokenGrants(tokenStore),
 	)
 	roleService := authorization.NewRoleService(db, authorizer)
 	accessService := access.NewService(db, authorizer, access.WithArgon2(cfg.Argon2id))

@@ -46,7 +46,7 @@ func CheckPermissionTx(
 	if err != nil {
 		return err
 	}
-	decision, err := service.decideWithGrants(ctx, tx, user, permission, scope, grants)
+	decision, err := service.decideWithGrants(ctx, tx, user, permission, scope, grants, uuid.Nil)
 	if err != nil {
 		return err
 	}

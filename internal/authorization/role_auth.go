@@ -85,7 +85,7 @@ func (s *RoleService) beginRoleMutation(
 }
 
 type txDecisionAuthorizer interface {
-	decide(context.Context, rowsQuerier, liveUser, Permission, Scope) (Decision, error)
+	decide(context.Context, rowsQuerier, liveUser, Permission, Scope, uuid.UUID) (Decision, error)
 }
 
 // ensureRoleStaffManageFresh re-evaluates live staff permission using the
@@ -104,7 +104,7 @@ func ensureRoleStaffManageFresh(
 		err      error
 	)
 	if txAuthorizer, ok := auth.(txDecisionAuthorizer); ok {
-		decision, err = txAuthorizer.decide(ctx, q, actorUser, PermissionBoardStaffManage, Scope{BoardID: boardID})
+		decision, err = txAuthorizer.decide(ctx, q, actorUser, PermissionBoardStaffManage, Scope{BoardID: boardID}, uuid.Nil)
 	} else {
 		decision, err = effectiveDecision(ctx, q, actorUser, PermissionBoardStaffManage, Scope{BoardID: boardID})
 	}
