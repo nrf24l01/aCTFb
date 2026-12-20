@@ -134,6 +134,57 @@ func (s *TokenStore) FindLiveByTokenID(ctx context.Context, tokenID uuid.UUID) (
 	return &token, nil
 }
 
+// HasTokenGrant mirrors the permission_grants matcher in internal/authorization/grants.go
+// (hasGrantWith): a global grant matches only a global request; a board grant matches
+// that board and any module request within it; a module grant matches only that module.
+// The token itself must be live (not revoked, not expired) or this returns false.
+func (s *TokenStore) HasTokenGrant(ctx context.Context, tokenID uuid.UUID, permission string, boardID, moduleID *uuid.UUID) (bool, error) {
+	if s == nil || s.db == nil || s.db.Pool == nil {
+		return false, ErrNoDatabase
+	}
+	if tokenID == uuid.Nil || permission == "" {
+		return false, nil
+	}
+	var exists bool
+	err := s.db.Pool.QueryRow(ctx, `
+		SELECT EXISTS (
+			SELECT 1
+			FROM api_tokens t
+			CROSS JOIN LATERAL jsonb_array_elements(t.grants) AS g
+			WHERE t.id = $1
+			  AND t.revoked_at IS NULL
+			  AND (t.expires_at IS NULL OR t.expires_at > clock_timestamp())
+			  AND g->>'permission' = $2
+			  AND (
+				($3::uuid IS NULL AND g->>'boardUuid' IS NULL AND g->>'moduleUuid' IS NULL)
+				OR ($3::uuid IS NOT NULL AND g->>'boardUuid' IS NOT NULL AND (g->>'boardUuid')::uuid = $3 AND (
+					($4::uuid IS NULL AND g->>'moduleUuid' IS NULL)
+					OR ($4::uuid IS NOT NULL AND (g->>'moduleUuid' IS NULL OR ((g->>'moduleUuid') IS NOT NULL AND (g->>'moduleUuid')::uuid = $4)))
+				))
+			  )
+		)
+	`, tokenID, permission, nullableUUID(boardID), nullableUUID(moduleID)).Scan(&exists)
+	if err != nil {
+		return false, fmt.Errorf("authtokens: check token grant: %w", err)
+	}
+	return exists, nil
+}
+
+// TouchLastUsed records the token's last use with the database clock. It is
+// unconditional; throttling lives in the caller.
+func (s *TokenStore) TouchLastUsed(ctx context.Context, tokenID uuid.UUID) error {
+	if s == nil || s.db == nil || s.db.Pool == nil {
+		return ErrNoDatabase
+	}
+	if _, err := s.db.Pool.Exec(ctx, `
+		UPDATE api_tokens SET last_used_at = NOW()
+		WHERE id = $1
+	`, tokenID); err != nil {
+		return fmt.Errorf("authtokens: touch token last used: %w", err)
+	}
+	return nil
+}
+
 type rowScanner interface {
 	Scan(dest ...any) error
 }
@@ -159,6 +210,13 @@ func scanToken(row rowScanner) (Token, error) {
 		token.Grants = []TokenGrant{}
 	}
 	return token, nil
+}
+
+func nullableUUID(value *uuid.UUID) any {
+	if value == nil {
+		return nil
+	}
+	return *value
 }
 
 func isUniqueViolation(err error) bool {
