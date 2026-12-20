@@ -1,0 +1,11 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "servers": {
+      "actfb": {
+        "type": "local",
+        "command": ["bash", "mcp/actfb/run-mcp.sh"]
+      }
+    }
+  }
+}

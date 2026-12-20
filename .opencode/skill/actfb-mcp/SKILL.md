@@ -14,22 +14,35 @@ Config comes from environment variables only:
 | `ACTFB_TOKEN` | fixed admin bearer token (skips login) |
 | `ACTFB_USERNAME` / `ACTFB_PASSWORD` | admin login (password auto-relogin on 401) |
 
-## Register in OpenCode
+## Registration
 
-Add to `~/.config/opencode/opencode.json` under `mcp.servers`:
+OpenCode picks this up automatically: this repository ships a project-level
+config (`.opencode/opencode.json`) that starts the server via
+`mcp/actfb/run-mcp.sh`. The wrapper resolves credentials in order:
+
+1. `ACTFB_TOKEN` — fixed bearer token
+2. `ACTFB_USERNAME` + `ACTFB_PASSWORD` — exported in the shell
+3. `ACTFB_PASSWORD_FILE` — path to a protected password file
+4. `~/actfb-deploy/.admin-password` — canonical local deployment
+
+For use **outside** a clone of this repo, register it in global config with
+env substitution (never inline secrets):
 
 ```json
 "actfb": {
   "type": "local",
-  "command": ["bun", "run",
-    "/home/Technik12345/vscodeprojects/aCTFb/mcp/actfb/src/index.ts"],
+  "command": ["bash",
+    "/home/Technik12345/vscodeprojects/aCTFb/mcp/actfb/run-mcp.sh"],
   "environment": {
     "ACTFB_BASE_URL": "http://127.0.0.1:8080",
-    "ACTFB_USERNAME": "admin",
-    "ACTFB_PASSWORD": "<from ~/actfb-deploy/.admin-password>"
+    "ACTFB_USERNAME": "{env:ACTFB_USERNAME}",
+    "ACTFB_PASSWORD": "{env:ACTFB_PASSWORD}"
   }
 }
 ```
+
+Check state with `opencode mcp list`; tools appear under the `actfb`
+namespace (Code Mode: `tools.actfb.<tool_name>`).
 
 ## Tools (16)
 
