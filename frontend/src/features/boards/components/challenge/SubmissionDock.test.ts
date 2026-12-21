@@ -453,8 +453,7 @@ describe('SubmissionDock lifecycle', () => {
 
     // The accepted state is the §7 strip; it uses the semantic success token
     // (ring/check spark colour), never the brand colour.
-    const strip = wrapper.get('[data-slot="solve-result"]')
-    expect(strip.exists()).toBe(true)
+    expect(wrapper.get('[data-slot="solve-result"]').text()).toContain('Flag accepted')
     expect(wrapper.html()).not.toContain('text-pine')
     wrapper.unmount()
   })
