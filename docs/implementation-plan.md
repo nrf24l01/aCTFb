@@ -1999,6 +1999,36 @@ Subagent review of admin + boards frontend; claims re-verified against the worki
   the browser path (same-origin presign signs for the proxy Host) — worth understanding
   (suspect s3s canonicalization nuance) but no longer on any live path.
 
+### ACTFB_Instance_Rewards_i18n brief (started 2026-12-21)
+- [x] §1 contract (backend, c5f5e2d): answer evaluation and runtime provisioning are
+  independent. FLAG (TEXT+AUTOMATIC+accepted answers) and MANUAL may set instance.enabled with
+  an approved template; EXTENSION may not; legacy INSTANCE keeps manual+runtime. The template
+  requirement and the instance binder now apply whenever instance.enabled (not by type).
+  Publish gate accepts FLAG/MANUAL runtimes. Tests: TestFlagWithRuntimeContract (real PG),
+  TestValidateTaskPolicy updated. Boards suite + vet green.
+- [x] §1 Studio/participant (482ba9a): Environment switch for FLAG/MANUAL (Settings tab);
+  Runtime tab appears via needsInstance; installing a template preserves the answer method;
+  existing tasks preload from task.instance.required; participant FLAG+runtime renders
+  InstancePanel above the flag dock. Typecheck + 114 files/1161 tests green.
+- [ ] §1 remainder: participant summary/preview before publication; MANUAL→FLAG conversion
+  with confirmation/validation/rollback; unknown-combination configuration error with support
+  reference (never a fallback report form).
+- [ ] §2 modal hierarchy (720–760px single column, metadata line, new-tab link, runtime region,
+  answer dock, collapsed history "Мои попытки · N").
+- [ ] §3 click-to-connection state machine (start lock, one key per intent, polling with
+  backoff/jitter, recovery, lost-response reconciliation, stale-read suppression).
+- [ ] §4 ready controls (copy/open per protocol, multiple services, remaining time, extend/
+  reset/destroy with consequence confirmations).
+- [ ] §5 flag behavior (single-line dock, IME, incorrect/accepted/rate-limited/unknown,
+  no manual copy in automatic flows, no flags in URLs/storage/logs).
+- [ ] §6 proof (backend integration incl. team starts/replays/revocation; browser journey;
+  fault tests; captures at 320/390/1440 in both themes — Playwright walked manually).
+- [ ] §7 solve animation (result strip, mint ring, gold First Blood variant, 950ms budget,
+  Web Audio off by default, reduced motion).
+- [ ] §8 full EN/RU i18n (Vue I18n + ru catalogs for every route/state, locale-aware Intl
+  formatting with ru plurals, error-code translation, language switcher, CI key-parity and
+  hardcoded-literal gates, both-locale captures). Biggest slice — sequential after §2–7.
+
 ### Environmental / owner-gated (unchanged)
 - [ ] Proxmox pair (A10/A18) — BLOCKED on owner host.
 - [ ] GHCR release images, browser captures/WCAG audit — owner/CI.
