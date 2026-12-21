@@ -1976,6 +1976,29 @@ Subagent review of admin + boards frontend; claims re-verified against the worki
   predates the merge and still serves the old catalog — reconnect (/mcps) or restart to get
   `actfb_task_create`.
 
+### Task-attachment pipeline (fixed 2026-12-21, faf4fe1 + operator config)
+- [x] "Add files to task" fixed end-to-end and verified live on actfb-prod. Three independent
+  defects found by evidence-driven debugging:
+  1. Presigned URLs pointed at the compose-internal host (rustfs:9000) — unreachable from
+     browsers and blocked by CSP connect-src 'self'. Fixed by operator config:
+     S3_PRESIGN_ENDPOINT=http://127.0.0.1:8080 + frontend nginx /actfb/ location proxying to
+     rustfs with the original Host preserved (SigV4 signs host+path) + dedicated actfb-s3
+     compose network (frontend↔rustfs only; trusted-proxy subnet untouched).
+  2. Files stuck VALIDATING forever: no ClamAV in the bundle and the scanner correctly refuses
+     READY without a trusted clean engine. Fixed by a bundled clamav service (clamav:3310,
+     actfb-net, clamav-data volume) wired through CLAMAV_ADDRESS default.
+  3. The API bug: task_attachments link rows existed but nothing read them back — taskModel
+     hardcoded Attachments=[] and boards.Task has no storage-coupled field. Fixed in
+     faf4fe1: files.Service.ListTaskAttachments (admin-gated, ATTACHED-only, metadata-only) +
+     boards/http adminTaskModelWithAttachments populating AdminTask.attachments in AdminGetTask.
+     Tests: TestListTaskAttachments, TestAdminTaskAttachmentsInResponse (real FileService
+     adapter through the full HTTP stack). Live proof: Files tab lists 3 attachments with
+     Download/Delete; download-url → 200 → exact payload round-trip.
+- [x] Operator note: a NEW TASKS module accepts exactly one allowedTaskTypes value.
+- Deferred (ledger): backend presign-vs-rustfs SigV4 mismatch for replayed URLs was bypassed by
+  the browser path (same-origin presign signs for the proxy Host) — worth understanding
+  (suspect s3s canonicalization nuance) but no longer on any live path.
+
 ### Environmental / owner-gated (unchanged)
 - [ ] Proxmox pair (A10/A18) — BLOCKED on owner host.
 - [ ] GHCR release images, browser captures/WCAG audit — owner/CI.
