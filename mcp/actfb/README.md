@@ -31,6 +31,10 @@ ACTFB_USERNAME=admin ACTFB_PASSWORD=... \
 bun run src/index.ts
 ```
 
+Tools include `actfb_task_create` (FLAG/MANUAL/INSTANCE/EXTENSION) and
+`actfb_task_attach` / `actfb_task_attachments_list` (presigned upload
+pipeline: presign → PUT → complete → poll scanner verdict).
+
 Tool catalog, registration notes, and the smoke-test command are documented in
 [`.opencode/skills/actfb-mcp/SKILL.md`](../../.opencode/skills/actfb-mcp/SKILL.md).
 Platform concepts: `docs/instances.md`, `docs/production.md`.

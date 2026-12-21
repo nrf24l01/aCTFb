@@ -1,5 +1,6 @@
 // Tool catalog for the aCTFb MCP server. Every tool returns structured JSON;
 // failures carry the backend status + body so the agent can react precisely.
+import { createHash } from "node:crypto"
 import type { ActfbClient } from "./api"
 
 export interface ToolOutput {
@@ -28,6 +29,20 @@ export interface ToolSpec {
   description: string
   schema: Record<string, any>
   run: (client: ActfbClient, input: any) => Promise<ToolOutput>
+}
+
+
+function contentTypeForFilename(filename: string): string {
+  const ext = filename.split(".").pop()?.toLowerCase() ?? ""
+  const table: Record<string, string> = {
+    txt: "text/plain", md: "text/markdown", pdf: "application/pdf",
+    png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif",
+    webp: "image/webp", svg: "image/svg+xml", csv: "text/csv",
+    json: "application/json", xml: "application/xml", zip: "application/zip",
+    gz: "application/gzip", tar: "application/x-tar",
+    mp4: "video/mp4", mp3: "audio/mpeg", wav: "audio/wav",
+  }
+  return table[ext] ?? "application/octet-stream"
 }
 
 function asRecord(value: unknown): Record<string, any> {
@@ -692,6 +707,132 @@ export const tools: ToolSpec[] = [
         200,
       )
       return ok(result.body)
+    },
+  },
+  {
+    name: "actfb_task_attach",
+    description:
+      "Attach a file to a task through the presigned pipeline: presign → PUT upload → complete → poll until the scanner verdict. Returns the final status ATTACHED or REJECTED (with rejection code). Requires module.tasks.manage. The file content is base64 in the request; typical size cap is 1 GiB, but keep uploads small — the content sits in tool-call memory.",
+    schema: {
+      type: "object",
+      required: ["board", "module", "task", "filename", "contentBase64"],
+      properties: {
+        board: { type: "string", description: "board UUID" },
+        module: { type: "string", description: "module UUID" },
+        task: { type: "string", description: "task UUID" },
+        filename: { type: "string", description: "file name shown to participants, e.g. brief.txt" },
+        contentBase64: { type: "string", description: "file bytes encoded as base64" },
+        contentType: {
+          type: "string",
+          description: "MIME type (default: derived from the filename extension, fallback application/octet-stream)",
+        },
+        pollTimeoutSeconds: {
+          type: "number",
+          description: "how long to wait for the scanner verdict (default 45; warm ClamAV verdicts in seconds)"
+        },
+      },
+      additionalProperties: false,
+    },
+    async run(client, input) {
+      const i = asRecord(input)
+      const content = Buffer.from(i.contentBase64, "base64")
+      if (content.length === 0) {
+        return text({ error: "contentBase64 decodes to zero bytes" }, true)
+      }
+      const contentType =
+        (i.contentType as string | undefined) ??
+        contentTypeForFilename(i.filename as string)
+      // 1. Presign: the hash is computed here so the scanner's re-hash is a
+      // true integrity check against exactly these bytes.
+      const sha256 = createHash("sha256").update(content).digest("hex")
+      const presign = await client.require(
+        "POST",
+        `/api/v2/admin/boards/${i.board}/modules/${i.module}/tasks/${i.task}/attachments/presign`,
+        201,
+        { filename: i.filename, contentType, size: content.length, sha256 },
+      )
+      const fileUuid = presign.body.fileUuid as string
+      // 2. Upload to the presigned URL with the exact signed headers. This is
+      // a raw S3 PUT: no Authorization header, no idempotency key.
+      const uploadHeaders: Record<string, string> = {
+        ...(presign.body.requiredHeaders ?? {}),
+      }
+      if (!uploadHeaders["Content-Type"] && !uploadHeaders["content-type"]) {
+        uploadHeaders["Content-Type"] = contentType
+      }
+      const upload = await fetch(presign.body.uploadUrl as string, {
+        method: "PUT",
+        headers: uploadHeaders,
+        body: new Uint8Array(content),
+      })
+      if (upload.status !== 200) {
+        const detail = (await upload.text()).slice(0, 400)
+        return text(
+          { error: `upload PUT failed: HTTP ${upload.status}`, detail, fileUuid },
+          true,
+        )
+      }
+      // 3. Complete: queue the scan. 202 = accepted, VALIDATING is not final.
+      const completed = await client.require(
+        "POST",
+        `/api/v2/admin/boards/${i.board}/modules/${i.module}/tasks/${i.task}/attachments/${fileUuid}/complete`,
+        202,
+      )
+      const status = (body: any) => (body && typeof body.status === "string" ? body.status : "unknown")
+      let last = completed.body
+      // 4. Poll the task attachments until the scanner verdict lands.
+      const timeoutMs = ((i.pollTimeoutSeconds as number | undefined) ?? 45) * 1000
+      const deadline = Date.now() + timeoutMs
+      while (!["ATTACHED", "READY", "REJECTED", "EXPIRED"].includes(status(last)) && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 2000))
+        const task = await client.require(
+          "GET",
+          `/api/v2/admin/boards/${i.board}/modules/${i.module}/tasks/${i.task}`,
+          200,
+        )
+        const found = ((task.body.attachments ?? []) as any[]).find(
+          (a) => a.uuid === fileUuid,
+        )
+        if (found) {
+          last = { status: "ATTACHED", ...found }
+          break
+        }
+      }
+      const done = status(last) === "ATTACHED"
+      return text(
+        {
+          fileUuid,
+          status: status(last),
+          filename: i.filename,
+          size: content.length,
+          sha256,
+          ...(status(last) === "REJECTED" ? { rejectionCode: last.rejectionCode } : {}),
+        },
+        !done,
+      )
+    },
+  },
+  {
+    name: "actfb_task_attachments_list",
+    description: "List a task's ATTACHED attachments (immutable clean-file metadata; no download URLs).",
+    schema: {
+      type: "object",
+      required: ["board", "module", "task"],
+      properties: {
+        board: { type: "string" },
+        module: { type: "string" },
+        task: { type: "string" },
+      },
+      additionalProperties: false,
+    },
+    async run(client, input) {
+      const i = asRecord(input)
+      const task = await client.require(
+        "GET",
+        `/api/v2/admin/boards/${i.board}/modules/${i.module}/tasks/${i.task}`,
+        200,
+      )
+      return ok({ attachments: task.body.attachments ?? [] })
     },
   },
 ]

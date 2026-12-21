@@ -1,6 +1,6 @@
 ---
 name: actfb-mcp
-description: Set up and use the aCTFb MCP server (mcp/actfb) — 16 admin/lab tools over stdio, env-based credentials, registration in opencode.json, and the live smoke-test flow. Use when the user wants to configure the MCP server, add it to OpenCode, or drive aCTFb through MCP tools.
+description: Set up and use the aCTFb MCP server (mcp/actfb) — 18 admin/lab tools over stdio, env-based credentials, registration in opencode.json, and the live smoke-test flow. Use when the user wants to configure the MCP server, add it to OpenCode, or drive aCTFb through MCP tools.
 ---
 
 # aCTFb MCP server
@@ -48,7 +48,7 @@ env substitution (never inline secrets):
 Check state with `opencode mcp list`; tools appear under the `actfb`
 namespace (Code Mode: `tools.actfb.<tool_name>`).
 
-## Tools (16)
+## Tools (18)
 
 - **Connectivity**: `actfb_health` (health + whoami — call first).
 - **Boards**: `actfb_board_create` (board+module, admin auto-joined as
@@ -68,6 +68,8 @@ namespace (Code Mode: `tools.actfb.<tool_name>`).
 - **Instances**: `actfb_instance_start` (202 PROVISIONING),
   `actfb_instance_status`, `actfb_instance_wait_running` (polls to
   RUNNING/ERROR/EXPIRED, returns endpoints), `actfb_instance_destroy`.
+- **Files**: `actfb_task_attach` (presigned pipeline: presign → PUT →
+  complete → poll until ATTACHED/REJECTED), `actfb_task_attachments_list`.
 - **Pentest lane**: `actfb_pentest_flag_submit` (wrong flag = generic 422),
   `actfb_pentest_progress`.
 
@@ -90,5 +92,5 @@ printf '%s\n%s\n' \
    timeout 15 bun run mcp/actfb/src/index.ts
 ```
 
-Verified live against actfb-prod: tools/list → 16 tools; `actfb_board_create`
+Verified live against actfb-prod: tools/list → 18 tools; `actfb_board_create`
 → real board + module UUIDs.
