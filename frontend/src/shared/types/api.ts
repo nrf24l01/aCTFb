@@ -710,6 +710,54 @@ export interface AdminUserPatchRequest {
   accessGroupUuids?: string[]
 }
 
+export interface ApiTokenGrant {
+  permission: string
+  boardUuid?: string | null
+  moduleUuid?: string | null
+}
+
+export interface ApiToken {
+  uuid: string
+  name: string
+  prefix: string
+  grants: ApiTokenGrant[]
+  createdAt: string
+  expiresAt?: string | null
+  lastUsedAt?: string | null
+  revokedAt?: string | null
+}
+
+export interface ApiTokenCreated {
+  uuid: string
+  name: string
+  secret: string
+  grants: ApiTokenGrant[]
+  expiresAt?: string | null
+}
+
+export interface ApiTokenCreateRequest {
+  name: string
+  grants: ApiTokenGrant[]
+  expiresAt?: string | null
+}
+
+export interface ApiTokensResponse {
+  items: ApiToken[]
+}
+
+export type PermissionScope = 'global' | 'board' | 'module'
+
+export interface PermissionCatalogEntry {
+  permission: string
+  scopes: PermissionScope[]
+  source: string
+  description: string
+}
+
+export interface PermissionCatalogResponse {
+  items: PermissionCatalogEntry[]
+}
+
 export interface Audience {
   uuid: string
   boardUuid: string
