@@ -71,7 +71,7 @@ func newAccessModeHTTPFixture(t *testing.T) accessModeHTTPFixture {
 	router := httpapi.NewRouter(slog.New(slog.NewTextHandler(io.Discard, nil)), func(context.Context) error { return nil })
 	NewHandler(service, userService).RegisterRoutes(router)
 	// The global access-group routes live in the access HTTP adapter.
-	accesshttp.NewHandler(accessSvc, userService).RegisterRoutes(router)
+	accesshttp.NewHandler(accessSvc, nil, nil, userService).RegisterRoutes(router)
 
 	adminUser, adminToken := registerHTTPUser(t, ctx, userService, db, "ux_http_admin", true)
 	user, userToken := registerHTTPUser(t, ctx, userService, db, "ux_http_user", false)

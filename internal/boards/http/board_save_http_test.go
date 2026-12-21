@@ -71,7 +71,7 @@ func newNoSealerBoardFixtureWith(t *testing.T, logger *slog.Logger) noSealerBoar
 		boards.WithOutbox(events.NewOutbox(db)))
 	router := httpapi.NewRouter(logger, func(context.Context) error { return nil })
 	NewHandler(service, userService).RegisterRoutes(router)
-	accesshttp.NewHandler(accessSvc, userService).RegisterRoutes(router)
+	accesshttp.NewHandler(accessSvc, nil, nil, userService).RegisterRoutes(router)
 
 	_, adminToken := registerHTTPUser(t, ctx, userService, db, "board_save_admin_"+uuid.NewString()[:8], true)
 	return noSealerBoardFixture{db: db, router: router, ctx: ctx, users: userService, admin: adminToken}

@@ -14,6 +14,7 @@ import (
 
 	"github.com/nrf24l01/actfb/internal/access"
 	"github.com/nrf24l01/actfb/internal/authorization"
+	"github.com/nrf24l01/actfb/internal/authtokens"
 	oapimodels "github.com/nrf24l01/actfb/internal/generated/openapi/models"
 )
 
@@ -38,6 +39,10 @@ const (
 	errorCodeAudienceMemberExists = oapimodels.ErrorCodeAUDIENCEMEMBERALREADYEXISTS
 	errorCodeAudienceMemberNo     = oapimodels.ErrorCodeAUDIENCEMEMBERNOTFOUND
 	errorCodeLastAdmin            = oapimodels.ErrorCodeACTIONNOTSUPPORTED
+	errorCodeTokenNotFound        = oapimodels.ErrorCodeTOKENNOTFOUND
+	errorCodeTokenNameExists      = oapimodels.ErrorCodeTOKENNAMEEXISTS
+	errorCodeTokenGrantInvalid    = oapimodels.ErrorCodeTOKENGRANTINVALID
+	errorCodeTokenGrantNotAllowed = oapimodels.ErrorCodeTOKENGRANTNOTALLOWED
 )
 
 type apiProblem struct {
@@ -205,6 +210,16 @@ func (h *Handler) writeServiceError(c *echo.Context, err error) error {
 		return validationProblem("subject", "Invalid audience subject for this board", "INVALID_VALUE").write(c)
 	case stderrors.Is(err, access.ErrInvalidInput):
 		return validationProblem("body", "Invalid value", "INVALID_VALUE").write(c)
+	case stderrors.Is(err, access.ErrApiTokenNameRequired):
+		return validationProblem("name", "name is required", "INVALID_VALUE").write(c)
+	case stderrors.Is(err, access.ErrApiTokenGrantInvalid):
+		return writeProblem(c, http.StatusUnprocessableEntity, errorCodeTokenGrantInvalid, "API token grant is invalid")
+	case stderrors.Is(err, access.ErrApiTokenGrantNotAllowed):
+		return writeProblem(c, http.StatusForbidden, errorCodeTokenGrantNotAllowed, "API token grant is not allowed")
+	case stderrors.Is(err, access.ErrApiTokenNotFound):
+		return writeProblem(c, http.StatusNotFound, errorCodeTokenNotFound, "API token not found")
+	case stderrors.Is(err, authtokens.ErrTokenNameExists):
+		return writeProblem(c, http.StatusConflict, errorCodeTokenNameExists, "An active API token with this name already exists")
 	default:
 		return writeProblem(c, http.StatusInternalServerError, errorCodeInternalError, "Internal server error")
 	}

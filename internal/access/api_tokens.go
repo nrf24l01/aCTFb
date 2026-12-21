@@ -87,6 +87,15 @@ func (s *ApiTokenService) ready() error {
 	return nil
 }
 
+// RequireManage enforces the live platform.users.manage permission shared by
+// the API-token admin operations and the permission-catalog read.
+func (s *ApiTokenService) RequireManage(ctx context.Context, actor authorization.Principal) error {
+	if err := s.ready(); err != nil {
+		return err
+	}
+	return s.requirePlatformUsersManage(ctx, actor)
+}
+
 // requirePlatformUsersManage performs the live global authorization check shared
 // by all token operations. It re-reads the actor's state through the authorizer;
 // Principal.GlobalRoles is never trusted.

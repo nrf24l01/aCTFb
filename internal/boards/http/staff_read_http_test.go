@@ -73,7 +73,7 @@ func newStaffReadHTTPFixture(t *testing.T) staffReadHTTPFixture {
 		boards.WithAccessPolicy(accessSvc), boards.WithAccessService(accessSvc))
 	router := httpapi.NewRouter(slog.New(slog.NewTextHandler(io.Discard, nil)), func(context.Context) error { return nil })
 	NewHandler(service, userService).RegisterRoutes(router)
-	accesshttp.NewHandler(accessSvc, userService).RegisterRoutes(router)
+	accesshttp.NewHandler(accessSvc, nil, nil, userService).RegisterRoutes(router)
 	return staffReadHTTPFixture{db: db, router: router, ctx: ctx, users: userService, userCfg: cfg}
 }
 

@@ -19,11 +19,10 @@ import (
 
 	"github.com/nrf24l01/actfb/internal/access"
 	"github.com/nrf24l01/actfb/internal/admincli"
-	"github.com/nrf24l01/actfb/internal/attackdefense"
 	"github.com/nrf24l01/actfb/internal/artifact"
+	"github.com/nrf24l01/actfb/internal/attackdefense"
 	"github.com/nrf24l01/actfb/internal/authorization"
 	"github.com/nrf24l01/actfb/internal/authtokens"
-	"github.com/nrf24l01/actfb/internal/operationshttp"
 	"github.com/nrf24l01/actfb/internal/boards"
 	"github.com/nrf24l01/actfb/internal/config"
 	"github.com/nrf24l01/actfb/internal/deployment"
@@ -32,6 +31,7 @@ import (
 	"github.com/nrf24l01/actfb/internal/httpapi"
 	"github.com/nrf24l01/actfb/internal/instances"
 	"github.com/nrf24l01/actfb/internal/integrations"
+	"github.com/nrf24l01/actfb/internal/operationshttp"
 	platformnats "github.com/nrf24l01/actfb/internal/platform/nats"
 	"github.com/nrf24l01/actfb/internal/platform/postgres"
 	"github.com/nrf24l01/actfb/internal/platform/ratelimit"
@@ -166,6 +166,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	)
 	roleService := authorization.NewRoleService(db, authorizer)
 	accessService := access.NewService(db, authorizer, access.WithArgon2(cfg.Argon2id))
+	apiTokenService := access.NewApiTokenService(db, tokenStore, registry, authorizer)
 
 	var sealer secrets.Sealer
 	if strings.TrimSpace(cfg.Deployment.CredentialKey) != "" {
@@ -454,6 +455,8 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	registerBoardRoutes(router, boardService, roleService, authorizer, grantStore, userService, fileService == nil)
 	registerExtendedRoutes(router, extendedServices{
 		access:        accessService,
+		apiTokens:     apiTokenService,
+		permissions:   registry,
 		files:         fileService,
 		deployment:    deploymentService,
 		projects:      projectService,

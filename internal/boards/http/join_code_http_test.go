@@ -74,7 +74,7 @@ func newJoinCodeHTTPFixture(t *testing.T, visibility, registration, accessMode s
 		boards.WithSealer(sealer), boards.WithOutbox(events.NewOutbox(db)))
 	router := httpapi.NewRouter(nil, func(context.Context) error { return nil })
 	NewHandler(service, userService).RegisterRoutes(router)
-	accesshttp.NewHandler(accessSvc, userService).RegisterRoutes(router)
+	accesshttp.NewHandler(accessSvc, nil, nil, userService).RegisterRoutes(router)
 
 	_, adminToken := registerHTTPUser(t, ctx, userService, db, "join_admin_"+uuid.NewString()[:8], true)
 
