@@ -1,3 +1,5 @@
+import { translate } from '@/shared/i18n'
+
 /**
  * One place that turns an API status string into a label and a visual tone.
  *
@@ -92,9 +94,11 @@ export function statusTone(status: string): StatusTone {
 
 export function statusLabel(status: string): string {
   const key = normalizeStatus(status)
-  const known = STATUS_META[key]
-  if (known) return known.label
-
+  if (STATUS_META[key] || key.length > 0) {
+    const message = translate(`common.statusLabels.${key}`)
+    // A miss returns the key path; fall back to a readable status string.
+    if (message && message !== `common.statusLabels.${key}`) return message
+  }
   const words = key.toLowerCase().replace(/_/g, ' ').trim()
   return words.length > 0 ? words.charAt(0).toUpperCase() + words.slice(1) : status
 }
