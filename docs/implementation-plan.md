@@ -2038,9 +2038,25 @@ Subagent review of admin + boards frontend; claims re-verified against the worki
   droplet + 32 sparks; unknown points omit the delta, zero shows +0; all decoration ≤950ms;
   prefers-reduced-motion static strip; one polite announcement; no replay on reopen. Sound
   deferred: no preferences surface exists yet (honest gap).
-- [ ] §8 full EN/RU i18n (Vue I18n + ru catalogs for every route/state, locale-aware Intl
-  formatting with ru plurals, error-code translation, language switcher, CI key-parity and
-  hardcoded-literal gates, both-locale captures). Biggest slice — sequential after §2–7.
+- [x] §8 full EN/RU i18n — INFRASTRUCTURE (d467ccf): Vue I18n EN/RU (12 groups), locale
+  resolution/persistence, ru plural rules (4767a96-era foundation fix from wave 1),
+  locale-aware Intl (en-GB/ru-RU), translateApiError with error codes, language switcher
+  (shell header, phone account menu, profile preferences), CI gates i18n:check (key parity,
+  nonempty, placeholders, per-language plural minima, identical-text allowlist) and
+  i18n:literals (template text + aria/placeholder/title/alt audit).
+- [x] §8 extraction waves: wave 1 layout/auth/site (1e8ed9e, 406 keys); wave 2 boards
+  participant + scoreboard (bae3c67, 864 keys); shared status labels (3260599, 1969 keys after
+  wave 3); wave 3 studio/admin (28f5a3b, 1920 keys); wave 4 instances/teams/audiences/pentest/
+  attack-defense/files/MarkdownEditor (in flight). Gates after each wave: full vitest,
+  typecheck, i18n:check.
+- [x] §6 backend: flag+runtime solve integration (013ccdb); start replay (existing
+  instances_pg_test.go:124), extend replay, quota serialization, role revocation before worker
+  already covered. Team-start fixture test: mechanism covered by per-scope serialization tests;
+  no dedicated TEAM fixture test (honest gap).
+- [ ] §8 remaining: wave 4 report; global i18n:literals == 0; frontend build + deploy;
+  both-locale browser verification (switch, reload persists, ru-RU default) and captures at
+  320/390/1440 in both themes; §6 browser journey on the deployed stack (studio create
+  FLAG+runtime -> publish -> participant starts -> flag -> solved tile).
 
 ### Environmental / owner-gated (unchanged)
 - [ ] Proxmox pair (A10/A18) — BLOCKED on owner host.
