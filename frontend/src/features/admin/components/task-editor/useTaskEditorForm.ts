@@ -77,6 +77,13 @@ export type TaskEditor = ReturnType<typeof useTaskEditorForm>
 export function useTaskEditorForm(context: TaskEditorContext) {
   const replacementConfirmOpen = ref(false)
   let replacementRevision = ''
+  /**
+   * §1: converting an existing task's answer method (e.g. MANUAL -> FLAG) is a
+   * deliberate, confirmed action. Review history and verdicts are preserved;
+   * converting back is always available and is the rollback path.
+   */
+  const conversionConfirmOpen = ref(false)
+  let conversionRevision = ''
   const availableTypes = computed(() => {
     const allowed = context.allowedTaskTypes?.()
     const permitted = allowed?.length ? allowed : nativeTaskTypes
@@ -430,7 +437,7 @@ export function useTaskEditorForm(context: TaskEditorContext) {
    * client-side check failed or the server rejected the write (the failure is
    * kept in `error`/`problems`, and nothing is discarded).
    */
-  async function submit(replacementConfirmed = false): Promise<AdminTask | null> {
+  async function submit(replacementConfirmed = false, conversionConfirmed = false): Promise<AdminTask | null> {
     if (pending.value) return null
     error.value = null
     const task = context.task()
@@ -452,6 +459,15 @@ export function useTaskEditorForm(context: TaskEditorContext) {
     if (Object.values(problems.value).some(Boolean)) return null
 
     const submittedRevision = JSON.stringify(snapshot())
+    if (task && task.type !== form.type) {
+      if (!conversionConfirmed || conversionRevision !== submittedRevision) {
+        conversionRevision = submittedRevision
+        conversionConfirmOpen.value = true
+        return null
+      }
+    }
+    conversionConfirmOpen.value = false
+    conversionRevision = ''
     if (task && task.answerConfiguration?.configured !== false && answers.answers.length > 0) {
       if (!replacementConfirmed || replacementRevision !== submittedRevision) {
         replacementRevision = submittedRevision
@@ -539,6 +555,7 @@ export function useTaskEditorForm(context: TaskEditorContext) {
     error,
     pending,
     replacementConfirmOpen,
+    conversionConfirmOpen,
     isEdit,
     task,
     availableTypes,

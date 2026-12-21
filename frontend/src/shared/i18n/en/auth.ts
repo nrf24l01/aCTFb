@@ -1,0 +1,20 @@
+export default {
+  signIn: 'Sign in',
+  signOut: 'Sign out',
+  username: 'Username',
+  password: 'Password',
+  email: 'Email',
+  createAccount: 'Create an account',
+  forgotPassword: 'Forgot password?',
+  resetPassword: 'Reset password',
+  useYourAccount: 'Use your aCTFb account.',
+  signInToSubmit: 'Sign in to submit',
+  signInToSubmitBody: 'to submit an answer or start an instance.',
+  accountMenu: 'Account menu',
+  register: 'Register',
+  errors: {
+    invalidCredentials: 'Invalid username or password.',
+    emailNotVerified: 'Confirm your email address before signing in.',
+    generic: 'Sign-in failed. Check your details and try again.',
+  },
+}

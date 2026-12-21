@@ -10,6 +10,7 @@ import FormField from '@/components/layout/FormField.vue'
 import PageContainer from '@/components/layout/PageContainer.vue'
 import PageHeader from '@/components/layout/PageHeader.vue'
 import AppearanceSettings from '@/features/auth/components/AppearanceSettings.vue'
+import LocaleSwitcher from '@/components/layout/LocaleSwitcher.vue'
 import { isApiError } from '@/shared/api/errors'
 import { changePassword, requestEmailVerification, updateMe } from '@/features/auth/api/auth'
 import { useSession } from '@/features/auth/session'
@@ -206,6 +207,18 @@ async function resendVerification() {
           <p v-else class="max-w-2xl text-sm text-muted-foreground">
             This address is confirmed for your account.
           </p>
+        </div>
+      </section>
+
+      <section aria-labelledby="profile-language-heading" class="border border-border">
+        <div class="border-b border-border px-4 py-3">
+          <h2 id="profile-language-heading" class="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+            Language
+          </h2>
+        </div>
+        <div class="flex items-center justify-between gap-3 px-4 py-4">
+          <p class="text-sm text-muted-foreground">Interface language. Switching is immediate and keeps your unsaved work.</p>
+          <LocaleSwitcher />
         </div>
       </section>
 

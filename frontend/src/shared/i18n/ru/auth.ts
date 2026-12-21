@@ -1,0 +1,20 @@
+export default {
+  signIn: 'Войти',
+  signOut: 'Выйти',
+  username: 'Имя пользователя',
+  password: 'Пароль',
+  email: 'Эл. почта',
+  createAccount: 'Создать аккаунт',
+  forgotPassword: 'Забыли пароль?',
+  resetPassword: 'Сбросить пароль',
+  useYourAccount: 'Используйте свою учётную запись aCTFb.',
+  signInToSubmit: 'Войдите, чтобы отправить ответ',
+  signInToSubmitBody: 'чтобы отправить ответ или запустить инстанс.',
+  accountMenu: 'Меню аккаунта',
+  register: 'Регистрация',
+  errors: {
+    invalidCredentials: 'Неверное имя пользователя или пароль.',
+    emailNotVerified: 'Подтвердите адрес эл. почты перед входом.',
+    generic: 'Не удалось войти. Проверьте данные и повторите попытку.',
+  },
+}

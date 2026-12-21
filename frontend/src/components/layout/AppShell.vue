@@ -12,6 +12,7 @@ import { pluginsApi } from '@/features/plugins/api'
 import { isSafeVisiblePluginPath } from '@/features/plugins/bridge'
 import ParticipantHeader from './ParticipantHeader.vue'
 import AccountMenu from './AccountMenu.vue'
+import LocaleSwitcher from './LocaleSwitcher.vue'
 import ConnectionStatus from './ConnectionStatus.vue'
 import { boardsApi } from '@/features/boards/api/boards'
 import { useRecentModuleLifecycle } from '@/features/boards/recentModules'
@@ -229,6 +230,8 @@ async function completeSignOut() {
       </div>
 
       <div class="flex min-w-0 items-center justify-end gap-2 px-2" :class="participant ? 'shrink-0' : 'flex-1'">
+        <!-- §8.2: language is always reachable from the shell, including phones. -->
+        <LocaleSwitcher class="max-md:hidden" />
         <AccountMenu
           v-if="state.status === 'authenticated' && state.user"
           :username="state.user.username"

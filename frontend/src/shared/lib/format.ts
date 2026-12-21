@@ -1,8 +1,20 @@
+import { i18n } from '@/shared/i18n'
+
+/**
+ * Locale-aware display formatting (§8.4). Ranking order, tie-breaks and scores
+ * never depend on the display locale; only presentation does.
+ */
+/** App locale → Intl locale. English keeps the established en-GB layout. */
+function displayLocale(): string {
+  const locale = i18n.global.locale.value
+  return locale === 'ru' ? 'ru-RU' : 'en-GB'
+}
+
 export function formatDateTime(value: string | null | undefined): string {
   if (!value) return '—'
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return '—'
-  return new Intl.DateTimeFormat('en-GB', {
+  return new Intl.DateTimeFormat(displayLocale(), {
     year: 'numeric',
     month: 'short',
     day: '2-digit',
@@ -27,22 +39,59 @@ export function toIsoOrNull(value: string): string | null {
 }
 
 export function formatPoints(points: number | null | undefined): string {
-  return points === null || points === undefined ? '—' : String(points)
+  if (points === null || points === undefined) return '—'
+  return new Intl.NumberFormat(displayLocale()).format(points)
 }
 
-export function plural(count: number, singular: string, pluralWord = `${singular}s`): string {
-  return `${count} ${count === 1 ? singular : pluralWord}`
+/**
+ * Locale-aware plural via Intl.PluralRules. Prefer catalog messages with
+ * `|` variants in components; this helper serves utilities that compose a
+ * count with a localized noun.
+ *
+ * Legacy call sites pass a bare English noun pair; the object form is the
+ * preferred locale-aware shape (ru needs one|few|many).
+ */
+export function plural(
+  count: number,
+  formsOrSingular: { one: string; few?: string; many?: string; other?: string } | string,
+  pluralWord?: string,
+): string {
+  const formatted = new Intl.NumberFormat(displayLocale()).format(count)
+  if (typeof formsOrSingular === 'string') {
+    const word = count === 1 ? formsOrSingular : pluralWord ?? `${formsOrSingular}s`
+    return `${formatted} ${word}`
+  }
+  const category = new Intl.PluralRules(displayLocale()).select(count)
+  const form =
+    (category === 'one' && formsOrSingular.one) ||
+    (category === 'few' && formsOrSingular.few) ||
+    (category === 'many' && formsOrSingular.many) ||
+    formsOrSingular.other ||
+    formsOrSingular.one
+  return String(form).replaceAll('{count}', formatted)
 }
 
 export function formatBytes(bytes: number | null | undefined): string {
   if (bytes === null || bytes === undefined || bytes < 0) return '—'
   if (bytes < 1024) return `${bytes} B`
   const units = ['KiB', 'MiB', 'GiB']
-  let value = bytes / 1024
-  let unit = 0
-  while (value >= 1024 && unit < units.length - 1) {
-    value /= 1024
+  const value = new Intl.NumberFormat(displayLocale(), { maximumFractionDigits: 1 })
+  let scaled = bytes
+  let unit = -1
+  while (scaled >= 1024 && unit < units.length - 1) {
+    scaled /= 1024
     unit += 1
   }
-  return `${value.toFixed(value >= 10 ? 0 : 1)} ${units[unit]}`
+  return `${value.format(scaled)} ${units[unit]}`
+}
+
+/** Human duration from seconds; locale-aware units. */
+export function formatDuration(seconds: number | null | undefined): string {
+  if (seconds === null || seconds === undefined || seconds < 0) return '—'
+  const safe = Math.round(seconds)
+  const hours = Math.floor(safe / 3600)
+  const minutes = Math.round((safe % 3600) / 60)
+  if (hours > 0 && minutes > 0) return `${hours} h ${minutes} min`
+  if (hours > 0) return `${hours} h`
+  return `${minutes} min`
 }

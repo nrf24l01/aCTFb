@@ -1,0 +1,15 @@
+export default {
+  openTab: 'Открыть в новой вкладке',
+  solved: 'Решено',
+  unsolved: 'Не решено',
+  submitFlag: 'Отправить флаг',
+  dockHeading: 'Отправить флаг',
+  condition: 'Условие',
+  attachments: 'Вложения',
+  pointsLabel: 'Баллы',
+  closeTask: 'Закрыть задание',
+  notAvailable: 'Это задание сейчас недоступно для отправки.',
+  noAutomaticFlag: 'Это задание не принимает автоматические флаги.',
+  useSpecialized: 'Используйте специализированный сценарий этого модуля.',
+  taskCategoryPoints: '{category} · {points} баллов',
+}

@@ -1,0 +1,15 @@
+export default {
+  users: 'Users',
+  accessGroups: 'Access groups',
+  integrations: 'Integrations',
+  newUser: 'New user',
+  searchUsers: 'Search users',
+  apiTokens: 'API tokens',
+  tokens: 'Tokens',
+  role: 'Role',
+  status: 'Status',
+  createdAt: 'Created',
+  actions: 'Actions',
+  email: 'Email',
+  joined: 'Joined',
+}

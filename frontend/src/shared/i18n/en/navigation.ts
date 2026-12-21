@@ -1,0 +1,18 @@
+export default {
+  boards: 'Boards',
+  tasks: 'Tasks',
+  instances: 'Instances',
+  scoreboard: 'Scoreboard',
+  ranking: 'Ranking',
+  matrix: 'Matrix',
+  studio: 'Studio',
+  admin: 'Platform administration',
+  templates: 'Templates',
+  library: 'Library',
+  plugins: 'Plugins',
+  settings: 'Settings',
+  participants: 'Participants',
+  navigation: 'Main navigation',
+  participantView: 'Participant view',
+  backToBoards: 'Back to boards',
+}

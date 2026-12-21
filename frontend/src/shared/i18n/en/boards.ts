@@ -1,0 +1,22 @@
+export default {
+  joinBoard: 'Join a board',
+  myBoards: 'My boards',
+  joined: 'Joined',
+  open: 'Open',
+  draft: 'Draft',
+  active: 'Active',
+  archived: 'Archived',
+  modules: '{count} module | {count} modules',
+  noBoards: 'No boards yet',
+  noBoardsHint: 'Boards you joined, plus published boards you can browse, appear here.',
+  taskNavigation: 'Task navigation',
+  module: 'Module',
+  task: 'Task',
+  selectedModuleUnavailable: 'Selected module is unavailable',
+  notAvailableYet: 'Not available yet',
+  notAvailableBody: 'The board, module or schedule does not allow submissions right now.',
+  organizerPreview: 'Organizer preview — participant access is unavailable',
+  organizerPreviewBody:
+    'You are reading this task as staff. Submission, instance actions and your own history need live board participation, so they are not offered here.',
+  submissionAfterJoin: 'Submission and instance actions are available after joining the board.',
+}

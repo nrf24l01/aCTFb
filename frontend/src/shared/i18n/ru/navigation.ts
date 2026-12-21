@@ -1,0 +1,18 @@
+export default {
+  boards: 'Доски',
+  tasks: 'Задания',
+  instances: 'Инстансы',
+  scoreboard: 'Таблица результатов',
+  ranking: 'Рейтинг',
+  matrix: 'Матрица',
+  studio: 'Студия',
+  admin: 'Администрирование платформы',
+  templates: 'Шаблоны',
+  library: 'Библиотека',
+  plugins: 'Плагины',
+  settings: 'Настройки',
+  participants: 'Участники',
+  navigation: 'Основная навигация',
+  participantView: 'Режим участника',
+  backToBoards: 'К доскам',
+}

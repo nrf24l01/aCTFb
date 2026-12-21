@@ -455,7 +455,15 @@ describe('AdminBoardPage settings section', () => {
     expect(boardAction).not.toHaveBeenCalled()
 
     boardAction.mockRejectedValue(new Error('server refused'))
+    // Publishing opens the §1 summary dialog; the action runs on confirm.
     await buttonByText(wrapper, 'Publish')!.trigger('click')
+    await flushPromises()
+    expect(document.body.textContent).toContain('Publish this board?')
+    const confirm = Array.from(document.body.querySelectorAll('button')).find((button) =>
+      button.textContent?.trim() === 'Publish board',
+    )
+    expect(confirm).toBeTruthy()
+    confirm!.dispatchEvent(new Event('click', { bubbles: true }))
     await flushPromises()
     expect(wrapper.text()).toContain('Board action failed')
     expect(wrapper.get('#lifecycle-body').text()).not.toContain('Board action failed')

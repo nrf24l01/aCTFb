@@ -164,12 +164,12 @@ async function focusFirstProblem() {
   document.getElementById(first.field)?.focus()
 }
 
-async function save(replacementConfirmed = false) {
+async function save(replacementConfirmed = false, conversionConfirmed = false) {
   saved.value = false
   // Capture the scope this draft belongs to before the write.
   const boardId = boardUuid.value
   const moduleId = moduleUuid.value
-  const result = await editor.submit(replacementConfirmed)
+  const result = await editor.submit(replacementConfirmed, conversionConfirmed)
   if (!result) {
     // A client-side rejection has no API error; a server rejection keeps its
     // message and the entire draft, including untouched sections.
@@ -193,6 +193,16 @@ onMounted(() => {
 
 <template>
   <PageContainer>
+    <ConfirmDialog
+      :open="editor.conversionConfirmOpen.value"
+      :title="`Convert from ${editor.task.value?.type ?? 'the current type'} to ${editor.form.type}?`"
+      description="The answer method changes: existing review history and verdicts are preserved, pending reviews are never discarded, and you can convert back at any time as the rollback path."
+      confirm-label="Convert and save"
+      destructive
+      :pending="editor.pending.value"
+      @update:open="(open) => { editor.conversionConfirmOpen.value = open }"
+      @confirm="save(false, true)"
+    />
     <ConfirmDialog
       :open="editor.replacementConfirmOpen.value"
       title="Replace accepted answers?"

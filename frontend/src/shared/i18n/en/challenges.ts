@@ -1,0 +1,15 @@
+export default {
+  openTab: 'Open in new tab',
+  solved: 'Solved',
+  unsolved: 'Unsolved',
+  submitFlag: 'Submit flag',
+  dockHeading: 'Submit flag',
+  condition: 'Condition',
+  attachments: 'Attachments',
+  pointsLabel: 'Points',
+  closeTask: 'Close task',
+  notAvailable: 'This task is not available for submission right now.',
+  noAutomaticFlag: 'This task does not accept automatic flag submissions.',
+  useSpecialized: 'Use the module-specific workflow for this task.',
+  taskCategoryPoints: '{category} · {points} points',
+}

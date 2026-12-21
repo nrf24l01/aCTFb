@@ -215,6 +215,48 @@ function refresh() {
   void load('refresh')
 }
 
+// §1: a summary before publication — module names, enabled state, task counts —
+// so publishing is a deliberate, informed action, not a blind click.
+const publishOpen = ref(false)
+const publishLoading = ref(false)
+const publishError = ref<unknown>(null)
+interface PublishSummaryRow { uuid: string; name: string; types: string; tasks: number; enabled: boolean }
+const publishSummary = ref<PublishSummaryRow[]>([])
+
+async function summarizeForPublish() {
+  publishOpen.value = true
+  publishLoading.value = true
+  publishError.value = null
+  try {
+    const rows: PublishSummaryRow[] = []
+    for (const module of modules.value) {
+      let tasks = 0
+      try {
+        const page = await boardsApi.listAdminTasks(boardUuid.value, module.uuid, { limit: 100, offset: 0 })
+        tasks = page.total
+      } catch {
+        tasks = 0
+      }
+      rows.push({
+        uuid: module.uuid,
+        name: module.name,
+        types: (module.allowedTaskTypes ?? []).join(', ') || module.type,
+        tasks,
+        enabled: module.enabled,
+      })
+    }
+    publishSummary.value = rows
+  } catch (caught) {
+    publishError.value = caught
+  } finally {
+    publishLoading.value = false
+  }
+}
+
+function confirmPublish() {
+  void runAction('PUBLISH').then(() => { publishOpen.value = false })
+}
+
 async function runAction(action: 'PUBLISH' | 'UNPUBLISH' | 'ARCHIVE') {
   actionPending.value = true
   actionError.value = null
@@ -512,7 +554,7 @@ void load()
             <Button
               v-if="canPublish && board.status !== 'ARCHIVED' && board.status !== 'ACTIVE'"
               :disabled="actionPending || modules.length === 0"
-              @click="runAction('PUBLISH')"
+              @click="summarizeForPublish"
             >
               {{ actionPending ? 'Working…' : 'Publish' }}
             </Button>
@@ -550,6 +592,31 @@ void load()
         </section>
       </div>
 
+      <ConfirmDialog
+        :open="publishOpen"
+        title="Publish this board?"
+        :description="publishSummary.length === 0 ? 'The board has no modules yet.' : 'Participants will see the modules and tasks below. Publishing is reversible: you can unpublish while the board stays in Draft.'"
+        :confirm-label="actionPending ? 'Publishing…' : 'Publish board'"
+        :pending="actionPending || publishLoading"
+        @update:open="(open) => (publishOpen = open)"
+        @confirm="confirmPublish"
+      >
+        <div class="space-y-2 text-sm">
+          <p v-if="publishLoading" class="text-muted-foreground">Collecting modules and task counts…</p>
+          <ErrorAlert v-else-if="publishError" :error="publishError" title="Could not summarize the board" />
+          <ul v-else class="space-y-1">
+            <li v-for="row in publishSummary" :key="row.uuid" class="flex flex-wrap items-baseline gap-x-3 border-b border-border pb-1">
+              <span class="font-medium">{{ row.name }}</span>
+              <span class="text-xs text-muted-foreground">{{ row.types }}</span>
+              <span class="text-xs text-muted-foreground">{{ row.tasks }} task(s)</span>
+              <span v-if="!row.enabled" class="text-xs text-status-warning-ink">disabled</span>
+            </li>
+          </ul>
+          <p class="text-xs text-muted-foreground">
+            Staff reads of published tasks show the organizer preview; participants see the live workflow.
+          </p>
+        </div>
+      </ConfirmDialog>
       <ConfirmDialog
         :open="Boolean(deleteModule)"
         title="Delete module"

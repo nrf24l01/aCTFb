@@ -1,0 +1,15 @@
+export default {
+  users: 'Пользователи',
+  accessGroups: 'Группы доступа',
+  integrations: 'Интеграции',
+  newUser: 'Новый пользователь',
+  searchUsers: 'Поиск пользователей',
+  apiTokens: 'API-токены',
+  tokens: 'Токены',
+  role: 'Роль',
+  status: 'Статус',
+  createdAt: 'Создан',
+  actions: 'Действия',
+  email: 'Эл. почта',
+  joined: 'Присоединился',
+}

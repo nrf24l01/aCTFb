@@ -11,7 +11,9 @@
     "test:unit": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "playwright test",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "i18n:check": "bun scripts/i18n-check.ts",
+    "i18n:literals": "bun scripts/i18n-literals.ts"
   },
   "dependencies": {
     "@codemirror/commands": "^6.11.2",
@@ -42,6 +44,7 @@
     "marked": "17.0.6",
     "reka-ui": "2.11.0",
     "vue": "3.5.45",
+    "vue-i18n": "^11",
     "vue-router": "4.6.4"
   },
   "devDependencies": {

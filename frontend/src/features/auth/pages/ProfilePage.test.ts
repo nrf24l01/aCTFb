@@ -83,7 +83,7 @@ describe('ProfilePage account grouping', () => {
   it('groups account, security, email and appearance sections', async () => {
     const wrapper = await mountPage()
 
-    expect(headingText(wrapper)).toEqual(['Account', 'Security', 'Email', 'Appearance'])
+    expect(headingText(wrapper)).toEqual(['Account', 'Security', 'Email', 'Language', 'Appearance'])
     expect(wrapper.text()).toContain('learner@example.test')
     expect(wrapper.text()).toContain('user')
     expect(wrapper.find('#profile-username').exists()).toBe(true)

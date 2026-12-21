@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ChevronDownIcon, UserRoundIcon } from '@lucide/vue'
+import LocaleSwitcher from './LocaleSwitcher.vue'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
@@ -26,6 +27,11 @@ const emit = defineEmits<{ signOut: [] }>()
       <DropdownMenuItem v-if="studioPath" as-child><RouterLink :to="studioPath">Board Studio</RouterLink></DropdownMenuItem>
       <DropdownMenuItem v-if="platformAdmin" as-child><RouterLink to="/admin/boards">Platform administration</RouterLink></DropdownMenuItem>
       <DropdownMenuSeparator />
+      <div class="flex items-center justify-between gap-2 px-2 py-1.5 md:hidden">
+        <span class="text-xs text-muted-foreground">Language</span>
+        <LocaleSwitcher />
+      </div>
+      <DropdownMenuSeparator class="md:hidden" />
       <DropdownMenuItem @select="emit('signOut')">Sign out</DropdownMenuItem>
     </DropdownMenuContent>
   </DropdownMenu>

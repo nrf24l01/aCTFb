@@ -10,6 +10,7 @@ import '@/style.css'
 
 import { createApp } from 'vue'
 import { initializeTheme } from '@/shared/theme'
+import { i18n } from '@/shared/i18n'
 import { installMarkdownCodeCopy } from '@/shared/lib/markdown'
 import App from './app/App.vue'
 import router from './app/router'
@@ -21,4 +22,4 @@ initializeTheme()
 // One delegated listener for every rendered code block's Copy control.
 installMarkdownCodeCopy()
 
-createApp(App).use(router).mount('#app')
+createApp(App).use(i18n).use(router).mount('#app')
