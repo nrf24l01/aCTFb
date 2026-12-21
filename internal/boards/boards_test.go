@@ -137,6 +137,16 @@ func TestValidateTaskPolicy(t *testing.T) {
 	if err := validateTaskInput(task, module); err != nil {
 		t.Fatalf("FLAG with runtime rejected: %v", err)
 	}
+	// Legacy INSTANCE modules admit the normalized MANUAL + runtime task.
+	normalized := Task{
+		Title: "Normalized", Category: "web", Type: TaskTypeManual, Points: 10, Visible: true,
+		SubmissionMode: SubmissionModeText, SubmissionChecker: SubmissionCheckerManual,
+		InstanceEnabled: true,
+	}
+	if err := validateTaskInput(normalized, Module{Type: ModuleTypeTasks,
+		AllowedTaskTypes: []string{TaskTypeInstance}, Enabled: true}); err != nil {
+		t.Fatalf("normalized MANUAL task in legacy INSTANCE module rejected: %v", err)
+	}
 	extension := Task{
 		Type: TaskTypeExtension, Title: "Plugin task", Category: "web", Points: 10,
 		SubmissionMode: SubmissionModeText, SubmissionChecker: SubmissionCheckerPlugin,

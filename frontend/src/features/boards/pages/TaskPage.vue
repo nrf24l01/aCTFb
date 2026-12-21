@@ -85,7 +85,6 @@ const canEdit = computed(
 const isManualReview = computed(() => task.value?.type === 'MANUAL' || task.value?.type === 'INSTANCE')
 const isFlagTask = computed(() => task.value?.type === 'FLAG')
 const hasRuntime = computed(() => task.value?.type === 'INSTANCE' || task.value?.instance.required === true)
-const hasAside = computed(() => hasRuntime.value)
 
 /**
  * §1: an unrecognizable answer/runtime combination is a configuration error
@@ -452,9 +451,21 @@ watch([boardUuid, moduleUuid, taskUuid, accountKey], (_next, previous) => {
           </p>
         </div>
 
-        <div v-else-if="!taskConfigError" :class="hasAside ? 'workspace-layout workspace-layout--task' : 'space-y-6'" data-slot="workspace">
-          <div class="workspace-main space-y-6" data-slot="workspace-main">
+        <!-- §1 target table: MANUAL (including legacy INSTANCE) with a runtime
+             reads in one column: condition -> instance panel -> configured
+             report form -> review history. No two-column workspace. -->
+        <div v-else-if="!taskConfigError" class="space-y-6" data-slot="workspace">
+          <div class="space-y-6" data-slot="workspace-main" :class="isManualReview && !isDialog ? 'mx-auto max-w-4xl' : ''">
             <ChallengeContent :task="task" @download="downloadAttachment" />
+
+            <InstancePanel
+              v-if="isParticipant && hasRuntime && isManualReview"
+              :key="`instance-manual-${task.uuid}`"
+              :board-uuid="boardUuid"
+              :module-uuid="moduleUuid"
+              :task="task"
+              @changed="load"
+            />
 
             <ManualSubmissionForm
               v-if="isParticipant && isManualReview"
@@ -464,25 +475,12 @@ watch([boardUuid, moduleUuid, taskUuid, accountKey], (_next, previous) => {
               :module-uuid="moduleUuid"
               :task="task"
               :own-review-status="ownReviewStatus"
-              :class="isDialog ? '' : 'max-w-4xl'"
               @submitted="onSubmitted"
             />
-          </div>
-
-          <div v-if="hasAside" class="workspace-aside space-y-4" data-slot="workspace-aside">
-            <template v-if="isParticipant">
-              <p v-if="!isManualReview" class="text-sm text-muted-foreground">
-                {{ t('challenges.useSpecialized') }}
-              </p>
-              <InstancePanel
-                v-if="hasRuntime"
-                :board-uuid="boardUuid"
-                :module-uuid="moduleUuid"
-                :task="task"
-                @changed="load"
-              />
-            </template>
-            <p v-else class="text-sm text-muted-foreground">
+            <p v-else-if="isParticipant && !isManualReview" class="text-sm text-muted-foreground">
+              {{ t('challenges.useSpecialized') }}
+            </p>
+            <p v-else-if="!isParticipant" class="text-sm text-muted-foreground">
               {{ t('boards.submissionAndInstanceAfterJoin') }}
             </p>
           </div>

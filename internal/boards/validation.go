@@ -194,7 +194,12 @@ func validateTaskInput(task Task, module Module) error {
 	} else if task.ExtensionKey != "" || task.CheckerKey != "" {
 		return Unsupported("body.extensionKey", "only EXTENSION tasks may set extensionKey/checkerKey")
 	}
-	if !containsString(module.AllowedTaskTypes, task.Type) {
+	// Legacy INSTANCE modules keep their tasks working under the normalized
+	// representation (manual answer + runtime): a module that allows INSTANCE
+	// also admits MANUAL tasks.
+	allowedByModule := containsString(module.AllowedTaskTypes, task.Type) ||
+		(task.Type == TaskTypeManual && containsString(module.AllowedTaskTypes, TaskTypeInstance))
+	if !allowedByModule {
 		return &ValidationError{Fields: []FieldError{{
 			Field: "body.type", Issue: "task type is not allowed by the module", Code: "TASK_TYPE_NOT_ALLOWED",
 		}}}

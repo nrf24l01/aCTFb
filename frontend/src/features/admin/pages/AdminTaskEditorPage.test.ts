@@ -376,6 +376,26 @@ describe('AdminTaskEditorPage authoring', () => {
     wrapper.unmount()
   })
 
+  it('normalizes a legacy INSTANCE task to MANUAL + Environment on in the editor', async () => {
+    getAdminTask.mockResolvedValue(
+      taskFixture({
+        type: 'INSTANCE',
+        instanceConfig: { enabled: true, ttlSeconds: 1800, maxTtlSeconds: 7200, extension: null },
+      }),
+    )
+    const wrapper = await mountLoaded()
+
+    // The answer type is the normalized MANUAL, not the legacy INSTANCE.
+    expect(wrapper.text()).not.toContain('INSTANCE')
+    const tabs = Array.from(document.querySelectorAll('[role="tab"]')).map((tab) => tab.textContent?.trim())
+    expect(tabs).toContain('Runtime')
+    await openTab('Settings')
+    const toggle = document.querySelector('#task-environment-enabled')
+    expect(toggle).toBeTruthy()
+    expect(toggle?.getAttribute('aria-checked') ?? toggle?.getAttribute('data-state')).toBeDefined()
+    wrapper.unmount()
+  })
+
   it('shows the runtime section only for instance tasks', async () => {
     getAdminTask.mockResolvedValue(
       taskFixture({

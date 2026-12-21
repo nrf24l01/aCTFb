@@ -348,7 +348,7 @@ describe('TaskPage V4 standalone FLAG layout', () => {
     expect(source).toMatch(/:class="isFlagTask \? 'standalone-column' : ''"/)
   })
 
-  it('keeps the purpose-built workspace for runtime tasks', async () => {
+  it('reads MANUAL and legacy INSTANCE with a runtime in one column: condition -> instance panel -> report form', async () => {
     getBoard.mockResolvedValue({ ...board, joined: true, preview: false, canParticipate: true })
     getModule.mockResolvedValue({ ...moduleItem, preview: false, canParticipate: true })
     getTask.mockResolvedValue({
@@ -363,8 +363,12 @@ describe('TaskPage V4 standalone FLAG layout', () => {
     })
     const wrapper = await mountPage()
 
-    expect(wrapper.find('[data-slot="workspace"]').exists()).toBe(true)
-    expect(wrapper.find('[data-slot="workspace-aside"]').exists()).toBe(true)
+    const workspace = wrapper.get('[data-slot="workspace"]')
+    // §1 target table: no two-column workspace; the panel precedes the form.
+    expect(wrapper.find('[data-slot="workspace-aside"]').exists()).toBe(false)
+    const panel = workspace.get('[data-test="instance-panel"]').element
+    const form = workspace.get('[data-test="manual-form"]').element
+    expect(panel.compareDocumentPosition(form) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     wrapper.unmount()
   })
 })

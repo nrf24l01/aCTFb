@@ -311,7 +311,7 @@ onMounted(() => {
             <TaskEditorSettingsFields :editor="editor" part="identity" :show-category="false" />
             <TaskEditorSettingsFields :editor="editor" part="state" />
             <TaskEditorEnvironmentFields
-              v-if="editor.form.type === 'FLAG' || editor.form.type === 'MANUAL'"
+              v-if="editor.form.type !== 'EXTENSION'"
               :editor="editor"
             />
           </TabsContent>

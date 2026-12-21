@@ -59,7 +59,9 @@ export const modeToChoice: Partial<Record<SubmissionMode, SubmissionChoice>> = {
   TEXT_OR_FILES: 'EITHER',
 }
 
-const nativeTaskTypes: TaskType[] = ['FLAG', 'MANUAL', 'INSTANCE']
+// INSTANCE is the legacy representation of manual + runtime; the editor
+// offers the normalized answer types only (brief §1 target model).
+const nativeTaskTypes: TaskType[] = ['FLAG', 'MANUAL']
 
 export interface TaskEditorContext {
   /** Current board/module. Getters so a route-driven page can change scope. */
@@ -88,7 +90,10 @@ export function useTaskEditorForm(context: TaskEditorContext) {
   const availableTypes = computed(() => {
     const allowed = context.allowedTaskTypes?.()
     const permitted = allowed?.length ? allowed : nativeTaskTypes
-    return nativeTaskTypes.filter((type) => permitted.includes(type))
+    // A legacy module that allows INSTANCE is normalized to allow MANUAL.
+    return nativeTaskTypes.filter(
+      (type) => permitted.includes(type) || (type === 'MANUAL' && permitted.includes('INSTANCE')),
+    )
   })
   const isLegacyChoice = computed(() => availableTypes.value.length > 1)
   const isEdit = computed(() => Boolean(context.task()))
@@ -98,7 +103,7 @@ export function useTaskEditorForm(context: TaskEditorContext) {
    * EXTENSION keeps its dedicated workflow without a runtime.
    */
   const needsInstance = computed(
-    () => form.type === 'INSTANCE' || (form.type !== 'EXTENSION' && form.environmentEnabled),
+    () => form.type !== 'EXTENSION' && form.environmentEnabled,
   )
   /** The persisted task in the current context (null when creating). */
   const task = computed(() => context.task())
@@ -240,7 +245,10 @@ export function useTaskEditorForm(context: TaskEditorContext) {
     form.description = task?.description ?? ''
     form.points = task?.points ?? 100
     form.visible = task?.visible ?? false
-    form.type = task?.type ?? availableTypes.value[0] ?? 'FLAG'
+    // Legacy INSTANCE loads as the normalized manual answer with the
+    // environment on; saving converts it deliberately (with confirmation).
+    const normalizedType = task?.type === 'INSTANCE' ? 'MANUAL' : task?.type
+    form.type = normalizedType ?? availableTypes.value[0] ?? 'FLAG'
     form.choice = modeToChoice[task?.submission.mode ?? 'TEXT'] ?? 'TEXT'
     form.textRequired = task?.submission.text?.required ?? true
     form.textMinLength = task?.submission.text?.minLength ?? 1
@@ -289,9 +297,9 @@ export function useTaskEditorForm(context: TaskEditorContext) {
   }
 
   watch(
-    () => form.type,
-    (type) => {
-      if (active.value && type === 'INSTANCE' && !isEdit.value && approvedTemplates.value.length === 0) {
+    needsInstance,
+    (needed) => {
+      if (needed && active.value && !isEdit.value && approvedTemplates.value.length === 0) {
         void loadApprovedTemplates()
       }
     },
