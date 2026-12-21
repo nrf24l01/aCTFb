@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { boardsApi } from '@/features/boards/api/boards'
@@ -9,6 +10,7 @@ const props = defineProps<{ authenticated: boolean; principalUuid?: string }>()
 const emit = defineEmits<{ context: [board: Board | null] }>()
 const route = useRoute()
 const router = useRouter()
+const { t } = useI18n()
 const board = ref<Board | null>(null)
 const modules = ref<ModuleListItem[]>([])
 const joinedBoards = ref<BoardListItem[]>([])
@@ -80,20 +82,20 @@ function selectModule(value: unknown) {
 </script>
 
 <template>
-  <nav class="grid grid-cols-2 items-stretch gap-1 px-2 pb-1 md:flex md:items-center md:gap-3 md:px-0 md:pb-0" aria-label="Participant context">
+  <nav class="grid grid-cols-2 items-stretch gap-1 px-2 pb-1 md:flex md:items-center md:gap-3 md:px-0 md:pb-0" :aria-label="t('navigation.participantContext')">
     <Select :model-value="board?.uuid ?? '__all__'" @update:model-value="selectBoard">
-      <SelectTrigger aria-label="Switch board" :title="board?.name ?? 'All boards'" class="h-10 min-w-0 w-full border-border text-sm md:h-9 md:w-auto md:min-w-0 md:max-w-64 md:border-transparent md:bg-transparent md:px-2">
-        <SelectValue placeholder="All boards" />
+      <SelectTrigger :aria-label="t('navigation.switchBoard')" :title="board?.name ?? t('navigation.allBoards')" class="h-10 min-w-0 w-full border-border text-sm md:h-9 md:w-auto md:min-w-0 md:max-w-64 md:border-transparent md:bg-transparent md:px-2">
+        <SelectValue :placeholder="t('navigation.allBoards')" />
       </SelectTrigger>
       <SelectContent>
-        <SelectItem value="__all__">All boards</SelectItem>
+        <SelectItem value="__all__">{{ t('navigation.allBoards') }}</SelectItem>
         <SelectItem v-if="board && !joinedBoards.some((item) => item.uuid === board?.uuid)" :value="board.uuid">{{ board.name }}</SelectItem>
         <SelectItem v-for="item in joinedBoards" :key="item.uuid" :value="item.uuid">{{ item.name }}</SelectItem>
       </SelectContent>
     </Select>
     <Select v-if="modules.length" :model-value="String(route.params.moduleUuid ?? '')" @update:model-value="selectModule">
-      <SelectTrigger aria-label="Switch module" class="h-10 min-w-0 w-full border-border text-sm md:h-9 md:w-auto md:min-w-0 md:max-w-64">
-        <SelectValue placeholder="Choose module" />
+      <SelectTrigger :aria-label="t('navigation.switchModule')" class="h-10 min-w-0 w-full border-border text-sm md:h-9 md:w-auto md:min-w-0 md:max-w-64">
+        <SelectValue :placeholder="t('navigation.chooseModule')" />
       </SelectTrigger>
       <SelectContent>
         <SelectItem v-for="module in modules" :key="module.uuid" :value="module.uuid">{{ module.name }}</SelectItem>
@@ -103,6 +105,6 @@ function selectModule(value: unknown) {
       v-if="board?.rating.visibility === 'PUBLIC'"
       :to="`/boards/${board.uuid}/scoreboard`"
       class="hidden md:inline-flex md:min-h-9 md:items-center md:text-sm md:hover:underline"
-    >Scoreboard</RouterLink>
+    >{{ t('navigation.scoreboard') }}</RouterLink>
   </nav>
 </template>

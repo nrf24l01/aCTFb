@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { reactive, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -11,6 +12,7 @@ import { useSession } from '@/features/auth/session'
 import { hasProblems, validateRegistration } from '@/features/auth/validation'
 
 const router = useRouter()
+const { t } = useI18n()
 const { signUp } = useSession()
 
 const form = reactive({ email: '', username: '', password: '', confirmPassword: '' })
@@ -55,22 +57,21 @@ async function submit() {
 <template>
   <div class="space-y-6">
     <header>
-      <h1 class="text-2xl font-semibold tracking-tight">Create account</h1>
-      <p class="mt-1 text-sm text-muted-foreground">Register with an email address and username.</p>
+      <h1 class="text-2xl font-semibold tracking-tight">{{ t('auth.registerHeading') }}</h1>
+      <p class="mt-1 text-sm text-muted-foreground">{{ t('auth.registerSubtitle') }}</p>
     </header>
 
-    <ErrorAlert v-if="error" :error="error" title="Could not register" />
+    <ErrorAlert v-if="error" :error="error" :title="t('auth.errors.couldNotRegister')" />
 
     <Alert class="rounded-none border-border bg-card">
-      <AlertTitle>Email verification</AlertTitle>
+      <AlertTitle>{{ t('auth.emailVerification') }}</AlertTitle>
       <AlertDescription>
-        After creating your account we email you a confirmation code. Enter it on the
-        confirmation screen to activate your account before signing in.
+        {{ t('auth.emailVerificationBody') }}
       </AlertDescription>
     </Alert>
 
     <form class="space-y-4" novalidate @submit.prevent="submit">
-      <FormField label="Email" for-id="register-email" :error="problems.email">
+      <FormField :label="t('auth.email')" for-id="register-email" :error="problems.email">
         <Input
           id="register-email"
           v-model="form.email"
@@ -84,7 +85,7 @@ async function submit() {
         />
       </FormField>
 
-      <FormField label="Username" for-id="register-username" hint="3–32 letters, digits, dot, underscore or hyphen." :error="problems.username">
+      <FormField :label="t('auth.username')" for-id="register-username" :hint="t('auth.validation.usernameHint')" :error="problems.username">
         <Input
           id="register-username"
           v-model="form.username"
@@ -97,7 +98,7 @@ async function submit() {
         />
       </FormField>
 
-      <FormField label="Password" for-id="register-password" hint="8–128 characters." :error="problems.password">
+      <FormField :label="t('auth.password')" for-id="register-password" :hint="t('auth.validation.passwordHint')" :error="problems.password">
         <Input
           id="register-password"
           v-model="form.password"
@@ -109,7 +110,7 @@ async function submit() {
         />
       </FormField>
 
-      <FormField label="Confirm password" for-id="register-confirm" :error="problems.confirmPassword">
+      <FormField :label="t('auth.confirmPassword')" for-id="register-confirm" :error="problems.confirmPassword">
         <Input
           id="register-confirm"
           v-model="form.confirmPassword"
@@ -122,13 +123,13 @@ async function submit() {
       </FormField>
 
       <Button type="submit" class="w-full" :disabled="pending">
-        {{ pending ? 'Creating account…' : 'Create account' }}
+        {{ pending ? t('auth.creatingAccount') : t('auth.registerHeading') }}
       </Button>
     </form>
 
     <p class="text-sm">
-      Already registered?
-      <RouterLink to="/sign-in" class="underline decoration-border underline-offset-4">Sign in</RouterLink>
+      {{ t('auth.alreadyRegistered') }}
+      <RouterLink to="/sign-in" class="underline decoration-border underline-offset-4">{{ t('auth.signIn') }}</RouterLink>
     </p>
   </div>
 </template>

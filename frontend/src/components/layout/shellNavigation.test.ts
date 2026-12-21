@@ -52,3 +52,27 @@ describe('capability-driven shell navigation', () => {
     expect(nav.some((entry) => entry.to === '/boards/board-a')).toBe(false)
   })
 })
+
+describe('localized shell navigation', () => {
+  it('follows the active locale without rebuilding the capability model', async () => {
+    const { setLocale } = await import('@/shared/i18n')
+    const context = { mode: 'platform' as const, authenticated: true, isAdmin: true }
+    try {
+      setLocale('ru')
+      const russian = buildShellNavigation(context)
+      expect(russian.map((entry) => entry.label)).toEqual([
+        'Доски', 'Пользователи', 'Группы доступа', 'Интеграции', 'Шаблоны', 'Библиотека',
+        'Инстансы', 'Плагины', 'Настройки площадки', 'Режим участника',
+      ])
+      expect(russian.map((entry) => entry.to)).toEqual(
+        buildShellNavigation(context, () => 'x').map((entry) => entry.to),
+      )
+    } finally {
+      setLocale('en')
+    }
+    expect(buildShellNavigation(context).map((entry) => entry.label)).toEqual([
+      'Boards', 'Users', 'Access groups', 'Integrations', 'Templates', 'Library',
+      'Instances', 'Plugins', 'Site settings', 'Participant view',
+    ])
+  })
+})

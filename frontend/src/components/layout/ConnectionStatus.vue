@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import InlineAlert from './InlineAlert.vue'
 
 /**
@@ -20,6 +21,7 @@ const props = withDefaults(
   { online: undefined },
 )
 
+const { t } = useI18n()
 const browserOnline = ref(typeof navigator === 'undefined' ? true : navigator.onLine)
 
 const online = computed(() => props.online ?? browserOnline.value)
@@ -46,12 +48,11 @@ onBeforeUnmount(() => {
     v-if="!online"
     data-slot="connection-status"
     tone="attention"
-    title="You appear to be offline"
+    :title="t('common.offlineTitle')"
     live="polite"
   >
     <p>
-      This browser reports no connection. Pages that are already loaded stay readable, but saving,
-      submitting and refreshing will fail until the connection returns.
+      {{ t('common.offlineBody') }}
     </p>
   </InlineAlert>
 </template>

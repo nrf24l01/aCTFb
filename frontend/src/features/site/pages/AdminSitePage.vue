@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
@@ -16,6 +17,7 @@ import { isApiError } from '@/shared/api/errors'
 import ConfirmDialog from '@/components/layout/ConfirmDialog.vue'
 import { useEditorPageGuard } from '@/features/admin/studio/useEditorPageGuard'
 
+const { t } = useI18n()
 const { state } = useSession()
 const isAdmin = computed(() => state.user?.roles.includes('admin') ?? false)
 
@@ -80,7 +82,7 @@ async function save() {
   saveError.value = null
   saved.value = false
   problems.value = {
-    title: form.title.trim() ? undefined : 'Enter a title.',
+    title: form.title.trim() ? undefined : t('common.site.titleRequired'),
     description: validateDescriptionLength(form.introMarkdown, SITE_INTRO_MAX_CHARACTERS),
   }
   if (Object.values(problems.value).some(Boolean)) return
@@ -122,36 +124,36 @@ void load()
   <PageContainer>
     <ConfirmDialog
       :open="guard.discardOpen.value"
-      title="Discard site changes?"
-      description="Your unsaved site introduction changes will be lost."
-      confirm-label="Discard changes"
+      :title="t('common.site.discardTitle')"
+      :description="t('common.site.discardBody')"
+      :confirm-label="t('common.site.discardConfirm')"
       destructive
       @update:open="(open) => { if (!open) guard.keepEditing() }"
       @confirm="guard.discardAndLeave"
     />
-    <PageHeader title="Site" description="Organizer-controlled introduction shown on the public landing page." />
+    <PageHeader :title="t('common.site.heading')" :description="t('common.site.description')" />
 
     <div v-if="!isAdmin" class="border border-border px-4 py-3 text-sm text-muted-foreground">
-      A global admin can edit the site introduction.
+      {{ t('common.site.adminOnly') }}
     </div>
 
     <template v-else>
       <LoadingState v-if="loading" :rows="5" />
-      <ErrorAlert v-else-if="error" :error="error" title="Could not load site settings">
-        <Button variant="ghost" class="mt-2" @click="load">Retry</Button>
+      <ErrorAlert v-else-if="error" :error="error" :title="t('common.site.loadFailed')">
+        <Button variant="ghost" class="mt-2" @click="load">{{ t('common.retry') }}</Button>
       </ErrorAlert>
 
       <form v-else class="authoring-home" novalidate @submit.prevent="save">
-        <ErrorAlert v-if="saveError" :error="saveError" title="Could not save site settings" class="mb-3" />
+        <ErrorAlert v-if="saveError" :error="saveError" :title="t('common.site.saveFailed')" class="mb-3" />
 
         <div class="authoring-home-layout" data-slot="authoring-layout">
           <div class="authoring-main space-y-5" data-slot="authoring-main">
-            <FormField label="Title" for-id="site-title" :error="problems.title">
+            <FormField :label="t('common.site.titleLabel')" for-id="site-title" :error="problems.title">
               <Input id="site-title" v-model="form.title" maxlength="128" />
             </FormField>
 
             <div class="space-y-2">
-              <p class="text-sm font-medium">Introduction</p>
+              <p class="text-sm font-medium">{{ t('common.site.introduction') }}</p>
               <p
                 v-if="descriptionError"
                 id="site-intro-error"
@@ -163,28 +165,28 @@ void load()
               <MarkdownEditorLazy
                 id="site-intro"
                 v-model="form.introMarkdown"
-                label="Introduction Markdown"
+                :label="t('common.site.introductionLabel')"
                 :max-length="SITE_INTRO_MAX_CHARACTERS"
-                placeholder="# Welcome&#10;&#10;Write the CTF introduction in Markdown."
+                :placeholder="t('common.site.introductionPlaceholder')"
                 :show-length-error="false"
                 :invalid="Boolean(descriptionError)"
                 :described-by="descriptionError ? 'site-intro-error' : undefined"
               />
               <p class="mt-1 text-xs text-muted-foreground">
-                Markdown only. Raw HTML is escaped and links are limited to http, https, mailto and relative paths.
+                {{ t('common.site.markdownHint') }}
               </p>
             </div>
           </div>
 
           <div class="authoring-settings space-y-4" data-slot="authoring-settings">
-            <p class="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Publication</p>
+            <p class="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">{{ t('common.site.publication') }}</p>
             <label class="flex min-h-11 items-center gap-2 text-sm">
               <Checkbox v-model="form.published" />
-              Published on the public landing page
+              {{ t('common.site.publishedLabel') }}
             </label>
 
             <div class="flex flex-wrap items-center gap-3">
-              <Button type="submit" :disabled="pending">{{ pending ? 'Saving…' : 'Save changes' }}</Button>
+              <Button type="submit" :disabled="pending">{{ pending ? t('common.saving') : t('common.site.saveChanges') }}</Button>
               <!-- Fix G: full save lifecycle beside the action — dirty before
                    the first save, saving in flight, saved for the acknowledged
                    revision, failed with the error shown below. -->
@@ -195,7 +197,7 @@ void load()
                 class="text-xs text-muted-foreground"
                 data-slot="editor-save-state"
                 data-state="saving"
-              >Saving…</span>
+              >{{ t('common.saving') }}</span>
               <span
                 v-else-if="saved"
                 role="status"
@@ -203,7 +205,7 @@ void load()
                 class="text-xs text-status-success-ink"
                 data-slot="editor-save-state"
                 data-state="saved"
-              >Saved.</span>
+              >{{ t('common.site.saved') }}</span>
               <span
                 v-else-if="saveError"
                 role="status"
@@ -211,13 +213,13 @@ void load()
                 class="text-xs text-status-error-ink"
                 data-slot="editor-save-state"
                 data-state="failed"
-              >Not saved — fix the error and retry.</span>
+              >{{ t('common.site.saveFailedState') }}</span>
               <span
                 v-else-if="dirty"
                 class="text-xs text-muted-foreground"
                 data-slot="editor-save-state"
                 data-state="dirty"
-              >Unsaved changes.</span>
+              >{{ t('common.site.unsaved') }}</span>
             </div>
           </div>
         </div>

@@ -74,7 +74,8 @@ describe('AdminTemplatesPage catalog states', () => {
     const wrapper = await mountPage()
 
     expect(wrapper.text()).toContain('Not permitted to manage deployment templates')
-    expect(wrapper.text()).toContain('Access denied')
+    // The 403 body is code-driven catalog copy, never the server's own prose.
+    expect(wrapper.text()).toContain('You do not have permission to do that.')
     expect(wrapper.text()).not.toContain('No deployment templates yet')
     expect(wrapper.findAll('button').some((button) => button.text().includes('Retry'))).toBe(true)
     wrapper.unmount()

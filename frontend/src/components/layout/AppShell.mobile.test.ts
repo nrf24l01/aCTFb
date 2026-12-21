@@ -36,6 +36,6 @@ describe('V4 mobile participant shell', () => {
     // The context-row link is desktop-only; phones use the shell top-bar action.
     expect(source).toMatch(/hidden md:inline-flex/)
     const shell = readFileSync(resolve(process.cwd(), 'src/components/layout/AppShell.vue'), 'utf8')
-    expect(shell).toContain('aria-label="Scoreboard"')
+    expect(shell).toContain(":aria-label=\"t('navigation.scoreboard')\"")
   })
 })

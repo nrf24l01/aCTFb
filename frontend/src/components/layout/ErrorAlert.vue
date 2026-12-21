@@ -1,13 +1,25 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
-import { normalizeError } from '@/shared/api/errors'
+import {
+  isApiError,
+  isMalformedResponseError,
+  isNetworkError,
+  isTimeoutError,
+  normalizeError,
+} from '@/shared/api/errors'
+import { translateApiError } from '@/shared/i18n/errors'
 
 /**
  * One safe failure surface for a request, a section load or an action.
  *
  * - Cancellation renders nothing: an aborted request is not an error.
- * - The message comes from the typed normalizer, never from a raw envelope.
+ * - API, network and timeout failures are localized from the stable error code
+ *   (§8.6): raw server prose is never parsed or echoed. A message the owning
+ *   feature authored itself (local validation, a caller-owned catalog string)
+ *   is still data and stays visible. The normalizer supplies the kind, the
+ *   reference and the Retry-After value.
  * - Tone follows the failure kind, so a rate limit or a missing record is not
  *   painted as a critical outage.
  * - `context` is a short verb phrase ("save changes") used only when the server
@@ -17,9 +29,37 @@ const props = defineProps<{
   error: unknown
   title?: string
   context?: string
+  /** Catalog copy a caller owns (for example an auth-specific wording). */
+  message?: string
 }>()
 
+const { t } = useI18n()
+
 const feedback = computed(() => normalizeError(props.error, props.context))
+
+/** A failure our own code raised, not an envelope from the server. */
+const ownsLocalText = computed(() => {
+  const error = props.error
+  return Boolean(error) && error instanceof Error &&
+    !isApiError(error) && !isNetworkError(error) && !isTimeoutError(error) &&
+    !isMalformedResponseError(error)
+})
+
+/**
+ * Localized code-driven text. `translateApiError` appends the support
+ * reference itself; the dedicated line below already renders it, so the suffix
+ * is trimmed to keep exactly one visible reference.
+ */
+const message = computed(() => {
+  // Local failures carry app-authored copy; envelopes carry an untrusted
+  // server message that must never reach the UI as prose.
+  const source = props.message ?? (ownsLocalText.value ? feedback.value.message : undefined)
+  const text = source ?? translateApiError(props.error)
+  const reference = feedback.value.reference
+  if (!reference) return text
+  const suffix = t('errors.supportReference', { reference })
+  return text.endsWith(suffix) ? text.slice(0, text.length - suffix.length).trimEnd() : text
+})
 
 const visible = computed(() => !feedback.value.cancelled)
 
@@ -47,7 +87,7 @@ const palette = computed(() => ({
 
 const heading = computed(() => {
   if (props.title) return props.title
-  if (feedback.value.requiresUserAction) return 'Session renewed — submit again'
+  if (feedback.value.requiresUserAction) return t('common.errors.sessionRenewed')
   return defaultTitle(feedback.value.kind)
 })
 
@@ -61,26 +101,26 @@ const role = computed(() => (tone.value === 'neutral' ? 'status' : 'alert'))
 function defaultTitle(kind: string): string {
   switch (kind) {
     case 'unauthenticated':
-      return 'Sign in again to continue'
+      return t('common.errors.signInAgain')
     case 'forbidden':
-      return 'Not permitted'
+      return t('common.errors.notPermitted')
     case 'not_found':
-      return 'Not available'
+      return t('common.errors.notAvailable')
     case 'rate_limited':
-      return 'Too many attempts'
+      return t('common.errors.tooManyAttempts')
     case 'network':
-      return 'Cannot reach the server'
+      return t('common.errors.cannotReachServer')
     case 'timeout':
-      return 'The request timed out'
+      return t('common.errors.timedOut')
     default:
-      return 'Request failed'
+      return t('common.errors.requestFailed')
   }
 }
 
 const retryHint = computed(() => {
   const seconds = feedback.value.retryAfterSeconds
   if (seconds === null || seconds <= 0) return null
-  return `You can try again in ${seconds} seconds.`
+  return t('common.errors.retryIn', { count: seconds }, seconds)
 })
 </script>
 
@@ -96,10 +136,10 @@ const retryHint = computed(() => {
   >
     <AlertTitle>{{ heading }}</AlertTitle>
     <AlertDescription class="text-inherit">
-      <p>{{ feedback.message }}</p>
+      <p>{{ message }}</p>
       <p v-if="retryHint" class="mt-1 text-xs">{{ retryHint }}</p>
       <p v-if="feedback.reference" class="mt-1 text-xs opacity-80">
-        Reference: {{ feedback.reference }}
+        {{ t('errors.supportReference', { reference: feedback.reference }) }}
       </p>
       <slot />
     </AlertDescription>

@@ -21,7 +21,7 @@ function abortError(): Error {
 }
 
 describe('ErrorAlert', () => {
-  it('renders the safe message and a real trace reference', () => {
+  it('renders a localized message and a real trace reference', () => {
     const wrapper = mount(ErrorAlert, {
       props: {
         error: apiError(409, 'SUBMISSION_ALREADY_REVIEWED', 'Submission already reviewed', {
@@ -32,7 +32,9 @@ describe('ErrorAlert', () => {
     })
 
     expect(wrapper.text()).toContain('Review failed')
-    expect(wrapper.text()).toContain('Submission already reviewed')
+    // Server prose is never echoed; the code-driven catalog copy is used.
+    expect(wrapper.text()).not.toContain('Submission already reviewed')
+    expect(wrapper.text()).toContain('Something went wrong. Try again.')
     expect(wrapper.text()).toContain('Reference: trace-1')
     wrapper.unmount()
   })
@@ -58,7 +60,7 @@ describe('ErrorAlert', () => {
   it('uses the attention tone for a transient network failure', () => {
     const wrapper = mount(ErrorAlert, { props: { error: new NetworkError(), title: 'Load failed' } })
     expect(wrapper.html()).toContain('--status-attention-ink')
-    expect(wrapper.text()).toContain('Cannot reach the server')
+    expect(wrapper.text()).toContain('Network error. Check your connection and try again.')
     wrapper.unmount()
   })
 
@@ -75,7 +77,7 @@ describe('ErrorAlert', () => {
     const text = wrapper.text()
     expect(text).not.toContain('SELECT')
     expect(text).not.toContain('<script>')
-    expect(text).toContain('Could not load the board. Try again.')
+    expect(text).toContain('Something went wrong. Try again.')
     expect(text).not.toContain('Reference:')
     wrapper.unmount()
   })

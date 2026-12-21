@@ -54,3 +54,25 @@ describe('ConnectionStatus', () => {
     wrapper.unmount()
   })
 })
+
+describe('ConnectionStatus localization', () => {
+  afterEach(async () => {
+    const { setLocale } = await import('@/shared/i18n')
+    setLocale('en')
+  })
+
+  it('retranslates the offline hint when the locale changes in place', async () => {
+    const { setLocale } = await import('@/shared/i18n')
+    const wrapper = mount(ConnectionStatus, { props: { online: false } })
+    expect(wrapper.text()).toContain('You appear to be offline')
+
+    setLocale('ru')
+    await wrapper.vm.$nextTick()
+    expect(wrapper.text()).toContain('Похоже, подключение отсутствует')
+
+    setLocale('en')
+    await wrapper.vm.$nextTick()
+    expect(wrapper.text()).toContain('You appear to be offline')
+    wrapper.unmount()
+  })
+})

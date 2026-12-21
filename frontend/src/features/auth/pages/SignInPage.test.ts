@@ -98,7 +98,7 @@ describe('SignInPage messaging', () => {
 
     await submit(wrapper)
 
-    expect(wrapper.text()).toContain('Invalid credentials')
+    expect(wrapper.text()).toContain('Invalid username or password.')
     expect(wrapper.text()).not.toContain('No account')
     expect(replace).not.toHaveBeenCalled()
   })

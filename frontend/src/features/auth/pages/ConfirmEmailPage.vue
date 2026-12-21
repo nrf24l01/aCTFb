@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -10,6 +11,7 @@ import { confirmEmailVerification } from '@/features/auth/api/auth'
 import { useSession } from '@/features/auth/session'
 
 const route = useRoute()
+const { t } = useI18n()
 const { state: sessionState, refreshUser } = useSession()
 const token = ref(typeof route.query.token === 'string' ? route.query.token : '')
 const registered = route.query.registered === '1'
@@ -44,33 +46,33 @@ onMounted(() => {
 <template>
   <div class="space-y-6">
     <header>
-      <h1 class="text-2xl font-semibold tracking-tight">Confirm email</h1>
+      <h1 class="text-2xl font-semibold tracking-tight">{{ t('auth.confirmEmail') }}</h1>
       <p class="mt-1 text-sm text-muted-foreground">
-        {{ registered ? `We sent a confirmation code to ${email || 'your email address'}. Enter it below to activate your account.` : 'Open the link from your verification email, or paste the token.' }}
+        {{ registered ? t('auth.confirmEmailSent', { email: email || t('auth.yourEmailAddress') }) : t('auth.confirmEmailOpenLink') }}
       </p>
     </header>
 
     <Alert v-if="done" class="rounded-none border-status-success-border bg-status-success-surface">
-      <AlertTitle>Email verified</AlertTitle>
-      <AlertDescription class="text-status-success-ink">Your address is confirmed.</AlertDescription>
+      <AlertTitle>{{ t('auth.emailVerified') }}</AlertTitle>
+      <AlertDescription class="text-status-success-ink">{{ t('auth.addressConfirmed') }}</AlertDescription>
     </Alert>
 
-    <ErrorAlert v-if="error" :error="error" title="Could not verify email" />
+    <ErrorAlert v-if="error" :error="error" :title="t('auth.errors.couldNotVerifyEmail')" />
     <Alert v-if="!done && !token.trim() && !registered" class="border-border bg-card">
-      <AlertTitle>Verification code is incomplete</AlertTitle>
+      <AlertTitle>{{ t('auth.verificationCodeMissing') }}</AlertTitle>
       <AlertDescription>
-        This link has no verification code. Enter the code from your email above, or
-        <RouterLink to="/profile" class="underline">Request another code</RouterLink>
-        from your profile after signing in.
+        {{ t('auth.verificationCodeMissingBody') }}
+        <RouterLink to="/profile" class="underline">{{ t('auth.requestAnotherCode') }}</RouterLink>
+        {{ t('auth.fromProfileAfterSignIn') }}
       </AlertDescription>
     </Alert>
 
     <form v-if="!done" class="space-y-4" novalidate @submit.prevent="submit">
-      <FormField label="Verification token" for-id="verification-token">
+      <FormField :label="t('auth.verificationToken')" for-id="verification-token">
         <Input id="verification-token" v-model="token" autocomplete="off" spellcheck="false" required />
       </FormField>
       <Button type="submit" class="w-full" :disabled="pending || !token.trim()">
-        {{ pending ? 'Confirming…' : 'Confirm email' }}
+        {{ pending ? t('auth.confirming') : t('auth.confirmEmail') }}
       </Button>
     </form>
 
@@ -78,7 +80,7 @@ onMounted(() => {
       <RouterLink
         :to="authenticated ? '/boards' : '/sign-in'"
         class="underline decoration-border underline-offset-4"
-      >{{ authenticated ? 'Continue to boards' : 'Continue to sign in' }}</RouterLink>
+      >{{ authenticated ? t('auth.continueToBoards') : t('auth.continueToSignIn') }}</RouterLink>
     </p>
   </div>
 </template>

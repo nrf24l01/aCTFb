@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import type { FieldError } from '@/shared/types/api'
 
 /**
@@ -20,8 +21,13 @@ const props = withDefaults(
     /** Focus the summary itself after a failed submit. */
     autofocus?: boolean
   }>(),
-  { title: 'Check the highlighted fields', autofocus: false },
+  { autofocus: false },
 )
+
+const { t } = useI18n()
+
+/** A translated default lives here, not in the module-scope defaults object. */
+const heading = computed(() => props.title ?? t('common.checkHighlightedFields'))
 
 const root = ref<HTMLElement | null>(null)
 
@@ -63,7 +69,7 @@ defineExpose({
       color: var(--status-error-ink);
     "
   >
-    <p class="font-medium">{{ title }}</p>
+    <p class="font-medium">{{ heading }}</p>
     <ul class="mt-1 list-inside list-disc space-y-0.5">
       <li v-for="entry in entries" :key="entry.field">
         <a

@@ -1,21 +1,24 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n'
 import { Button } from '@/components/ui/button'
 import PageContainer from '@/components/layout/PageContainer.vue'
 import EmptyState from '@/components/layout/EmptyState.vue'
+
+const { t } = useI18n()
 </script>
 
 <template>
   <PageContainer bounded>
     <EmptyState
-      title="Page not found"
-      description="The page or board link you opened does not exist. Check the address, or start from the board catalog."
+      :title="t('common.pageNotFound')"
+      :description="t('common.pageNotFoundBody')"
     >
       <div class="flex flex-wrap gap-2">
         <Button as-child>
-          <RouterLink to="/boards">Back to boards</RouterLink>
+          <RouterLink to="/boards">{{ t('navigation.backToBoards') }}</RouterLink>
         </Button>
         <Button as-child variant="outline">
-          <RouterLink to="/">Open the introduction</RouterLink>
+          <RouterLink to="/">{{ t('navigation.openIntroduction') }}</RouterLink>
         </Button>
       </div>
     </EmptyState>

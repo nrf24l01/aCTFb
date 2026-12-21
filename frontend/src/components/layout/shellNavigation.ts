@@ -1,3 +1,4 @@
+import { translate } from '@/shared/i18n'
 import type { BoardPermissionsResponse, PermissionCode } from '@/shared/types/api'
 
 export interface ShellEntry {
@@ -16,20 +17,35 @@ interface NavigationContext {
   permissions?: BoardPermissionsResponse | null
 }
 
-const link = (label: string, to: string): ShellEntry => ({ label, to, matches: [to] })
+/** Same shape as `useI18n().t`, so a caller can pass the reactive composer. */
+type Translate = (key: string, params?: Record<string, unknown>) => string
 
-/** Navigation is a presentation of known capabilities, never an authorization substitute. */
-export function buildShellNavigation(context: NavigationContext): ShellEntry[] {
+/**
+ * Navigation is a presentation of known capabilities, never an authorization
+ * substitute. Labels are translated at call time (never captured at import) so
+ * a locale switch retranslates the shell without a remount.
+ */
+export function buildShellNavigation(
+  context: NavigationContext,
+  t: Translate = translate,
+): ShellEntry[] {
+  const link = (label: string, to: string): ShellEntry => ({ label, to, matches: [to] })
   if (!context.authenticated) return [
-    link('Home', '/'), link('Boards', '/boards'), link('Sign in', '/sign-in'),
+    link(t('navigation.home'), '/'),
+    link(t('navigation.boards'), '/boards'),
+    link(t('auth.signIn'), '/sign-in'),
   ]
   if (context.mode === 'platform' && context.isAdmin) return [
-    link('Boards', '/admin/boards'), link('Users', '/admin/users'),
-    link('Access groups', '/admin/access-groups'), link('Integrations', '/admin/integrations'),
-    link('Templates', '/admin/templates'), link('Library', '/admin/projects'),
-    link('Instances', '/admin/instances'),
-    link('Plugins', '/admin/plugins'), link('Site settings', '/admin/site'),
-    link('Participant view', '/boards'),
+    link(t('navigation.boards'), '/admin/boards'),
+    link(t('navigation.users'), '/admin/users'),
+    link(t('navigation.accessGroups'), '/admin/access-groups'),
+    link(t('navigation.integrations'), '/admin/integrations'),
+    link(t('navigation.templates'), '/admin/templates'),
+    link(t('navigation.library'), '/admin/projects'),
+    link(t('navigation.instances'), '/admin/instances'),
+    link(t('navigation.plugins'), '/admin/plugins'),
+    link(t('navigation.siteSettings'), '/admin/site'),
+    link(t('navigation.participantView'), '/boards'),
   ]
   if (context.mode === 'studio' && context.boardUuid) {
     const board = context.boardUuid
@@ -47,27 +63,30 @@ export function buildShellNavigation(context: NavigationContext): ShellEntry[] {
     // Settings has its own page now; Registration stays a section of the board
     // Studio because its join-code and invite panels need the module context.
     const settings: ShellEntry = {
-      label: 'Settings',
+      label: t('navigation.settings'),
       section: 'settings',
       to: `/admin/boards/${board}/settings`,
       matches: [`/admin/boards/${board}/settings`],
     }
     return [
       ...(canModule('module.tasks.manage') || canModule('module.update') || canBoard('module.create')
-        ? [section('Content', 'content')] : []),
-      ...(canModule('module.submissions.read') ? [section('Reviews', 'reviews')] : []),
-      ...(canBoard('board.update') ? [section('Registration', 'access'), settings] : []),
-      ...(canBoard('board.publish') || canBoard('board.delete') ? [section('Lifecycle', 'settings')] : []),
+        ? [section(t('navigation.content'), 'content')] : []),
+      ...(canModule('module.submissions.read') ? [section(t('navigation.reviews'), 'reviews')] : []),
+      ...(canBoard('board.update')
+        ? [section(t('navigation.registration'), 'access'), settings] : []),
+      ...(canBoard('board.publish') || canBoard('board.delete')
+        ? [section(t('navigation.lifecycle'), 'settings')] : []),
       ...(canBoard('board.staff.manage') || canBoard('board.participants.manage') || canBoard('board.audit.read')
-        ? [link('Staff & access', `/boards/${board}/staff`)] : []),
-      link('Boards', '/boards'),
-      ...(context.isAdmin ? [{ ...link('Platform administration', '/admin/boards'), exact: true }] : []),
+        ? [link(t('navigation.staffAccess'), `/boards/${board}/staff`)] : []),
+      link(t('navigation.boards'), '/boards'),
+      ...(context.isAdmin
+        ? [{ ...link(t('navigation.admin'), '/admin/boards'), exact: true }] : []),
     ]
   }
   return [
-    link('Boards', '/boards'),
-    ...(context.isAdmin ? [link('Administration', '/admin/boards')] : []),
-    link('Profile', '/profile'),
+    link(t('navigation.boards'), '/boards'),
+    ...(context.isAdmin ? [link(t('navigation.administration'), '/admin/boards')] : []),
+    link(t('navigation.profile'), '/profile'),
   ]
 }
 

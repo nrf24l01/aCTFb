@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { MenuIcon, TrophyIcon } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
@@ -22,6 +23,7 @@ import type { Board, BoardPermissionsResponse } from '@/shared/types/api'
 
 const route = useRoute()
 const router = useRouter()
+const { t } = useI18n()
 const { state, signOut } = useSession()
 // Resume hints belong to the signed-in principal: an explicit sign-out or an
 // account switch drops the previous account's hint (never on bootstrap states).
@@ -83,7 +85,7 @@ const nav = computed(() => buildShellNavigation({
   isAdmin: isAdmin.value,
   boardUuid: typeof route.params.boardUuid === 'string' ? route.params.boardUuid : undefined,
   permissions: shellPermissions.value,
-}))
+}, t))
 
 const pluginMenu = ref<Array<{ label: string; to: string }>>([])
 
@@ -137,9 +139,9 @@ async function completeSignOut() {
 <template>
   <ConfirmDialog
     :open="signOutConfirmOpen"
-    title="Discard changes and sign out?"
-    description="Your unsaved edits will be lost. They are not saved on this device."
-    confirm-label="Discard and sign out"
+    :title="t('auth.signOutDiscardTitle')"
+    :description="t('auth.signOutDiscardBody')"
+    :confirm-label="t('auth.signOutDiscardConfirm')"
     destructive
     :pending="signingOut"
     @update:open="signOutConfirmOpen = $event"
@@ -151,7 +153,7 @@ async function completeSignOut() {
     </header>
     <main class="mx-auto w-full max-w-md px-4 py-10">
       <Alert v-if="warning" class="mb-6 rounded-none border-gold/60 bg-black">
-        <AlertTitle>Sign-out warning</AlertTitle>
+        <AlertTitle>{{ t('auth.signOutWarning') }}</AlertTitle>
         <AlertDescription>{{ warning }}</AlertDescription>
       </Alert>
       <RouterView />
@@ -162,16 +164,16 @@ async function completeSignOut() {
     <header class="sticky top-0 z-30 flex flex-wrap items-center border-b border-border bg-background" :class="participant ? 'min-h-14' : 'h-12 max-md:h-14'">
       <Sheet v-model:open="mobileOpen">
         <SheetTrigger as-child>
-          <Button variant="ghost" class="h-14 min-h-11 w-12 shrink-0 rounded-none border-r border-border md:hidden" aria-label="Open navigation">
+          <Button variant="ghost" class="h-14 min-h-11 w-12 shrink-0 rounded-none border-r border-border md:hidden" :aria-label="t('navigation.openMenu')">
             <MenuIcon class="size-5" />
           </Button>
         </SheetTrigger>
         <SheetContent side="left" class="w-72 rounded-none border-border bg-black p-0">
           <SheetHeader class="border-b border-border px-4 py-3 text-left">
             <SheetTitle>aCTFb</SheetTitle>
-            <SheetDescription class="sr-only">Navigate your boards, account and authorized management areas.</SheetDescription>
+            <SheetDescription class="sr-only">{{ t('navigation.menuDescription') }}</SheetDescription>
           </SheetHeader>
-          <nav class="flex flex-col p-2" aria-label="Main navigation">
+          <nav class="flex flex-col p-2" :aria-label="t('navigation.navigation')">
             <RouterLink
               v-for="entry in nav"
               :key="entry.to"
@@ -187,9 +189,9 @@ async function completeSignOut() {
               :to="`/boards/${participantBoard.uuid}/scoreboard`"
               class="flex min-h-11 items-center px-3 text-sm text-muted-foreground hover:bg-muted hover:text-foreground"
               @click="mobileOpen = false"
-            >Scoreboard</RouterLink>
+            >{{ t('navigation.scoreboard') }}</RouterLink>
             <div v-if="pluginMenu.length > 0" class="mt-2 border-t border-border pt-2">
-              <p class="px-3 py-1 text-[11px] uppercase tracking-[0.08em] text-muted-foreground">Plugins</p>
+              <p class="px-3 py-1 text-[11px] uppercase tracking-[0.08em] text-muted-foreground">{{ t('navigation.plugins') }}</p>
               <RouterLink
                 v-for="entry in pluginMenu"
                 :key="entry.to"
@@ -200,7 +202,7 @@ async function completeSignOut() {
                 {{ entry.label }}
               </RouterLink>
             </div>
-            <Button v-if="state.status === 'authenticated'" variant="ghost" class="mt-3 justify-start" @click="handleSignOut">Sign out</Button>
+            <Button v-if="state.status === 'authenticated'" variant="ghost" class="mt-3 justify-start" @click="handleSignOut">{{ t('auth.signOut') }}</Button>
           </nav>
         </SheetContent>
       </Sheet>
@@ -214,7 +216,7 @@ async function completeSignOut() {
         v-if="participant && participantBoard?.rating.visibility === 'PUBLIC'"
         :to="`/boards/${participantBoard.uuid}/scoreboard`"
         class="inline-flex shrink-0 items-center justify-center rounded-none px-2 text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring md:hidden"
-        aria-label="Scoreboard"
+        :aria-label="t('navigation.scoreboard')"
       >
         <TrophyIcon aria-hidden="true" class="size-5" />
       </RouterLink>
@@ -240,14 +242,14 @@ async function completeSignOut() {
           @sign-out="handleSignOut"
         />
         <Button v-else as-child variant="outline" class="h-10 rounded-none max-md:h-11">
-          <RouterLink to="/sign-in">Sign in</RouterLink>
+          <RouterLink to="/sign-in">{{ t('auth.signIn') }}</RouterLink>
         </Button>
       </div>
     </header>
 
     <div class="flex">
       <aside v-if="!participant" class="sticky top-12 hidden h-[calc(100dvh-3rem)] w-[232px] shrink-0 border-r border-border bg-sidebar md:block">
-        <nav class="flex flex-col p-2" aria-label="Main navigation">
+        <nav class="flex flex-col p-2" :aria-label="t('navigation.navigation')">
           <RouterLink
             v-for="entry in nav"
             :key="entry.to"
@@ -258,7 +260,7 @@ async function completeSignOut() {
             {{ entry.label }}
           </RouterLink>
           <div v-if="pluginMenu.length > 0" class="mt-2 border-t border-border pt-2">
-            <p class="px-3 py-1 text-[11px] uppercase tracking-[0.08em] text-muted-foreground">Plugins</p>
+            <p class="px-3 py-1 text-[11px] uppercase tracking-[0.08em] text-muted-foreground">{{ t('navigation.plugins') }}</p>
             <RouterLink
               v-for="entry in pluginMenu"
               :key="entry.to"
@@ -269,7 +271,7 @@ async function completeSignOut() {
             </RouterLink>
           </div>
         </nav>
-        <p class="mt-auto px-4 py-4 text-xs text-muted-foreground">{{ studio ? 'Board Studio' : 'Platform administration' }}</p>
+        <p class="mt-auto px-4 py-4 text-xs text-muted-foreground">{{ studio ? t('navigation.boardStudio') : t('navigation.admin') }}</p>
       </aside>
 
       <main class="min-w-0 flex-1 max-md:[&>*]:pt-2">
@@ -278,11 +280,11 @@ async function completeSignOut() {
         <ConnectionStatus class="mx-auto mt-4 w-full max-w-[1600px] px-4 sm:px-6" />
         <div v-if="state.sessionLost || warning" class="mx-auto w-full max-w-[1600px] px-4 pt-4 sm:px-6">
           <Alert v-if="state.sessionLost" class="rounded-none border-love/60 bg-black">
-            <AlertTitle>Session ended</AlertTitle>
-            <AlertDescription>Your session expired. Sign in again to continue.</AlertDescription>
+            <AlertTitle>{{ t('auth.sessionEnded') }}</AlertTitle>
+            <AlertDescription>{{ t('auth.sessionExpired') }}</AlertDescription>
           </Alert>
           <Alert v-if="warning" class="mt-2 rounded-none border-gold/60 bg-black">
-            <AlertTitle>Sign-out warning</AlertTitle>
+            <AlertTitle>{{ t('auth.signOutWarning') }}</AlertTitle>
             <AlertDescription>{{ warning }}</AlertDescription>
           </Alert>
         </div>

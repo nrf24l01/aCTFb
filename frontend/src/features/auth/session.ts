@@ -1,6 +1,8 @@
 import { reactive, readonly } from 'vue'
 import { clearAccessToken, onAuthLost, refreshAccessToken } from '@/shared/api/client'
-import { errorMessage, isApiError } from '@/shared/api/errors'
+import { isApiError } from '@/shared/api/errors'
+import { translate } from '@/shared/i18n'
+import { translateApiError } from '@/shared/i18n/errors'
 import type { Me } from '@/shared/types/api'
 import * as authApi from './api/auth'
 import { publishSessionInvalidation, subscribeSessionInvalidation } from '@/shared/api/sessionCoordination'
@@ -41,7 +43,7 @@ onAuthLost((error) => {
   state.user = null
   state.status = 'anonymous'
   state.sessionLost = true
-  state.error = error ? errorMessage(error) : null
+  state.error = error ? translateApiError(error) : null
 })
 
 async function loadMe(id: number): Promise<void> {
@@ -76,7 +78,7 @@ export function initSession(force = false): Promise<void> {
       } else {
         state.user = null
         state.status = 'unavailable'
-        state.error = errorMessage(error)
+        state.error = translateApiError(error)
       }
     }
   })().finally(() => {
@@ -132,7 +134,7 @@ export async function signOut(): Promise<string | null> {
   try {
     await authApi.logout()
   } catch {
-    warning = 'Signed out on this device, but the server session could not be revoked. Retry sign-out when online.'
+    warning = translate('auth.messages.signOutUnavailable')
   } finally {
     if (id === generation) clearAccessToken()
   }

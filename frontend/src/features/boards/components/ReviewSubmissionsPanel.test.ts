@@ -322,7 +322,10 @@ describe('ReviewSubmissionsPanel evidence and verdict', () => {
     confirmReview()
     await flushPromises()
 
-    expect(document.body.textContent).toContain('Submission already reviewed')
+    // Server prose is not echoed; the localized fallback plus the real
+    // reference identify the conflict.
+    expect(document.body.textContent).toContain('Something went wrong. Try again.')
+    expect(document.body.textContent).toContain('trace-1')
     // The re-read evidence shows the real post-conflict state, not a guess.
     expect(document.body.textContent).toContain('Already accepted')
     expect(document.body.textContent).toContain('120 points')

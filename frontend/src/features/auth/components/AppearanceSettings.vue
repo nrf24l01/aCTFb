@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { currentThemeId, selectTheme, themeLabel, themeOptions } from './appearance'
 import type { ThemeId } from '@/shared/theme'
 
+const { t } = useI18n()
 const options = themeOptions()
 const selected = ref<ThemeId>(currentThemeId())
 const selectedLabel = computed(() => themeLabel(selected.value))
@@ -17,12 +19,12 @@ function onSelect(event: Event) {
 <template>
   <div class="space-y-3">
     <p class="text-sm text-muted-foreground">
-      Saved in this browser only. It does not change your account or other devices.
+      {{ t('auth.appearanceStorageNote') }}
     </p>
 
     <fieldset class="space-y-2">
       <legend class="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
-        Theme
+        {{ t('auth.theme') }}
       </legend>
       <div class="grid gap-2 sm:grid-cols-2">
         <label
@@ -41,7 +43,7 @@ function onSelect(event: Event) {
           <span class="min-w-0">
             <span class="block font-medium">{{ option.label }}</span>
             <span class="block text-xs text-muted-foreground">
-              {{ option.colorScheme === 'dark' ? 'Dark' : 'Light' }} palette
+              {{ option.colorScheme === 'dark' ? t('auth.darkPalette') : t('auth.lightPalette') }}
             </span>
           </span>
         </label>
@@ -49,7 +51,7 @@ function onSelect(event: Event) {
     </fieldset>
 
     <p class="text-xs text-muted-foreground" role="status" aria-live="polite">
-      Current theme: {{ selectedLabel }}
+      {{ t('auth.currentTheme', { theme: selectedLabel }) }}
     </p>
   </div>
 </template>

@@ -363,7 +363,7 @@ describe('ScoreboardPage hidden and error states', () => {
     await flushPromises()
 
     expect(wrapper.text()).toContain('Could not load the scoreboard')
-    expect(wrapper.text()).toContain('Cannot reach the server')
+    expect(wrapper.text()).toContain('Network error. Check your connection and try again.')
 
     await wrapper.findAll('button').find((button) => button.text() === 'Retry')!.trigger('click')
     await flushPromises()

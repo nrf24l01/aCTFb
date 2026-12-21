@@ -212,7 +212,10 @@ describe('AdminUsersPage operator list', () => {
     dialogForm().dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }))
     await flushPromises()
 
-    expect(document.body.textContent).toContain('At least one enabled global admin is required')
+    // The envelope's server prose is not UI copy: the localized fallback and
+    // the real support reference are shown instead.
+    expect(document.body.textContent).toContain('Something went wrong. Try again.')
+    expect(document.body.textContent).not.toContain('At least one enabled global admin is required')
     expect(document.body.textContent).toContain('trace-last-admin')
     wrapper.unmount()
   })

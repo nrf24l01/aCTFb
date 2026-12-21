@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { Button } from '@/components/ui/button'
 import PageContainer from '@/components/layout/PageContainer.vue'
 import EmptyState from '@/components/layout/EmptyState.vue'
 import { useSession } from '@/features/auth/session'
 
+const { t } = useI18n()
 const { state } = useSession()
 const signedIn = computed(() => state.status === 'authenticated')
 </script>
@@ -12,15 +14,15 @@ const signedIn = computed(() => state.status === 'authenticated')
 <template>
   <PageContainer bounded>
     <EmptyState
-      title="Access denied"
-      description="Your account does not have permission to view this page. The page itself may exist; this is an authorization decision, not a missing link."
+      :title="t('auth.accessDenied')"
+      :description="t('auth.accessDeniedBody')"
     >
       <div class="flex flex-wrap gap-2">
         <Button as-child variant="outline">
-          <RouterLink to="/boards">Back to boards</RouterLink>
+          <RouterLink to="/boards">{{ t('navigation.backToBoards') }}</RouterLink>
         </Button>
         <Button v-if="!signedIn" as-child>
-          <RouterLink to="/sign-in">Sign in</RouterLink>
+          <RouterLink to="/sign-in">{{ t('auth.signIn') }}</RouterLink>
         </Button>
       </div>
     </EmptyState>

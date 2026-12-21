@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { Button } from '@/components/ui/button'
 import ErrorAlert from '@/components/layout/ErrorAlert.vue'
 import LoadingState from '@/components/layout/LoadingState.vue'
@@ -8,6 +9,7 @@ import { siteApi } from '@/features/site/api'
 import { renderMarkdown } from '@/shared/lib/markdown'
 import type { SitePublic } from '@/shared/types/api'
 
+const { t } = useI18n()
 const { state } = useSession()
 const site = ref<SitePublic | null>(null)
 const loading = ref(true)
@@ -38,16 +40,16 @@ void load()
   <div class="mx-auto w-full max-w-3xl px-4 py-10 sm:px-6">
     <LoadingState v-if="loading" :rows="5" />
 
-    <ErrorAlert v-else-if="error" :error="error" title="Could not load the introduction">
-      <Button variant="ghost" class="mt-2" @click="load">Retry</Button>
+    <ErrorAlert v-else-if="error" :error="error" :title="t('common.landing.loadFailed')">
+      <Button variant="ghost" class="mt-2" @click="load">{{ t('common.retry') }}</Button>
     </ErrorAlert>
 
     <template v-else>
       <header class="border-b border-border pb-6">
-        <p class="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Challenge board</p>
-        <h1 class="mt-2 text-3xl font-semibold tracking-tight">{{ site?.title || 'Welcome' }}</h1>
+        <p class="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">{{ t('common.landing.eyebrow') }}</p>
+        <h1 class="mt-2 text-3xl font-semibold tracking-tight">{{ site?.title || t('common.landing.welcome') }}</h1>
         <p v-if="site && !site.published" class="mt-3 text-sm text-muted-foreground">
-          This site has no published introduction yet.
+          {{ t('common.landing.unpublished') }}
         </p>
       </header>
 
@@ -55,25 +57,25 @@ void load()
         <!-- Sanitised by renderMarkdown (raw HTML disabled, URL protocols allowlisted). -->
         <article v-if="hasIntro" class="markdown-body mt-6 space-y-4 text-sm" v-html="intro" />
         <p v-else class="mt-6 text-sm text-muted-foreground">
-          The published introduction is empty. Open the board catalog to see what is available to you.
+          {{ t('common.landing.empty') }}
         </p>
       </template>
 
       <div class="mt-10 flex flex-wrap gap-2 border-t border-border pt-6">
         <Button as-child>
-          <RouterLink to="/boards">Browse boards</RouterLink>
+          <RouterLink to="/boards">{{ t('common.landing.browseBoards') }}</RouterLink>
         </Button>
         <template v-if="authenticated">
           <Button as-child variant="outline">
-            <RouterLink to="/profile">{{ state.user?.username ?? 'Profile' }}</RouterLink>
+            <RouterLink to="/profile">{{ state.user?.username ?? t('navigation.profile') }}</RouterLink>
           </Button>
         </template>
         <template v-else>
           <Button as-child variant="outline">
-            <RouterLink to="/sign-in">Sign in</RouterLink>
+            <RouterLink to="/sign-in">{{ t('auth.signIn') }}</RouterLink>
           </Button>
           <Button as-child variant="ghost">
-            <RouterLink to="/register">Create account</RouterLink>
+            <RouterLink to="/register">{{ t('auth.registerHeading') }}</RouterLink>
           </Button>
         </template>
       </div>
