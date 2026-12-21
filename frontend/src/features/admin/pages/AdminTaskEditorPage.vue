@@ -13,6 +13,7 @@ import PageHeader from '@/components/layout/PageHeader.vue'
 import ConfirmDialog from '@/components/layout/ConfirmDialog.vue'
 import TaskAttachmentsPanel from '@/features/admin/components/TaskAttachmentsPanel.vue'
 import TaskEditorContentFields from '@/features/admin/components/task-editor/TaskEditorContentFields.vue'
+import TaskEditorEnvironmentFields from '@/features/admin/components/task-editor/TaskEditorEnvironmentFields.vue'
 import TaskEditorSettingsFields from '@/features/admin/components/task-editor/TaskEditorSettingsFields.vue'
 import TaskEditorSubmissionFields from '@/features/admin/components/task-editor/TaskEditorSubmissionFields.vue'
 import TaskEditorAnswerFields from '@/features/admin/components/task-editor/TaskEditorAnswerFields.vue'
@@ -89,7 +90,7 @@ const tabs = computed(() =>
     { value: 'submission', label: 'Submission' },
     { value: 'files', label: 'Files' },
     { value: 'settings', label: 'Settings' },
-    ...(editor.form.type === 'INSTANCE' ? [{ value: 'runtime', label: 'Runtime' }] : []),
+    ...(editor.needsInstance.value ? [{ value: 'runtime', label: 'Runtime' }] : []),
   ],
 )
 
@@ -295,9 +296,13 @@ onMounted(() => {
           <TabsContent value="settings" class="space-y-5">
             <TaskEditorSettingsFields :editor="editor" part="identity" :show-category="false" />
             <TaskEditorSettingsFields :editor="editor" part="state" />
+            <TaskEditorEnvironmentFields
+              v-if="editor.form.type === 'FLAG' || editor.form.type === 'MANUAL'"
+              :editor="editor"
+            />
           </TabsContent>
 
-          <TabsContent v-if="editor.form.type === 'INSTANCE'" value="runtime" class="space-y-5">
+          <TabsContent v-if="editor.needsInstance.value" value="runtime" class="space-y-5">
             <TaskEditorRuntimeFields :editor="editor" part="all" />
           </TabsContent>
         </Tabs>

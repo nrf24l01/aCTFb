@@ -387,6 +387,16 @@ watch([boardUuid, moduleUuid, taskUuid, accountKey], (_next, previous) => {
              purpose-built workspace. -->
         <div v-if="isFlagTask" data-slot="standalone-column" class="standalone-column">
           <ChallengeContent :task="task" @download="downloadAttachment" />
+          <!-- FLAG with runtime: condition -> instance panel -> flag dock (§1 table). -->
+          <InstancePanel
+            v-if="isParticipant && hasRuntime"
+            :key="`instance-${task.uuid}`"
+            :board-uuid="boardUuid"
+            :module-uuid="moduleUuid"
+            :task="task"
+            class="mt-6"
+            @changed="load"
+          />
           <SubmissionDock
             v-if="isParticipant"
             :key="task.uuid"

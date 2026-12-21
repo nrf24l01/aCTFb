@@ -13,8 +13,8 @@ import type { TaskEditor } from './useTaskEditorForm'
  * `binding` is the approved deployment-template version and its parameters,
  * which the server freezes after creation; `lifetime` is the TTL/extension
  * override, which stays editable and inherits the persisted module policy when
- * not overridden. Only rendered for INSTANCE tasks: no runtime control is shown
- * for formats that have no runtime.
+ * not overridden. Rendered whenever the task needs an environment: INSTANCE always,
+ * FLAG/MANUAL when the Environment switch is on.
  */
 withDefaults(
   defineProps<{
@@ -26,7 +26,7 @@ withDefaults(
 </script>
 
 <template>
-  <template v-if="editor.form.type === 'INSTANCE'">
+  <template v-if="editor.needsInstance.value">
     <template v-if="part !== 'lifetime'">
       <template v-if="editor.isEdit.value">
         <p class="text-xs text-muted-foreground">

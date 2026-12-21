@@ -84,6 +84,14 @@ export function useTaskEditorForm(context: TaskEditorContext) {
   })
   const isLegacyChoice = computed(() => availableTypes.value.length > 1)
   const isEdit = computed(() => Boolean(context.task()))
+  /**
+   * Answer evaluation and runtime provisioning are independent (brief §1).
+   * FLAG and MANUAL tasks may require an environment; INSTANCE always does.
+   * EXTENSION keeps its dedicated workflow without a runtime.
+   */
+  const needsInstance = computed(
+    () => form.type === 'INSTANCE' || (form.type !== 'EXTENSION' && form.environmentEnabled),
+  )
   /** The persisted task in the current context (null when creating). */
   const task = computed(() => context.task())
 
@@ -108,6 +116,7 @@ export function useTaskEditorForm(context: TaskEditorContext) {
     templateVersion: 1,
     parameters: {} as Record<string, string>,
     secretParameters: {} as Record<string, string>,
+    environmentEnabled: false,
     lifetimeMode: 'INHERIT' as 'INHERIT' | 'CUSTOM',
     lifetimeUnit: 'minutes' as 'minutes' | 'hours',
     lifetimeInitial: 30,
@@ -228,6 +237,8 @@ export function useTaskEditorForm(context: TaskEditorContext) {
     form.acceptedAnswers = ''
     form.deploymentTemplateUuid = task?.instanceConfig?.deploymentTemplateUuid ?? ''
     form.templateVersion = task?.instanceConfig?.templateVersion ?? 1
+    form.environmentEnabled =
+      task?.type === 'INSTANCE' ? true : task?.instance?.required ?? false
     form.parameters = {}
     form.secretParameters = {}
     const config = task?.instanceConfig
@@ -247,7 +258,7 @@ export function useTaskEditorForm(context: TaskEditorContext) {
     problems.value = {}
     error.value = null
     templatesError.value = null
-    if (form.type === 'INSTANCE' && !task) void loadApprovedTemplates()
+    if (needsInstance.value && !task) void loadApprovedTemplates()
     markSaved()
   }
 
@@ -354,7 +365,7 @@ export function useTaskEditorForm(context: TaskEditorContext) {
   }
 
   function instanceProblem(): string | undefined {
-    if (form.type !== 'INSTANCE') return undefined
+    if (!needsInstance.value) return undefined
     if (!isEdit.value) {
       if (!form.deploymentTemplateUuid) return 'Choose an approved template version.'
       if (!Number.isInteger(form.templateVersion) || form.templateVersion < 1) return 'Choose a valid template version.'
@@ -471,7 +482,7 @@ export function useTaskEditorForm(context: TaskEditorContext) {
       }
       // The template binding is immutable after creation, so an edit sends only
       // the lifetime policy and never touches the binding or its parameters.
-      const instance: TaskInstanceConfig = form.type === 'INSTANCE'
+      const instance: TaskInstanceConfig = needsInstance.value
         ? (task
             ? { enabled: true, ...lifetimePayload() }
             : {
@@ -520,6 +531,7 @@ export function useTaskEditorForm(context: TaskEditorContext) {
     // state
     form,
     problems,
+    needsInstance,
     error,
     pending,
     replacementConfirmOpen,
