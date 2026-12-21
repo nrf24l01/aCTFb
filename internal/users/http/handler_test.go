@@ -618,6 +618,144 @@ func TestEmailVerificationStatusMapping(t *testing.T) {
 	}
 }
 
+func TestAPITokenCannotMutateMeOrRequestEmailVerification(t *testing.T) {
+	user := testUser()
+	tokenID := uuid.New()
+
+	newService := func() (*fakeAuthService, *bool, *bool) {
+		updateCalled := false
+		askCalled := false
+		service := &fakeAuthService{
+			authenticateFn: func(_ context.Context, token string) (*users.User, users.AuthContext, error) {
+				switch token {
+				case "api-token":
+					return user, users.AuthContext{TokenID: tokenID}, nil
+				case "jwt-token":
+					return user, users.AuthContext{}, nil
+				default:
+					return nil, users.AuthContext{}, users.ErrUnauthorized
+				}
+			},
+			updateUsernameFn: func(_ context.Context, id uuid.UUID, username string) (*users.User, error) {
+				updateCalled = true
+				updated := *user
+				updated.Username = username
+				return &updated, nil
+			},
+			askEmailFn: func(context.Context, uuid.UUID) error {
+				askCalled = true
+				return nil
+			},
+		}
+		return service, &updateCalled, &askCalled
+	}
+
+	t.Run("PATCH /me rejects api token", func(t *testing.T) {
+		service, updateCalled, _ := newService()
+		handler := newUserHandler(service, testHandlerConfig())
+		ctx, recorder := newTestContext(t, stdhttp.MethodPatch, "/api/v2/me", `{"username":"bob"}`, "application/json", map[string]string{
+			"Authorization": "Bearer api-token",
+		})
+		if err := handler.requireAuth(handler.UpdateMe)(ctx); err != nil {
+			t.Fatalf("handler error: %v", err)
+		}
+		if recorder.Code != stdhttp.StatusUnauthorized {
+			t.Fatalf("status = %d, want 401; body=%s", recorder.Code, recorder.Body.String())
+		}
+		if envelope := decodeResponse[responseEnvelope](t, recorder); envelope.Code != "UNAUTHORIZED" {
+			t.Fatalf("code = %q, want UNAUTHORIZED", envelope.Code)
+		}
+		if *updateCalled {
+			t.Fatal("UpdateUsername was called for an API token bearer")
+		}
+	})
+
+	t.Run("PATCH /me accepts jwt", func(t *testing.T) {
+		service, updateCalled, _ := newService()
+		handler := newUserHandler(service, testHandlerConfig())
+		ctx, recorder := newTestContext(t, stdhttp.MethodPatch, "/api/v2/me", `{"username":"bob"}`, "application/json", map[string]string{
+			"Authorization": "Bearer jwt-token",
+		})
+		if err := handler.requireAuth(handler.UpdateMe)(ctx); err != nil {
+			t.Fatalf("handler error: %v", err)
+		}
+		if recorder.Code != stdhttp.StatusOK {
+			t.Fatalf("status = %d, want 200; body=%s", recorder.Code, recorder.Body.String())
+		}
+		if !*updateCalled {
+			t.Fatal("UpdateUsername was not called for a JWT bearer")
+		}
+	})
+
+	t.Run("email verification request rejects api token", func(t *testing.T) {
+		service, _, askCalled := newService()
+		handler := newUserHandler(service, testHandlerConfig())
+		ctx, recorder := newTestContext(t, stdhttp.MethodPost, "/api/v2/auth/email-verification/request", "", "", map[string]string{
+			"Authorization": "Bearer api-token",
+		})
+		if err := handler.requireAuth(handler.AskEmailVerification)(ctx); err != nil {
+			t.Fatalf("handler error: %v", err)
+		}
+		if recorder.Code != stdhttp.StatusUnauthorized {
+			t.Fatalf("status = %d, want 401; body=%s", recorder.Code, recorder.Body.String())
+		}
+		if envelope := decodeResponse[responseEnvelope](t, recorder); envelope.Code != "UNAUTHORIZED" {
+			t.Fatalf("code = %q, want UNAUTHORIZED", envelope.Code)
+		}
+		if *askCalled {
+			t.Fatal("AskEmailVerification was called for an API token bearer")
+		}
+	})
+
+	t.Run("email verification request accepts jwt", func(t *testing.T) {
+		service, _, askCalled := newService()
+		handler := newUserHandler(service, testHandlerConfig())
+		ctx, recorder := newTestContext(t, stdhttp.MethodPost, "/api/v2/auth/email-verification/request", "", "", map[string]string{
+			"Authorization": "Bearer jwt-token",
+		})
+		if err := handler.requireAuth(handler.AskEmailVerification)(ctx); err != nil {
+			t.Fatalf("handler error: %v", err)
+		}
+		if recorder.Code != stdhttp.StatusAccepted {
+			t.Fatalf("status = %d, want 202; body=%s", recorder.Code, recorder.Body.String())
+		}
+		if !*askCalled {
+			t.Fatal("AskEmailVerification was not called for a JWT bearer")
+		}
+	})
+
+	t.Run("POST /me/password rejects api token", func(t *testing.T) {
+		service, _, _ := newService()
+		handler := newUserHandler(service, testHandlerConfig())
+		ctx, recorder := newTestContext(t, stdhttp.MethodPost, "/api/v2/me/password", `{"currentPassword":"old-password","newPassword":"new-password"}`, "application/json", map[string]string{
+			"Authorization": "Bearer api-token",
+		})
+		if err := handler.requireAuth(handler.ChangePassword)(ctx); err != nil {
+			t.Fatalf("handler error: %v", err)
+		}
+		if recorder.Code != stdhttp.StatusUnauthorized {
+			t.Fatalf("status = %d, want 401; body=%s", recorder.Code, recorder.Body.String())
+		}
+		if envelope := decodeResponse[responseEnvelope](t, recorder); envelope.Code != "UNAUTHORIZED" {
+			t.Fatalf("code = %q, want UNAUTHORIZED", envelope.Code)
+		}
+	})
+
+	t.Run("GET /me remains available to api token", func(t *testing.T) {
+		service, _, _ := newService()
+		handler := newUserHandler(service, testHandlerConfig())
+		ctx, recorder := newTestContext(t, stdhttp.MethodGet, "/api/v2/me", "", "", map[string]string{
+			"Authorization": "Bearer api-token",
+		})
+		if err := handler.requireAuth(handler.GetMe)(ctx); err != nil {
+			t.Fatalf("handler error: %v", err)
+		}
+		if recorder.Code != stdhttp.StatusOK {
+			t.Fatalf("status = %d, want 200; body=%s", recorder.Code, recorder.Body.String())
+		}
+	})
+}
+
 func TestEmailVerificationRequestRequiresAuthAndMapsCooldown(t *testing.T) {
 	service := &fakeAuthService{
 		askEmailFn: func(context.Context, uuid.UUID) error { return users.ErrRateLimited },
