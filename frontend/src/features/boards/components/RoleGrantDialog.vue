@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import {
@@ -45,6 +46,7 @@ const emit = defineEmits<{
   (event: 'saved'): void
 }>()
 
+const { t } = useI18n()
 const form = reactive({ userUuid: '', role: 'board_editor' as BoardRole, moduleUuid: 'none', expiresAt: '' })
 const selectedUser = ref<UserDirectoryEntry | null>(null)
 const problem = ref<string | null | undefined>()
@@ -62,7 +64,7 @@ async function searchUsers(query: string): Promise<UserDirectoryEntry[]> {
 function selectUser(user: UserDirectoryEntry) {
   selectedUser.value = user
   form.userUuid = user.uuid
-  if (problem.value === 'Choose a user.') problem.value = undefined
+  problem.value = undefined
 }
 
 watch(
@@ -92,19 +94,22 @@ async function submit() {
   const moduleUuid = form.moduleUuid === 'none' ? null : form.moduleUuid
   const expiresAt = toIsoOrNull(form.expiresAt)
   if (form.expiresAt && !expiresAt) {
-    problem.value = 'Enter a valid expiry date and time.'
+    problem.value = t('boards.grant.invalidExpiry')
     return
   }
   problem.value = !form.userUuid
-    ? 'Choose a user.'
-    : validateGrant({
-        role: form.role,
-        moduleUuid,
-        expiresAt,
-        modules: props.modules,
-        permissions: props.permissions,
-        globalAdmin: props.globalAdmin,
-      })
+    ? t('boards.grant.chooseUser')
+    : validateGrant(
+        {
+          role: form.role,
+          moduleUuid,
+          expiresAt,
+          modules: props.modules,
+          permissions: props.permissions,
+          globalAdmin: props.globalAdmin,
+        },
+        t,
+      )
   if (problem.value) return
 
   pending.value = true
@@ -132,26 +137,26 @@ async function submit() {
   <Dialog :open="open" @update:open="emit('update:open', $event)">
     <DialogContent class="rounded-none border-border bg-black sm:max-w-lg">
       <DialogHeader>
-        <DialogTitle>Grant scoped role</DialogTitle>
+        <DialogTitle>{{ t('boards.grant.title') }}</DialogTitle>
         <DialogDescription>
-          Role and module are immutable after creation. To change them, revoke and grant again.
+          {{ t('boards.grant.body') }}
         </DialogDescription>
       </DialogHeader>
       <form class="space-y-4" novalidate @submit.prevent="submit">
-        <ErrorAlert v-if="error" :error="error" title="Could not grant role" />
+        <ErrorAlert v-if="error" :error="error" :title="t('boards.grant.failed')" />
         <div class="space-y-2">
           <UserPicker
-            label="User"
+            :label="t('boards.grant.userLabel')"
             :search="searchUsers"
-            placeholder="Search by username, email or UUID"
+            :placeholder="t('boards.participants.searchPlaceholder')"
             @select="selectUser"
           />
           <p v-if="selectedUser" class="text-xs text-muted-foreground">
-            Selected: {{ selectedUser.username }}<span v-if="selectedUser.email"> · {{ selectedUser.email }}</span>
+            {{ t('boards.grant.selected', { name: selectedUser.username }) }}<span v-if="selectedUser.email"> · {{ selectedUser.email }}</span>
           </p>
           <p v-if="problem" class="text-xs text-love">{{ problem }}</p>
         </div>
-        <FormField label="Role" for-id="grant-role">
+        <FormField :label="t('boards.grant.roleLabel')" for-id="grant-role">
           <Select v-model="form.role">
             <SelectTrigger id="grant-role" class="w-full">
               <SelectValue />
@@ -162,28 +167,28 @@ async function submit() {
           </Select>
         </FormField>
         <FormField
-          label="Module scope"
+          :label="t('boards.grant.moduleLabel')"
           for-id="grant-module"
-          hint="Leave board-wide for a board_owner or board-wide editor/reviewer."
+          :hint="t('boards.grant.moduleHint')"
         >
           <Select v-model="form.moduleUuid" :disabled="form.role === 'board_owner'">
             <SelectTrigger id="grant-module" class="w-full">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="none">Board-wide</SelectItem>
+              <SelectItem value="none">{{ t('boards.roles.boardWide') }}</SelectItem>
               <SelectItem v-for="module in modules" :key="module.uuid" :value="module.uuid">
                 {{ module.name }}
               </SelectItem>
             </SelectContent>
           </Select>
         </FormField>
-        <FormField label="Expiry (optional)" for-id="grant-expiry" hint="Must be in the future. Leave empty for no expiry.">
+        <FormField :label="t('boards.grant.expiryLabel')" for-id="grant-expiry" :hint="t('boards.grant.expiryHint')">
           <Input id="grant-expiry" v-model="form.expiresAt" type="datetime-local" />
         </FormField>
         <DialogFooter>
-          <Button type="button" variant="ghost" :disabled="pending" @click="emit('update:open', false)">Cancel</Button>
-          <Button type="submit" :disabled="pending">{{ pending ? 'Granting…' : 'Grant role' }}</Button>
+          <Button type="button" variant="ghost" :disabled="pending" @click="emit('update:open', false)">{{ t('common.cancel') }}</Button>
+          <Button type="submit" :disabled="pending">{{ pending ? t('boards.grant.granting') : t('boards.roles.grant') }}</Button>
         </DialogFooter>
       </form>
     </DialogContent>

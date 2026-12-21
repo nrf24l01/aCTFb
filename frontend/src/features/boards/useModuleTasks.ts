@@ -1,5 +1,6 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import type { ComputedRef } from 'vue'
+import { translate } from '@/shared/i18n'
 import { groupTasksByCategory, searchTasks } from '@/features/boards/taskGroups'
 import { boardsApi } from '@/features/boards/api/boards'
 import { recordParticipantModuleVisit } from '@/features/boards/recentModules'
@@ -72,11 +73,11 @@ export function useModuleTasks({ boardUuid, moduleUuid }: ModuleTasksSource) {
   const visibleTasks = computed(() => searchTasks(tasks.value, searchQuery.value))
   const taskGroups = computed(() => groupTasksByCategory(visibleTasks.value))
 
-  const filterOptions: Array<{ value: CompletionSelection; label: string }> = [
-    { value: 'ALL', label: 'All' },
-    { value: 'UNSOLVED', label: 'Unsolved' },
-    { value: 'SOLVED', label: 'Solved' },
-  ]
+  const filterOptions = computed<Array<{ value: CompletionSelection; label: string }>>(() => [
+    { value: 'ALL', label: translate('boards.modulePage.filterAll') },
+    { value: 'UNSOLVED', label: translate('boards.modulePage.filterUnsolved') },
+    { value: 'SOLVED', label: translate('boards.modulePage.filterSolved') },
+  ])
 
   function mergeTasks(existing: TaskListItem[], incoming: TaskListItem[]): TaskListItem[] {
     const seen = new Set(existing.map((task) => task.uuid))

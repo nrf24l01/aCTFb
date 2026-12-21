@@ -79,11 +79,11 @@ describe('BoardCard compact catalog row', () => {
 
   it('mentions a hidden rating only when it is actually hidden', () => {
     const visible = mountCard(baseBoard)
-    expect(visible.text()).not.toContain('Rating hidden')
+    expect(visible.text()).not.toContain('Rating is hidden')
     visible.unmount()
 
     const hidden = mountCard({ ...baseBoard, rating: { visibility: 'HIDDEN' } })
-    expect(hidden.text()).toContain('Rating hidden')
+    expect(hidden.text()).toContain('Rating is hidden')
     hidden.unmount()
   })
 

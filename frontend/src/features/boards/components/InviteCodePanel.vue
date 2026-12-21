@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onUnmounted, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import ErrorAlert from '@/components/layout/ErrorAlert.vue'
@@ -18,6 +19,7 @@ import { isApiError } from '@/shared/api/errors'
  * written to Web Storage, URLs, logs or analytics. Hiding or unmounting clears
  * it.
  */
+const { t } = useI18n()
 const code = ref<string | null>(null)
 const expiresAt = ref<string | null>(null)
 const loading = ref(false)
@@ -89,41 +91,38 @@ onUnmounted(hide)
   <section class="border border-border" aria-labelledby="invite-code-heading">
     <div class="border-b border-border px-4 py-3">
       <h2 id="invite-code-heading" class="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
-        Legacy invite code
+        {{ t('boards.inviteCode.heading') }}
       </h2>
       <p class="mt-1 text-xs text-muted-foreground">
-        Only boards created before join codes existed have one. Participants join with the code in the
-        <strong class="font-medium">Join code</strong> panel; this legacy code is shown only to staff who may
-        manage the board and is never stored in the browser.
+        {{ t('boards.inviteCode.bodyBefore') }}<strong class="font-medium">{{ t('boards.joinCode.heading') }}</strong>{{ t('boards.inviteCode.bodyAfter') }}
       </p>
     </div>
     <div class="space-y-3 px-4 py-4">
-      <ErrorAlert v-if="error" :error="error" title="Could not read the legacy invite code" />
+      <ErrorAlert v-if="error" :error="error" :title="t('boards.inviteCode.failed')" />
       <p v-else-if="absent" class="text-sm text-muted-foreground">
-        This board has no legacy invite code. Use the Join code panel to generate or set the code participants
-        need.
+        {{ t('boards.inviteCode.noCode') }}
       </p>
       <template v-if="code">
-        <Input :model-value="code" readonly class="font-mono" aria-label="Current board invite code" />
-        <p class="text-xs text-muted-foreground">Expires: {{ formatDateTime(expiresAt) }}</p>
+        <Input :model-value="code" readonly class="font-mono" :aria-label="t('boards.inviteCode.current')" />
+        <p class="text-xs text-muted-foreground">{{ t('boards.inviteCode.expires', { date: formatDateTime(expiresAt) }) }}</p>
         <div class="flex flex-wrap gap-2">
-          <Button variant="outline" size="sm" @click="copy">Copy</Button>
-          <Button variant="outline" size="sm" @click="hide">Hide</Button>
-          <Button variant="destructive" size="sm" @click="rotateOpen = true; error = null">Rotate code</Button>
+          <Button variant="outline" size="sm" @click="copy">{{ t('common.copy') }}</Button>
+          <Button variant="outline" size="sm" @click="hide">{{ t('boards.inviteCode.hide') }}</Button>
+          <Button variant="destructive" size="sm" @click="rotateOpen = true; error = null">{{ t('boards.inviteCode.rotate') }}</Button>
         </div>
       </template>
       <Button v-else-if="!absent" :disabled="loading" @click="load">
-        {{ loading ? 'Loading…' : 'Reveal legacy code' }}
+        {{ loading ? t('common.loading') : t('boards.inviteCode.reveal') }}
       </Button>
       <p v-if="code" class="text-xs text-muted-foreground">
-        Rotating this legacy code invalidates it immediately and does not change the join code.
+        {{ t('boards.inviteCode.rotateNote') }}
       </p>
     </div>
     <ConfirmDialog
       v-model:open="rotateOpen"
-      title="Rotate invite code"
-      description="The current code will stop working immediately. Anyone holding it must receive the new code."
-      confirm-label="Rotate code"
+      :title="t('boards.inviteCode.rotateTitle')"
+      :description="t('boards.inviteCode.rotateBody')"
+      :confirm-label="t('boards.inviteCode.rotate')"
       destructive
       :pending="rotating"
       @confirm="rotate"

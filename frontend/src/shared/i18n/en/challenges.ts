@@ -11,5 +11,22 @@ export default {
   notAvailable: 'This task is not available for submission right now.',
   noAutomaticFlag: 'This task does not accept automatic flag submissions.',
   useSpecialized: 'Use the module-specific workflow for this task.',
-  taskCategoryPoints: '{category} · {points} points',
+  taskCategoryPoints: '{category} · {count} point | {category} · {count} points',
+  pointsCount: '{count} point | {count} points',
+  firstBloodOwn: 'Your first blood',
+  firstBloodBy: 'First blood by {name}',
+  openNamed: 'Open {title} in new tab',
+  noDescription: 'No description.',
+  taskFiles: 'Task files',
+  taskDescription: 'Task description',
+  // Task kinds shown around a task and in the studio.
+  type: {
+    flag: 'Flag',
+    manual: 'Manual review',
+    instance: 'Instance',
+    exploit: 'Exploit',
+    patch: 'Patch',
+    pentestReport: 'Pentest report',
+    extension: 'Extension',
+  },
 }

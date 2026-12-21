@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import EmptyState from '@/components/layout/EmptyState.vue'
@@ -20,6 +21,7 @@ type Status = 'unknown' | 'loading' | 'ready' | 'failed'
 /** The action the organizer actually asked for, frozen when they clicked. */
 type PendingAction = { kind: 'random' } | { kind: 'custom'; value: string }
 
+const { t } = useI18n()
 const status = ref<Status>('unknown')
 const configured = ref(false)
 const revision = ref(0)
@@ -128,58 +130,56 @@ void loadStatus()
   <section class="border border-border" aria-labelledby="join-code-heading">
     <div class="border-b border-border px-4 py-3">
       <h2 id="join-code-heading" class="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
-        Join code
+        {{ t('boards.joinCode.heading') }}
       </h2>
       <p class="mt-1 text-xs text-muted-foreground">
-        Participants need this code to join. It is shown once and stored only as a hash, so it can never be
-        revealed again — replace it if it is lost.
+        {{ t('boards.joinCode.body') }}
       </p>
     </div>
     <div class="space-y-3 px-4 py-4">
-      <ErrorAlert v-if="error" :error="error" title="Could not update the join code" />
+      <ErrorAlert v-if="error" :error="error" :title="t('boards.joinCode.failed')" />
 
       <template v-if="revealed">
-        <p class="text-xs font-semibold uppercase tracking-wider text-pine">Copy this code now</p>
-        <Input :model-value="revealed" readonly class="font-mono" aria-label="New board join code" />
+        <p class="text-xs font-semibold uppercase tracking-wider text-pine">{{ t('boards.joinCode.copyNow') }}</p>
+        <Input :model-value="revealed" readonly class="font-mono" :aria-label="t('boards.joinCode.newCode')" />
         <div class="flex flex-wrap gap-2">
-          <Button variant="outline" size="sm" @click="copy">Copy</Button>
-          <Button variant="outline" size="sm" @click="hide">Hide</Button>
+          <Button variant="outline" size="sm" @click="copy">{{ t('common.copy') }}</Button>
+          <Button variant="outline" size="sm" @click="hide">{{ t('boards.inviteCode.hide') }}</Button>
         </div>
       </template>
 
       <template v-else>
         <p v-if="status === 'loading' || status === 'unknown'" class="text-sm text-muted-foreground">
-          Loading join code status…
+          {{ t('boards.joinCode.loading') }}
         </p>
         <template v-else-if="status === 'failed'">
           <p class="text-sm text-muted-foreground">
-            The join code status could not be read, so generating or replacing is disabled until it succeeds.
+            {{ t('boards.joinCode.loadFailed') }}
           </p>
-          <Button variant="outline" @click="loadStatus">Retry status</Button>
+          <Button variant="outline" @click="loadStatus">{{ t('boards.joinCode.retryStatus') }}</Button>
         </template>
         <template v-else>
           <p class="text-sm">
-            Status:
             <span :class="configured ? 'text-pine' : 'text-muted-foreground'">
-              {{ configured ? 'configured' : 'not configured' }}
+              {{ configured ? t('boards.joinCode.statusConfigured') : t('boards.joinCode.statusNotConfigured') }}
             </span>
             <span v-if="configured && updatedAt" class="ml-2 text-xs text-muted-foreground">
-              updated {{ formatDateTime(updatedAt) }}
+              {{ t('boards.joinCode.updatedAt', { date: formatDateTime(updatedAt) }) }}
             </span>
           </p>
           <p v-if="!configured" class="text-xs text-muted-foreground">
-            No code is configured, so nobody can self-enroll yet. Generate one and share it with participants.
+            {{ t('boards.joinCode.noCode') }}
           </p>
           <div class="flex flex-wrap gap-2">
             <Button :disabled="mutating" @click="requestGenerate">
-              {{ pending ? 'Working…' : configured ? 'Replace with random code' : 'Generate join code' }}
+              {{ pending ? t('common.working') : configured ? t('boards.joinCode.replaceRandom') : t('boards.joinCode.generate') }}
             </Button>
           </div>
           <div class="border-t border-border pt-3">
             <FormField
-              label="Set a custom code"
+              :label="t('boards.joinCode.customLabel')"
               for-id="join-code-custom"
-              hint="8–64 characters: A–Z, 0–9 and hyphen. Case is normalized to uppercase."
+              :hint="t('boards.joinCode.customHint')"
             >
               <Input
                 id="join-code-custom"
@@ -195,19 +195,19 @@ void loadStatus()
               :disabled="mutating || !custom.trim()"
               @click="requestCustom"
             >
-              {{ configured ? 'Replace with custom code' : 'Set custom code' }}
+              {{ configured ? t('boards.joinCode.replaceCustom') : t('boards.joinCode.setCustom') }}
             </Button>
           </div>
           <EmptyState
             v-if="replaceConfirmationOpen"
-            title="Replace the current join code?"
-            description="The current code stops working immediately. Everyone who has not joined yet must receive the new code."
+            :title="t('boards.joinCode.replaceTitle')"
+            :description="t('boards.joinCode.replaceBody')"
           >
             <div class="flex flex-wrap gap-2">
               <Button variant="destructive" :disabled="pending" @click="commitPending">
-                {{ pending ? 'Replacing…' : 'Replace code' }}
+                {{ pending ? t('boards.joinCode.replacing') : t('boards.joinCode.replace') }}
               </Button>
-              <Button variant="ghost" :disabled="pending" @click="cancelPending">Cancel</Button>
+              <Button variant="ghost" :disabled="pending" @click="cancelPending">{{ t('common.cancel') }}</Button>
             </div>
           </EmptyState>
         </template>

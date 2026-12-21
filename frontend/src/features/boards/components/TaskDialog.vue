@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { XIcon } from '@lucide/vue'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
 import TaskPage from '@/features/boards/pages/TaskPage.vue'
@@ -24,6 +25,7 @@ const emit = defineEmits<{
   (event: 'submitted'): void
 }>()
 
+const { t } = useI18n()
 const reader = ref<{ dirty?: boolean; isDirty?: () => boolean } | null>(null)
 
 /**
@@ -66,7 +68,7 @@ defineExpose({ dirty, isDirty, requestClose })
       <button
         type="button"
         class="task-dialog__close"
-        aria-label="Close task"
+        :aria-label="t('challenges.closeTask')"
         @click="requestClose"
       >
         <XIcon aria-hidden="true" class="size-4" />

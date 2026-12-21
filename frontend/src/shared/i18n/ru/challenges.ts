@@ -11,5 +11,22 @@ export default {
   notAvailable: 'Это задание сейчас недоступно для отправки.',
   noAutomaticFlag: 'Это задание не принимает автоматические флаги.',
   useSpecialized: 'Используйте специализированный сценарий этого модуля.',
-  taskCategoryPoints: '{category} · {points} баллов',
+  taskCategoryPoints: '{category} · {count} балл | {category} · {count} балла | {category} · {count} баллов',
+  pointsCount: '{count} балл | {count} балла | {count} баллов',
+  firstBloodOwn: 'Ваш First Blood',
+  firstBloodBy: 'First Blood: {name}',
+  openNamed: 'Открыть «{title}» в новой вкладке',
+  noDescription: 'Описания нет.',
+  taskFiles: 'Файлы задания',
+  taskDescription: 'Описание задания',
+  // Виды заданий вокруг задания и в студии.
+  type: {
+    flag: 'Флаг',
+    manual: 'Ручная проверка',
+    instance: 'Инстанс',
+    exploit: 'Эксплойт',
+    patch: 'Патч',
+    pentestReport: 'Пентест-отчёт',
+    extension: 'Расширение',
+  },
 }

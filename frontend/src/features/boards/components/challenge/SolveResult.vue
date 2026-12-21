@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, type CSSProperties } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { CircleCheckIcon, DropletIcon } from '@lucide/vue'
 import { formatPoints } from '@/shared/lib/format'
 
@@ -19,6 +20,8 @@ const props = defineProps<{
   /** Set false for a static strip (e.g. already solved before this mount). */
   animate?: boolean
 }>()
+
+const { t } = useI18n()
 
 /** Reduced motion is detected live; before mount the strip is static. */
 const reducedMotion = ref(true)
@@ -77,21 +80,21 @@ const deltaLabel = computed(() => {
       <CircleCheckIcon class="solve-result__check" />
     </span>
     <span class="solve-result__text">
-      Flag accepted
+      {{ t('submissions.accepted') }}
       <span
         v-if="firstBlood"
         data-slot="solve-first-blood"
         class="solve-result__first-blood"
       >
         <DropletIcon aria-hidden="true" class="solve-result__droplet" />
-        First Blood
+        {{ t('submissions.firstBlood') }}
       </span>
     </span>
     <span
       v-if="deltaLabel"
       data-slot="solve-delta"
       class="solve-result__delta"
-      aria-label="Points awarded"
+      :aria-label="t('submissions.pointsAwarded')"
     >{{ deltaLabel }}</span>
     <span class="solve-result__sweep" aria-hidden="true" />
     <span class="solve-result__sparks" aria-hidden="true">

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { Button } from '@/components/ui/button'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import EmptyState from '@/components/layout/EmptyState.vue'
@@ -11,6 +12,7 @@ import { accessApi } from '@/features/access/api'
 import { boardsApi } from '@/features/boards/api/boards'
 import type { Page, UserDirectoryEntry, UserSummary } from '@/shared/types/api'
 
+const { t } = useI18n()
 const props = defineProps<{ boardUuid: string }>()
 const emit = defineEmits<{ (event: 'changed'): void }>()
 
@@ -82,34 +84,34 @@ void load()
     <div class="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3">
       <div>
         <h2 id="participants-heading" class="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
-          Participants
+          {{ t('boards.participants.heading') }}
         </h2>
-        <p class="mt-1 text-xs text-muted-foreground">Staff are not participants unless a participant row exists.</p>
+        <p class="mt-1 text-xs text-muted-foreground">{{ t('boards.participants.note') }}</p>
       </div>
-      <Button variant="outline" size="sm" :disabled="loading" @click="load">Refresh</Button>
+      <Button variant="outline" size="sm" :disabled="loading" @click="load">{{ t('common.refresh') }}</Button>
     </div>
 
     <div class="space-y-4 px-4 py-4">
       <form class="space-y-3 border-b border-border pb-4" novalidate @submit.prevent>
-        <ErrorAlert v-if="addError" :error="addError" title="Could not add participant" />
+        <ErrorAlert v-if="addError" :error="addError" :title="t('boards.participants.addFailed')" />
         <UserPicker
-          label="Add participant"
+          :label="t('boards.participants.add')"
           :search="searchUsers"
           :exclude="items.map((user) => user.uuid)"
-          :placeholder="adding ? 'Adding…' : 'Search by username, email or UUID'"
+          :placeholder="adding ? t('boards.participants.adding') : t('boards.participants.searchPlaceholder')"
           @select="add"
         />
       </form>
 
       <LoadingState v-if="loading" :rows="3" />
-      <ErrorAlert v-else-if="error" :error="error" title="Could not load participants" />
-      <EmptyState v-else-if="items.length === 0" title="No participants" description="Nobody has joined this board yet." />
+      <ErrorAlert v-else-if="error" :error="error" :title="t('boards.participants.loadFailed')" />
+      <EmptyState v-else-if="items.length === 0" :title="t('boards.participants.empty')" :description="t('boards.participants.emptyBody')" />
       <div v-else class="overflow-x-auto">
         <Table>
           <TableHeader>
             <TableRow class="border-border hover:bg-transparent">
-              <TableHead>User</TableHead>
-              <TableHead class="text-right">Actions</TableHead>
+              <TableHead>{{ t('boards.participants.user') }}</TableHead>
+              <TableHead class="text-right">{{ t('boards.participants.actions') }}</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -120,26 +122,26 @@ void load()
               </TableCell>
               <TableCell class="text-right">
                 <Button variant="destructive" size="sm" @click="removeTarget = user; removeError = null">
-                  Remove
+                  {{ t('boards.participants.remove') }}
                 </Button>
               </TableCell>
             </TableRow>
           </TableBody>
         </Table>
-        <p class="mt-2 text-xs text-muted-foreground">{{ page?.total ?? items.length }} participant(s)</p>
+        <p class="mt-2 text-xs text-muted-foreground">{{ t('boards.participants.count', { count: page?.total ?? items.length }, page?.total ?? items.length) }}</p>
       </div>
     </div>
 
     <ConfirmDialog
       :open="Boolean(removeTarget)"
-      title="Remove participant"
-      :description="`Remove ${removeTarget?.username ?? 'this participant'} from the board? The backend decides whether removal is allowed; no score history is destroyed by a client assumption.`"
-      confirm-label="Remove participant"
+      :title="t('boards.participants.removeTitle')"
+      :description="t('boards.participants.removeBody', { name: removeTarget?.username ?? t('boards.participants.nameFallback') })"
+      :confirm-label="t('boards.participants.removeConfirm')"
       destructive
       :pending="removing"
       @update:open="(open) => { if (!open) removeTarget = null }"
       @confirm="remove"
     />
-    <ErrorAlert v-if="removeError" :error="removeError" title="Could not remove participant" class="m-4" />
+    <ErrorAlert v-if="removeError" :error="removeError" :title="t('boards.participants.removeFailed')" class="m-4" />
   </section>
 </template>

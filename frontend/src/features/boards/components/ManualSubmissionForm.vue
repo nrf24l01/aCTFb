@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
@@ -26,6 +27,8 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{ (event: 'submitted', submission: Submission): void }>()
+
+const { t } = useI18n()
 
 const text = ref('')
 const pending = ref(false)
@@ -65,11 +68,11 @@ const canSubmit = computed(
 const outcome = computed(() => {
   const current = verdict.value
   if (!current) return null
-  if (current.status === 'PENDING_REVIEW') return 'Awaiting review'
+  if (current.status === 'PENDING_REVIEW') return t('submissions.awaitingReview')
   if (current.status === 'ACCEPTED') {
     const points = current.scoreAwarded
-    if (points === null || points === undefined) return 'Accepted'
-    return `Accepted · +${formatPoints(points)} points`
+    if (points === null || points === undefined) return t('submissions.acceptedShort')
+    return t('submissions.acceptedWithPoints', { points: formatPoints(points) })
   }
   return statusLabel(current.status)
 })
@@ -91,24 +94,24 @@ const restingReviewState = computed<'PENDING_REVIEW' | 'REJECTED' | null>(() => 
 })
 
 function validate(): string | undefined {
-  if (needsText.value && textRequired.value && !text.value.trim()) return 'Text is required.'
+  if (needsText.value && textRequired.value && !text.value.trim()) return t('submissions.textRequired')
   if (needsText.value && textPolicy.value && text.value.length < textPolicy.value.minLength) {
-    return `Text must be at least ${textPolicy.value.minLength} characters.`
+    return t('submissions.textTooShort', { min: textPolicy.value.minLength })
   }
   if (needsText.value && textPolicy.value && text.value.length > textPolicy.value.maxLength) {
-    return `Text must be at most ${textPolicy.value.maxLength} characters.`
+    return t('submissions.textTooLong', { max: textPolicy.value.maxLength })
   }
   if (draftUuid.value && !filesReady.value) {
-    return 'Wait for the uploaded files to reach READY, or cancel the draft.'
+    return t('submissions.waitForFiles')
   }
   if (needsFiles.value && filesRequired.value && !filesReady.value) {
-    return 'Upload and scan the required files before finalizing.'
+    return t('submissions.uploadRequired')
   }
   if (needsFiles.value && mode.value === 'FILES' && !draftUuid.value) {
-    return 'Upload at least one file.'
+    return t('submissions.uploadOne')
   }
   if (mode.value === 'TEXT_OR_FILES' && !text.value.trim() && !draftUuid.value) {
-    return 'Provide text or at least one file.'
+    return t('submissions.textOrFile')
   }
   return undefined
 }
@@ -168,7 +171,7 @@ async function retry() {
 <template>
   <section class="space-y-4" aria-labelledby="manual-submit-heading">
     <h2 id="manual-submit-heading" class="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
-      Submit for review
+      {{ t('submissions.submitForReview') }}
     </h2>
     <div class="space-y-4">
       <!-- V4: a returning participant sees the real review state prominently,
@@ -178,9 +181,9 @@ async function retry() {
         class="rounded-none border-status-attention-border bg-status-attention-surface"
         data-test="manual-review-state"
       >
-        <AlertTitle>Waiting for review</AlertTitle>
+        <AlertTitle>{{ t('submissions.pendingTitle') }}</AlertTitle>
         <AlertDescription>
-          A reviewer decides each submission separately. You can submit another report at any time.
+          {{ t('submissions.pendingBody') }}
         </AlertDescription>
       </Alert>
       <Alert
@@ -188,30 +191,30 @@ async function retry() {
         class="rounded-none border-status-error-border bg-status-error-surface"
         data-test="manual-review-state"
       >
-        <AlertTitle>Changes requested</AlertTitle>
+        <AlertTitle>{{ t('submissions.changesTitle') }}</AlertTitle>
         <AlertDescription>
-          The reviewer left a message in Your submissions. Revise and submit again when ready.
+          {{ t('submissions.changesBody') }}
         </AlertDescription>
       </Alert>
       <Alert v-if="outcome" class="border-0 bg-transparent px-0 py-0" :class="outcomeTone">
         <AlertTitle>{{ outcome }}</AlertTitle>
       </Alert>
-      <ErrorAlert v-if="serverError" :error="serverError" title="Submission failed" />
+      <ErrorAlert v-if="serverError" :error="serverError" :title="t('submissions.submitFailed')" />
       <Alert v-if="networkFailure" class="border-0 bg-transparent px-0 py-0">
-        <AlertTitle>Network error</AlertTitle>
+        <AlertTitle>{{ t('submissions.networkTitle') }}</AlertTitle>
         <AlertDescription>
-          The request may not have reached the server. Your submission is kept for a retry.
-          <Button variant="outline" class="mt-3" :disabled="pending" @click="retry">Retry same submission</Button>
+          {{ t('submissions.manualNetworkBody') }}
+          <Button variant="outline" class="mt-3" :disabled="pending" @click="retry">{{ t('submissions.retrySame') }}</Button>
         </AlertDescription>
       </Alert>
 
       <form v-if="canSubmit" class="space-y-4" novalidate @submit.prevent="submit">
         <FormField
           v-if="needsText"
-          label="Submission text"
+          :label="t('submissions.textLabel')"
           for-id="manual-submission-text"
           :error="fieldError"
-          :hint="textPolicy ? `${textPolicy.minLength}–${textPolicy.maxLength} characters.${textRequired ? ' Required.' : ' Optional.'}` : undefined"
+          :hint="textPolicy ? t(textRequired ? 'submissions.textHintRequired' : 'submissions.textHintOptional', { min: textPolicy.minLength, max: textPolicy.maxLength }) : undefined"
         >
           <Textarea
             id="manual-submission-text"
@@ -236,10 +239,10 @@ async function retry() {
           @ready="filesReady = $event"
         />
 
-        <Button type="submit" :disabled="pending">{{ pending ? 'Submitting…' : 'Submit for review' }}</Button>
+        <Button type="submit" :disabled="pending">{{ pending ? t('submissions.submitting') : t('submissions.submitForReview') }}</Button>
       </form>
       <p v-else-if="!task.solved" class="text-sm text-muted-foreground">
-        This task does not accept submissions right now.
+        {{ t('submissions.notAccepting') }}
       </p>
     </div>
   </section>

@@ -21,7 +21,7 @@ describe('RF01 modal header controls', () => {
   it('keeps exactly one close control, owned by the dialog chrome', () => {
     const source = taskDialog()
     expect(source).toContain('task-dialog__close')
-    expect(source).toContain('aria-label="Close task"')
+    expect(source).toContain(":aria-label=\"t('challenges.closeTask')\"")
     // The header component adds no second close control.
     expect(header()).not.toContain('Close task')
     expect(header()).not.toContain('DialogClose')

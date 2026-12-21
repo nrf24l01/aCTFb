@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 import { ChevronLeftIcon } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
@@ -25,6 +26,7 @@ import {
 import { useSession } from '@/features/auth/session'
 import type { Board, BoardPermissionsResponse, ModuleListItem } from '@/shared/types/api'
 
+const { t } = useI18n()
 const route = useRoute()
 const { state } = useSession()
 const boardUuid = computed(() => String(route.params.boardUuid))
@@ -65,12 +67,12 @@ const canReviewAnySubmissions = computed(
     Boolean(permissions.value?.modules.some((entry) => entry.permissions.includes('module.submissions.review'))),
 )
 const areas = computed(() => [
-  ...(canManageStaff(permissions.value) ? [{ id: 'staff', label: 'Staff' }] : []),
-  ...(canManageParticipants(permissions.value) ? [{ id: 'participants', label: 'Participants' }] : []),
-  ...(canManageParticipants(permissions.value) && board.value?.participationMode === 'TEAM' ? [{ id: 'teams', label: 'Teams' }] : []),
-  ...(canReadAnySubmissions.value ? [{ id: 'reviews', label: 'Reviews' }] : []),
-  ...(canManageAudiences.value ? [{ id: 'audiences', label: 'Audiences' }] : []),
-  ...(canReadAudit(permissions.value) ? [{ id: 'audit', label: 'Audit' }] : []),
+  ...(canManageStaff(permissions.value) ? [{ id: 'staff', label: t('boards.staff.tabStaff') }] : []),
+  ...(canManageParticipants(permissions.value) ? [{ id: 'participants', label: t('boards.staff.tabParticipants') }] : []),
+  ...(canManageParticipants(permissions.value) && board.value?.participationMode === 'TEAM' ? [{ id: 'teams', label: t('boards.staff.tabTeams') }] : []),
+  ...(canReadAnySubmissions.value ? [{ id: 'reviews', label: t('boards.staff.tabReviews') }] : []),
+  ...(canManageAudiences.value ? [{ id: 'audiences', label: t('boards.staff.tabAudiences') }] : []),
+  ...(canReadAudit(permissions.value) ? [{ id: 'audit', label: t('boards.staff.tabAudit') }] : []),
 ])
 const selectedArea = computed(() => areas.value.some((entry) => entry.id === area.value) ? area.value : areas.value[0]?.id ?? '')
 
@@ -122,20 +124,20 @@ watch([boardUuid, () => state.user?.uuid], () => void load(), { immediate: true 
         class="inline-flex items-center gap-1 text-muted-foreground underline decoration-border underline-offset-4"
       >
         <ChevronLeftIcon aria-hidden="true" class="size-3.5 shrink-0" />
-        {{ board?.name ?? 'Board' }}
+        {{ board?.name ?? t('boards.board') }}
       </RouterLink>
     </div>
 
-    <PageHeader title="Staff & access" :description="board?.name" />
+    <PageHeader :title="t('boards.overview.staffAccess')" :description="board?.name" />
 
     <LoadingState v-if="loading" :rows="5" />
-    <ErrorAlert v-else-if="error" :error="error" title="Could not load staff context">
-      <Button variant="ghost" class="mt-2" @click="load">Retry</Button>
+    <ErrorAlert v-else-if="error" :error="error" :title="t('boards.staff.loadFailed')">
+      <Button variant="ghost" class="mt-2" @click="load">{{ t('common.retry') }}</Button>
     </ErrorAlert>
     <EmptyState
       v-else-if="!staffAllowed"
-      title="No staff access"
-      description="Your effective scoped permissions do not include staff management for this board."
+      :title="t('boards.staff.noAccess')"
+      :description="t('boards.staff.noAccessBody')"
     />
     <Tabs v-else :model-value="selectedArea" @update:model-value="area = String($event)">
       <TabsList class="mb-6 h-auto! max-w-full flex-wrap justify-start gap-1">

@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest'
 import {
   groupTasksByCategory,
   searchTasks,
-  UNCATEGORIZED_LABEL,
 } from '@/features/boards/taskGroups'
 import type { TaskListItem } from '@/shared/types/api'
 
@@ -53,7 +52,7 @@ describe('groupTasksByCategory', () => {
     ])
 
     expect(groups.map((group) => group.label)).toEqual([
-      UNCATEGORIZED_LABEL,
+      'Uncategorized',
       'Other',
     ])
     expect(groups[0]!.tasks.map((item) => item.uuid)).toEqual(['1', '3', '4'])

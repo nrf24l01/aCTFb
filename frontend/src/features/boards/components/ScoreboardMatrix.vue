@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { CheckIcon, DropletIcon } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
@@ -26,7 +27,7 @@ import {
   sortMatrixRows,
 } from '@/features/boards/scoreboard/sorting'
 import type { ScoreboardSort, SortTarget } from '@/features/boards/scoreboard/sorting'
-import { formatDateTime, plural } from '@/shared/lib/format'
+import { formatDateTime } from '@/shared/lib/format'
 import type {
   ScoreboardMatrixColumn,
   ScoreboardMatrixResponse,
@@ -64,6 +65,8 @@ const props = withDefaults(
   }>(),
   { loading: false, refreshing: false, own: null, search: '' },
 )
+
+const { t } = useI18n()
 
 const emit = defineEmits<{
   retry: []
@@ -125,7 +128,9 @@ const busy = computed(() => props.loading || props.refreshing)
 const rowBounds = computed(() => (props.matrix ? matrixRowBounds(props.matrix) : null))
 const columnBounds = computed(() => (props.matrix ? matrixColumnBounds(props.matrix) : null))
 const columnsEmpty = computed(() => props.matrix !== null && props.matrix.columnsTotal === 0)
-const searchEmptyTitle = computed(() => `No participant matches “${props.search.trim()}”`)
+const searchEmptyTitle = computed(() =>
+  t('scoreboard.searchEmptyTitle', { query: props.search.trim() }),
+)
 
 const sortedColumnTitle = computed(() => {
   const active = sort.value
@@ -133,15 +138,13 @@ const sortedColumnTitle = computed(() => {
   return columns.value.find((column) => column.taskUuid === active.taskUuid)?.title
 })
 const sortScopeNote = computed(() => {
-  const label = sortLabel(sort.value, sortedColumnTitle.value)
+  const label = sortLabel(sort.value, sortedColumnTitle.value, t)
   if (!label) return ''
   const loaded = items.value.length
   const total = props.matrix?.total ?? loaded
   const pageScope =
-    total > loaded
-      ? ` It covers the ${plural(loaded, 'participant')} on this page, not the whole board.`
-      : ''
-  return `Sorted by ${label}. Board places stay as assigned by the server.${pageScope}`
+    total > loaded ? t('scoreboard.sortScopePage', { count: loaded }, loaded) : ''
+  return `${t('scoreboard.sortScope', { label })}${pageScope}`
 })
 
 function toggleSort(target: SortTarget) {
@@ -150,8 +153,11 @@ function toggleSort(target: SortTarget) {
 
 function sortTitle(target: SortTarget, label: string): string {
   const next = cycleSort(sort.value, target)
-  if (!next) return `Sort by ${label}; activates the server order`
-  return next.direction === 'asc' ? `Sort by ${label}, ascending` : `Sort by ${label}, descending`
+  if (!next) return t('scoreboard.sortTitleServer', { label })
+  return t(
+    next.direction === 'asc' ? 'scoreboard.sortTitleAsc' : 'scoreboard.sortTitleDesc',
+    { label },
+  )
 }
 
 function sortIndicator(target: SortTarget): string {
@@ -164,38 +170,52 @@ function sortIndicator(target: SortTarget): string {
 const rowsStatus = computed(() => {
   const bounds = rowBounds.value
   if (!bounds) return ''
-  if (bounds.total === 0) return 'No ranked participants'
-  if (bounds.from === 1 && bounds.to === bounds.total) return plural(bounds.total, 'participant')
-  return `Participants ${bounds.from}–${bounds.to} of ${bounds.total}`
+  if (bounds.total === 0) return t('scoreboard.rowsNone')
+  if (bounds.from === 1 && bounds.to === bounds.total) {
+    return t('scoreboard.participantCount', { count: bounds.total }, bounds.total)
+  }
+  return t('scoreboard.rowsRange', { from: bounds.from, to: bounds.to, total: bounds.total })
 })
 
 const columnsStatus = computed(() => {
   const bounds = columnBounds.value
   if (!bounds) return ''
-  if (bounds.total === 0) return 'No task columns'
-  if (bounds.from === 1 && bounds.to === bounds.total) return plural(bounds.total, 'task column')
-  return `Tasks ${bounds.from}–${bounds.to} of ${bounds.total}`
+  if (bounds.total === 0) return t('scoreboard.columnsNone')
+  if (bounds.from === 1 && bounds.to === bounds.total) {
+    return t('scoreboard.taskColumnCount', { count: bounds.total }, bounds.total)
+  }
+  return t('scoreboard.columnsRange', { from: bounds.from, to: bounds.to, total: bounds.total })
 })
 
 const searchStatus = computed(() => {
   if (!searchActive.value) return ''
   const loaded = items.value.length
   const total = props.matrix?.total ?? loaded
-  const pageScope = total > loaded ? ' (search covers this page only)' : ''
-  return `${rows.value.length} of ${loaded} shown${pageScope}`
+  const pageScope = total > loaded ? t('scoreboard.searchPageOnly') : ''
+  return `${t('scoreboard.searchStatus', { shown: rows.value.length, loaded })}${pageScope}`
 })
 
 /** Solved/unsolved label that distinguishes awarded from display points. */
 function cellLabel(row: ScoreboardMatrixRow, column: ScoreboardMatrixColumn): string {
   const awarded = matrixAwardedPoints(cellIndex.value, row.subject, column.taskUuid)
-  if (awarded === null) return `Not solved: ${column.title}`
+  if (awarded === null) return t('scoreboard.cellNotSolved', { title: column.title })
   if (matrixHasFirstBlood(firstBloodIndex.value, row.subject, column.taskUuid)) {
     return awarded === column.points
-      ? `First blood: ${column.title}, ${awarded} points`
-      : `First blood: ${column.title}, awarded ${awarded} of ${column.points} points`
+      ? t('scoreboard.cellFirstBlood', { title: column.title, points: awarded })
+      : t('scoreboard.cellFirstBloodAwarded', {
+          title: column.title,
+          awarded,
+          points: column.points,
+        })
   }
-  if (awarded === column.points) return `Solved: ${column.title}, ${awarded} points`
-  return `Solved: ${column.title}, awarded ${awarded} of ${column.points} points`
+  if (awarded === column.points) {
+    return t('scoreboard.cellSolved', { title: column.title, points: awarded })
+  }
+  return t('scoreboard.cellSolvedAwarded', {
+    title: column.title,
+    awarded,
+    points: column.points,
+  })
 }
 
 function awarded(row: ScoreboardMatrixRow, column: ScoreboardMatrixColumn): number | null {
@@ -240,35 +260,35 @@ function nextColumns() {
     <LoadingState v-if="loading && !matrix" :rows="8" />
 
     <div v-else-if="!matrix && error" data-slot="matrix-error">
-      <ErrorAlert :error="error" title="Could not load the matrix">
+      <ErrorAlert :error="error" :title="t('scoreboard.loadFailed')">
         <p class="mt-1 text-xs text-muted-foreground">
-          The ranking view is unaffected and stays available.
+          {{ t('scoreboard.rankingUnaffected') }}
         </p>
-        <Button variant="ghost" class="mt-2" @click="emit('retry')">Retry matrix</Button>
+        <Button variant="ghost" class="mt-2" @click="emit('retry')">{{ t('scoreboard.retryMatrix') }}</Button>
       </ErrorAlert>
     </div>
 
     <div v-else-if="columnsEmpty" data-slot="matrix-empty">
       <EmptyState
-        title="No task columns are available for you"
-        description="The matrix only lists visible tasks from modules you can read as a participant right now. The board ranking is unaffected."
+        :title="t('scoreboard.emptyColumnsTitle')"
+        :description="t('scoreboard.emptyColumnsBody')"
       />
     </div>
 
     <div v-else-if="!matrix" data-slot="matrix-unavailable">
       <EmptyState
-        title="The matrix is not available"
-        description="The server returned no matrix for this view. Use the ranking instead."
+        :title="t('scoreboard.unavailableTitle')"
+        :description="t('scoreboard.unavailableBody')"
       />
     </div>
 
     <template v-else>
       <div v-if="error" data-slot="matrix-stale" class="mb-3">
-        <ErrorAlert :error="error" title="Could not refresh the matrix">
+        <ErrorAlert :error="error" :title="t('scoreboard.refreshFailed')">
           <p class="mt-1 text-xs text-muted-foreground">
-            Showing the last successful matrix from {{ formatDateTime(matrix.updatedAt) }}.
+            {{ t('scoreboard.stale', { date: formatDateTime(matrix.updatedAt) }) }}
           </p>
-          <Button variant="ghost" class="mt-2" @click="emit('retry')">Retry refresh</Button>
+          <Button variant="ghost" class="mt-2" @click="emit('retry')">{{ t('scoreboard.retryRefresh') }}</Button>
         </ErrorAlert>
       </div>
 
@@ -282,40 +302,40 @@ function nextColumns() {
 
       <div v-if="columns.length === 0" data-slot="matrix-empty-page">
         <EmptyState
-          title="No task columns on this page"
-          description="The returned column page is empty. Move to an earlier task page."
+          :title="t('scoreboard.emptyPageTitle')"
+          :description="t('scoreboard.emptyPageBody')"
         />
       </div>
       <div v-else-if="searchActive && rows.length === 0" data-slot="matrix-search-empty">
         <EmptyState
           :title="searchEmptyTitle"
-          :description="`Search only covers the participants loaded on this page (${plural(items.length, 'participant')}).`"
+          :description="t('scoreboard.searchEmptyBody', { count: items.length }, items.length)"
         >
-          <Button variant="ghost" @click="emit('clearSearch')">Clear search</Button>
+          <Button variant="ghost" @click="emit('clearSearch')">{{ t('scoreboard.clearSearch') }}</Button>
         </EmptyState>
       </div>
 
       <template v-else>
         <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
-          <label class="sr-only" for="matrix-category-jump">Jump to category</label>
+          <label class="sr-only" for="matrix-category-jump">{{ t('scoreboard.jumpToCategory') }}</label>
           <select
             id="matrix-category-jump"
             data-slot="matrix-category-jump"
             class="h-9 max-w-[16rem] border border-border bg-background px-2 text-sm"
             @change="jumpToCategory(($event.target as HTMLSelectElement).value); ($event.target as HTMLSelectElement).value = ''"
           >
-            <option value="">Jump to category…</option>
+            <option value="">{{ t('scoreboard.jumpToCategoryOption') }}</option>
             <option v-for="group in categoryGroups" :key="group.key" :value="group.key">
-              {{ group.category || 'Uncategorized' }} · {{ group.columns[0]?.moduleName ?? '' }}
+              {{ group.category || t('boards.uncategorized') }} · {{ group.columns[0]?.moduleName ?? '' }}
             </option>
           </select>
           <p class="text-xs text-muted-foreground" data-slot="matrix-hint">
-            Scroll inside the table for more tasks. Rank, participant and score stay pinned.
+            {{ t('scoreboard.matrixHint') }}
           </p>
           <div
             class="flex items-center gap-1"
             role="group"
-            aria-label="Matrix density"
+            :aria-label="t('scoreboard.matrixDensity')"
             data-slot="matrix-density-toggle"
           >
             <Button
@@ -327,7 +347,7 @@ function nextColumns() {
               :class="density === 'compact' ? 'bg-muted text-foreground' : ''"
               @click="density = 'compact'"
             >
-              Compact
+              {{ t('scoreboard.densityCompact') }}
             </Button>
             <Button
               variant="ghost"
@@ -338,7 +358,7 @@ function nextColumns() {
               :class="density === 'detailed' ? 'bg-muted text-foreground' : ''"
               @click="density = 'detailed'"
             >
-              Detailed
+              {{ t('scoreboard.densityDetailed') }}
             </Button>
           </div>
         </div>
@@ -346,13 +366,13 @@ function nextColumns() {
           data-slot="matrix-scroll"
           class="max-h-[70vh] overflow-auto border border-border focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
           role="region"
-          aria-label="Scoreboard matrix, scrollable in both directions"
+          :aria-label="t('scoreboard.matrixRegion')"
           tabindex="0"
           :aria-busy="busy ? 'true' : undefined"
         >
           <Table class="w-auto" :class="density === 'compact' ? '!table-fixed !w-max' : ''">
             <caption class="sr-only">
-              Scoreboard matrix: solved tasks per participant
+              {{ t('scoreboard.matrixCaption') }}
             </caption>
             <TableHeader>
               <TableRow class="border-border hover:bg-transparent">
@@ -362,7 +382,7 @@ function nextColumns() {
                   data-frozen="true"
                   class="sticky top-0 left-0 z-40 h-8 w-10 bg-card px-1 text-right align-bottom text-xs"
                 >
-                  Rank
+                  {{ t('scoreboard.rank') }}
                 </TableHead>
                 <TableHead
                   rowspan="3"
@@ -376,10 +396,10 @@ function nextColumns() {
                     data-slot="matrix-sort"
                     data-sort-key="participant"
                     class="inline-flex items-center gap-1 rounded-sm text-left font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-                    :title="sortTitle({ kind: 'participant' }, 'participant name')"
+                    :title="sortTitle({ kind: 'participant' }, t('scoreboard.targetParticipant'))"
                     @click="toggleSort({ kind: 'participant' })"
                   >
-                    Participant
+                    {{ t('scoreboard.participant') }}
                     <span aria-hidden="true" class="text-[10px]">
                       {{ sortIndicator({ kind: 'participant' }) }}
                     </span>
@@ -397,10 +417,10 @@ function nextColumns() {
                     data-slot="matrix-sort"
                     data-sort-key="score"
                     class="inline-flex items-center gap-1 rounded-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-                    :title="sortTitle({ kind: 'score' }, 'board score')"
+                    :title="sortTitle({ kind: 'score' }, t('scoreboard.targetScore'))"
                     @click="toggleSort({ kind: 'score' })"
                   >
-                    Score
+                    {{ t('scoreboard.score') }}
                     <span aria-hidden="true" class="text-[10px]">
                       {{ sortIndicator({ kind: 'score' }) }}
                     </span>
@@ -425,9 +445,9 @@ function nextColumns() {
                   scope="colgroup"
                   data-slot="matrix-category-group"
                   class="sticky top-8 z-30 h-8 border-l border-border bg-card px-1 text-left text-xs font-normal text-muted-foreground"
-                  :title="`${group.category || 'Uncategorized'} — ${group.columns.length} ${group.columns.length === 1 ? 'task' : 'tasks'}`"
+                  :title="t('scoreboard.categoryTitle', { category: group.category || t('boards.uncategorized'), count: group.columns.length }, group.columns.length)"
                 >
-                  <span class="block max-w-full truncate" tabindex="0">{{ group.category || 'Uncategorized' }}</span>
+                  <span class="block max-w-full truncate" tabindex="0">{{ group.category || t('boards.uncategorized') }}</span>
                 </TableHead>
               </TableRow>
               <TableRow class="border-border hover:bg-transparent">
@@ -440,14 +460,14 @@ function nextColumns() {
                   class="sticky top-16 z-30 h-12 border-l border-border bg-card px-1 align-bottom"
                   :class="density === 'compact' ? 'w-12' : 'w-[150px] min-w-[150px]'"
                   :aria-sort="ariaSortFor(sort, { kind: 'task', taskUuid: column.taskUuid })"
-                  :title="`${column.title} — ${column.points} points`"
+                  :title="t('scoreboard.columnTitle', { title: column.title, count: column.points }, column.points)"
                 >
                   <button
                     type="button"
                     data-slot="matrix-sort"
                     :data-sort-key="`task:${column.taskUuid}`"
                     class="block w-full rounded-sm text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-                    :title="sortTitle({ kind: 'task', taskUuid: column.taskUuid }, `${column.title} awarded points; unsolved sorts last`)"
+                    :title="sortTitle({ kind: 'task', taskUuid: column.taskUuid }, t('scoreboard.targetTask', { title: column.title }))"
                     @click="toggleSort({ kind: 'task', taskUuid: column.taskUuid })"
                   >
                     <template v-if="density === 'compact'">
@@ -463,7 +483,7 @@ function nextColumns() {
                         {{ column.title }}
                       </span>
                       <span class="block text-[10px] font-normal text-muted-foreground">
-                        {{ column.points }} pts
+                        {{ column.points }} {{ t('common.pointsShort') }}
                         <span aria-hidden="true">
                           {{ sortIndicator({ kind: 'task', taskUuid: column.taskUuid }) }}
                         </span>
@@ -492,7 +512,7 @@ function nextColumns() {
                   <span class="block max-w-[7rem] truncate" :title="row.subject.name">
                     {{ row.subject.name }}
                   </span>
-                  <span v-if="isOwn(row)" class="text-[10px] font-semibold">You</span>
+                  <span v-if="isOwn(row)" class="text-[10px] font-semibold">{{ t('scoreboard.you') }}</span>
                 </TableCell>
                 <TableCell
                   data-frozen="true"
@@ -505,8 +525,7 @@ function nextColumns() {
                     {{ row.solvedCount }}/{{ columns.length }}
                   </span>
                   <span class="sr-only" data-slot="matrix-solved-count">
-                    {{ row.score }} points, solved {{ row.solvedCount }} of
-                    {{ columns.length }} shown tasks
+                    {{ t('scoreboard.ownRowSummary', { score: row.score, solved: row.solvedCount, total: columns.length }) }}
                   </span>
                 </TableCell>
                 <TableCell
@@ -555,19 +574,19 @@ function nextColumns() {
         <div data-slot="matrix-legend" class="flex flex-wrap items-center gap-x-4 gap-y-1">
           <span class="inline-flex items-center gap-1">
             <CheckIcon aria-hidden="true" class="size-3.5 text-challenge-solved-text" />
-            Solved
+            {{ t('scoreboard.legendSolved') }}
           </span>
           <span class="inline-flex items-center gap-1">
             <DropletIcon aria-hidden="true" data-icon="droplet" class="size-3.5 text-first-blood" />
-            First blood
+            {{ t('scoreboard.legendFirstBlood') }}
           </span>
           <span class="inline-flex items-center gap-1">
             <span aria-hidden="true">–</span>
-            Unsolved
+            {{ t('scoreboard.legendUnsolved') }}
           </span>
           <span class="inline-flex items-center gap-1">
             <span aria-hidden="true" class="inline-block size-3 border border-scoreboard-self-border bg-scoreboard-self" />
-            Your row
+            {{ t('scoreboard.legendYourRow') }}
           </span>
         </div>
         <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
@@ -581,7 +600,7 @@ function nextColumns() {
               :disabled="busy"
               @click="previousRows"
             >
-              Previous participants
+              {{ t('scoreboard.previousParticipants') }}
             </Button>
             <Button
               v-if="rowBounds?.hasNext"
@@ -590,7 +609,7 @@ function nextColumns() {
               :disabled="busy"
               @click="nextRows"
             >
-              Next participants
+              {{ t('scoreboard.nextParticipants') }}
             </Button>
           </div>
           <div class="flex flex-wrap items-center gap-2" data-slot="matrix-columns-pagination">
@@ -602,7 +621,7 @@ function nextColumns() {
               :disabled="busy"
               @click="previousColumns"
             >
-              Previous tasks
+              {{ t('scoreboard.previousTasks') }}
             </Button>
             <Button
               v-if="columnBounds?.hasNext"
@@ -611,16 +630,15 @@ function nextColumns() {
               :disabled="busy"
               @click="nextColumns"
             >
-              Next tasks
+              {{ t('scoreboard.nextTasks') }}
             </Button>
           </div>
         </div>
         <p v-if="matrix.scoreSemantics === 'BOARD_TOTAL'" data-slot="matrix-score-semantics">
-          Score and place are the board total, including adjustments and external awards. They are
-          not a sum of the columns shown here.
+          {{ t('scoreboard.scoreSemantics') }}
         </p>
         <p v-if="!matrix.historyAvailable" data-slot="matrix-history-note">
-          Score history is unavailable for this board.
+          {{ t('scoreboard.historyUnavailable') }}
         </p>
       </div>
     </template>

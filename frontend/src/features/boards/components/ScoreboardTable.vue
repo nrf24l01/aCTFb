@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { DropletIcon } from '@lucide/vue'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { isSameSubject } from '@/features/boards/scoreboard/ranking'
@@ -19,6 +20,7 @@ const props = defineProps<{
   own?: ScoreboardItem | null
 }>()
 
+const { t } = useI18n()
 const ownSubject = computed(() => props.own?.subject ?? null)
 
 /**
@@ -29,7 +31,7 @@ const ownSubject = computed(() => props.own?.subject ?? null)
 const sort = ref<RankingSort | null>(null)
 
 const rows = computed(() => sortScoreboardItems(props.items, sort.value))
-const activeLabel = computed(() => sortLabel(sort.value))
+const activeLabel = computed(() => sortLabel(sort.value, undefined, t))
 
 function toggle(target: SortTarget) {
   sort.value = cycleSort(sort.value, target) as RankingSort | null
@@ -37,10 +39,11 @@ function toggle(target: SortTarget) {
 
 function headerTitle(target: SortTarget, label: string): string {
   const next = cycleSort(sort.value, target)
-  if (!next) return `Sort by ${label}; activates the server order`
-  return next.direction === 'asc'
-    ? `Sort by ${label}, ascending`
-    : `Sort by ${label}, descending`
+  if (!next) return t('scoreboard.sortTitleServer', { label })
+  return t(
+    next.direction === 'asc' ? 'scoreboard.sortTitleAsc' : 'scoreboard.sortTitleDesc',
+    { label },
+  )
 }
 
 function indicator(target: SortTarget): string {
@@ -55,7 +58,7 @@ function indicator(target: SortTarget): string {
   <!-- Fix A phone layout: rank | identity | score on one line, solved and
        first blood on a second line under the name — no clipped columns. -->
   <div class="md:hidden" data-slot="ranking-compact">
-    <div class="mb-2 flex items-center gap-2" role="group" aria-label="Sort ranking">
+    <div class="mb-2 flex items-center gap-2" role="group" :aria-label="t('scoreboard.sortGroup')">
       <button
         type="button"
         data-slot="ranking-sort"
@@ -64,7 +67,7 @@ function indicator(target: SortTarget): string {
         :aria-pressed="sort?.kind === 'participant' ? 'true' : 'false'"
         @click="toggle({ kind: 'participant' })"
       >
-        Sort by name
+        {{ t('scoreboard.sortByName') }}
         <span aria-hidden="true" class="text-xs">{{ indicator({ kind: 'participant' }) }}</span>
       </button>
       <button
@@ -75,7 +78,7 @@ function indicator(target: SortTarget): string {
         :aria-pressed="sort?.kind === 'score' ? 'true' : 'false'"
         @click="toggle({ kind: 'score' })"
       >
-        Sort by score
+        {{ t('scoreboard.sortByScore') }}
         <span aria-hidden="true" class="text-xs">{{ indicator({ kind: 'score' }) }}</span>
       </button>
     </div>
@@ -95,22 +98,22 @@ function indicator(target: SortTarget): string {
               v-if="isSameSubject(entry.subject, ownSubject)"
               class="shrink-0 text-xs font-semibold text-scoreboard-self-text"
             >
-              You
+              {{ t('scoreboard.you') }}
             </span>
           </span>
           <span class="shrink-0 text-right">
             <span class="block font-semibold tabular-nums">{{ entry.score }}</span>
-            <span class="sr-only">points</span>
+            <span class="sr-only">{{ t('scoreboard.pointsUnit') }}</span>
           </span>
         </div>
         <p class="mt-1 flex items-center gap-3 text-xs text-muted-foreground">
           <span>
-            {{ entry.solvedCount ?? '—' }} solved
-            <span class="sr-only">tasks with an accepted submission</span>
+            {{ entry.solvedCount === null || entry.solvedCount === undefined ? '—' : t('scoreboard.solvedCount', { count: entry.solvedCount }) }}
+            <span class="sr-only">{{ t('scoreboard.solvedHint') }}</span>
           </span>
           <span class="inline-flex items-center gap-1" :class="entry.firstBloodCount ? 'text-first-blood' : ''">
             <DropletIcon v-if="entry.firstBloodCount" aria-hidden="true" class="size-3" />
-            {{ entry.firstBloodCount ?? 0 }} first blood
+            {{ t('scoreboard.firstBloodCount', { count: entry.firstBloodCount ?? 0 }) }}
           </span>
         </p>
       </li>
@@ -121,23 +124,23 @@ function indicator(target: SortTarget): string {
     class="hidden w-full max-w-full overflow-x-auto border border-border focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring md:block"
     data-slot="scoreboard-scroll"
     role="region"
-    aria-label="Board ranking, horizontally scrollable"
+    :aria-label="t('scoreboard.scrollRegion')"
     tabindex="0"
   >
     <Table class="w-full min-w-[28rem]">
       <TableHeader>
         <TableRow class="border-border hover:bg-transparent">
-          <TableHead scope="col" class="w-12 text-right">Rank</TableHead>
+          <TableHead scope="col" class="w-12 text-right">{{ t('scoreboard.rank') }}</TableHead>
           <TableHead scope="col" class="w-64" :aria-sort="ariaSortFor(sort, { kind: 'participant' })">
             <button
               type="button"
               data-slot="ranking-sort"
               data-sort-key="participant"
               class="inline-flex items-center gap-1 rounded-sm text-left font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-              :title="headerTitle({ kind: 'participant' }, 'participant name')"
+              :title="headerTitle({ kind: 'participant' }, t('scoreboard.targetParticipant'))"
               @click="toggle({ kind: 'participant' })"
             >
-              Participant
+              {{ t('scoreboard.participant') }}
               <span aria-hidden="true" class="text-xs">{{ indicator({ kind: 'participant' }) }}</span>
             </button>
           </TableHead>
@@ -147,21 +150,21 @@ function indicator(target: SortTarget): string {
               data-slot="ranking-sort"
               data-sort-key="score"
               class="inline-flex items-center gap-1 rounded-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-              :title="headerTitle({ kind: 'score' }, 'board score')"
+              :title="headerTitle({ kind: 'score' }, t('scoreboard.targetScore'))"
               @click="toggle({ kind: 'score' })"
             >
-              Score
+              {{ t('scoreboard.score') }}
               <span aria-hidden="true" class="text-xs">{{ indicator({ kind: 'score' }) }}</span>
             </button>
           </TableHead>
-          <TableHead scope="col" class="w-20 text-right font-medium">Solved</TableHead>
+          <TableHead scope="col" class="w-20 text-right font-medium">{{ t('challenges.solved') }}</TableHead>
           <TableHead scope="col" class="w-24 text-right">
             <span class="inline-flex items-center gap-1 font-medium">
-              First blood
+              {{ t('scoreboard.firstBlood') }}
               <span aria-hidden="true" class="text-first-blood">
                 <DropletIcon aria-hidden="true" class="size-3.5" />
               </span>
-              <span class="sr-only">count of tasks solved first by this participant</span>
+              <span class="sr-only">{{ t('scoreboard.firstBloodCountLabel') }}</span>
             </span>
           </TableHead>
         </TableRow>
@@ -187,16 +190,14 @@ function indicator(target: SortTarget): string {
             <span
               v-if="isSameSubject(entry.subject, ownSubject)"
               class="text-xs font-semibold text-scoreboard-self-text"
-            >
-              You
-            </span>
+            >{{ ' ' + t('scoreboard.you') }}</span>
           </TableCell>
           <TableCell class="text-right font-semibold tabular-nums">{{ entry.score }}</TableCell>
           <TableCell class="text-right tabular-nums text-muted-foreground">{{ entry.solvedCount ?? '—' }}</TableCell>
           <TableCell class="text-right tabular-nums" :class="entry.firstBloodCount ? 'text-first-blood' : 'text-muted-foreground'">
             <span class="inline-flex items-center justify-end gap-1">
               <DropletIcon v-if="entry.firstBloodCount" aria-hidden="true" class="size-3" />
-              <span class="sr-only">{{ entry.firstBloodCount ?? 0 }} first blood achievements</span>
+              <span class="sr-only">{{ t('scoreboard.firstBloodAchievements', { count: entry.firstBloodCount ?? 0 }) }}</span>
               <span aria-hidden="true">{{ entry.firstBloodCount ?? 0 }}</span>
             </span>
           </TableCell>
@@ -206,7 +207,7 @@ function indicator(target: SortTarget): string {
   </div>
 
   <p v-if="activeLabel" class="mt-2 text-xs text-muted-foreground" data-slot="ranking-sort-note">
-    Sorted by {{ activeLabel }} within this loaded ranking. Places stay as assigned by the server.
+    {{ t('scoreboard.sortNote', { label: activeLabel }) }}
   </p>
 </template>
 

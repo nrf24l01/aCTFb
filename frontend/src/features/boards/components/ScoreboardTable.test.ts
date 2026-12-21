@@ -17,7 +17,7 @@ describe('ScoreboardTable First Blood', () => {
   it('adds an accessible First Blood count column with tabular numerals', () => {
     const wrapper = mountTable()
     const headers = wrapper.findAll('th')
-    expect(headers.some((header) => header.text().includes('First blood'))).toBe(true)
+    expect(headers.some((header) => header.text().includes('First Blood'))).toBe(true)
     const rows = wrapper.findAll('tbody tr')
     expect(rows[0]!.text()).toContain('2')
     expect(rows[1]!.text()).toContain('0')

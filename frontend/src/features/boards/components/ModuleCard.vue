@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n'
 import StatusPill from '@/components/layout/StatusPill.vue'
 import TaskProgress from '@/features/boards/components/TaskProgress.vue'
 import { moduleFormatLabel } from '@/features/boards/format'
@@ -6,6 +7,8 @@ import { moduleWorkspacePath } from '@/features/boards/boardPresentation'
 import type { ModuleListItem } from '@/shared/types/api'
 
 const props = defineProps<{ module: ModuleListItem }>()
+
+const { t } = useI18n()
 </script>
 
 <template>
@@ -17,12 +20,12 @@ const props = defineProps<{ module: ModuleListItem }>()
       <h3 class="min-w-0 break-words text-sm font-semibold">{{ module.name }}</h3>
       <StatusPill v-if="module.status !== 'ACTIVE'" :status="module.status" />
     </div>
-    <p class="text-xs text-muted-foreground">{{ moduleFormatLabel(module.type, module.allowedTaskTypes) }}</p>
+    <p class="text-xs text-muted-foreground">{{ moduleFormatLabel(module.type, module.allowedTaskTypes, t) }}</p>
     <div v-if="module.taskProgress && module.preview !== true" class="mt-1">
       <TaskProgress
         :solved-tasks="module.taskProgress.solvedTasks"
         :total-tasks="module.taskProgress.totalTasks"
-        :label="`Task progress for ${module.name}`"
+        :label="t('boards.modulePage.taskProgressFor', { name: module.name })"
       />
     </div>
   </RouterLink>

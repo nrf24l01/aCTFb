@@ -1,4 +1,8 @@
+import { translate } from '@/shared/i18n'
 import type { BoardPermissionsResponse, BoardRole, ModuleListItem, PermissionCode } from '@/shared/types/api'
+
+/** Same shape as `useI18n().t`. */
+type Translate = (key: string, params?: Record<string, unknown>) => string
 
 export function hasBoardPermission(
   permissions: BoardPermissionsResponse | null,
@@ -126,24 +130,27 @@ export interface GrantValidationInput {
 }
 
 /** Client-side UX checks. The backend remains authoritative. */
-export function validateGrant(input: GrantValidationInput): string | null {
+export function validateGrant(
+  input: GrantValidationInput,
+  t: Translate = translate,
+): string | null {
   const now = input.now ?? new Date()
   const allowed = grantableRoles(input.permissions, input.globalAdmin)
   if (!allowed.includes(input.role)) {
     return input.role === 'board_owner'
-      ? 'Only a global admin can grant board_owner.'
-      : 'You cannot grant this role in this board.'
+      ? t('boards.grant.onlyGlobalOwner')
+      : t('boards.grant.roleNotGrantable')
   }
   if (input.role === 'board_owner' && input.moduleUuid) {
-    return 'A board_owner grant must be board-wide; remove the module.'
+    return t('boards.grant.ownerBoardWide')
   }
   if (input.moduleUuid && !input.modules.some((module) => module.uuid === input.moduleUuid)) {
-    return 'Choose a module that belongs to this board.'
+    return t('boards.grant.moduleNotInBoard')
   }
   if (input.expiresAt) {
     const expiry = new Date(input.expiresAt)
-    if (Number.isNaN(expiry.getTime())) return 'Enter a valid expiry date and time.'
-    if (expiry.getTime() <= now.getTime()) return 'Expiry must be in the future.'
+    if (Number.isNaN(expiry.getTime())) return t('boards.grant.invalidExpiry')
+    if (expiry.getTime() <= now.getTime()) return t('boards.grant.expiryPast')
   }
   return null
 }

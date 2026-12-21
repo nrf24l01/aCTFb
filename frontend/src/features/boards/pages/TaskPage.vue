@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute } from 'vue-router'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -32,6 +33,7 @@ import type { Board, BoardPermissionsResponse, FileRef, Module, Submission, Task
  * of a route param. Both variants share every load, submit and refresh path so
  * there is exactly one composer and one verdict implementation.
  */
+const { t } = useI18n()
 const route = useRoute()
 const props = withDefaults(
   defineProps<{
@@ -332,20 +334,20 @@ watch([boardUuid, moduleUuid, taskUuid, accountKey], (_next, previous) => {
       v-if="!isDialog"
       class="mb-4 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm"
       :class="isFlagTask ? 'standalone-column' : ''"
-      aria-label="Task navigation"
+      :aria-label="t('boards.taskNavigation')"
     >
       <RouterLink :to="`/boards/${boardUuid}`" class="text-muted-foreground underline decoration-border underline-offset-4">
-        Board
+        {{ t('boards.board') }}
       </RouterLink>
       <span class="text-muted-foreground">/</span>
       <RouterLink
         :to="`/boards/${boardUuid}/modules/${moduleUuid}`"
         class="text-muted-foreground underline decoration-border underline-offset-4"
       >
-        {{ module?.name ?? 'Module' }}
+        {{ module?.name ?? t('boards.module') }}
       </RouterLink>
       <span class="text-muted-foreground">/</span>
-      <span>{{ task?.title ?? 'Task' }}</span>
+      <span>{{ task?.title ?? t('boards.task') }}</span>
     </nav>
 
     <!-- The overlay always renders its title, so the dialog keeps an accessible
@@ -354,7 +356,7 @@ watch([boardUuid, moduleUuid, taskUuid, accountKey], (_next, previous) => {
       <ChallengeHeader v-if="task" ref="challengeHeading" :task="task" :standalone-href="canonicalUrl" />
       <header v-else class="shrink-0 border-b border-border px-5 pb-3 pt-3" data-slot="challenge-header-loading">
         <DialogTitle as-child>
-          <h2 ref="fallbackHeading" data-task-heading tabindex="-1" class="text-2xl font-semibold tracking-tight">Task</h2>
+          <h2 ref="fallbackHeading" data-task-heading tabindex="-1" class="text-2xl font-semibold tracking-tight">{{ t('boards.task') }}</h2>
         </DialogTitle>
       </header>
     </template>
@@ -365,8 +367,8 @@ watch([boardUuid, moduleUuid, taskUuid, accountKey], (_next, previous) => {
     >
       <LoadingState v-if="loading" :rows="6" />
 
-      <ErrorAlert v-else-if="error" :error="error" title="Could not load task">
-        <Button variant="ghost" class="mt-2" @click="load">Retry</Button>
+      <ErrorAlert v-else-if="error" :error="error" :title="t('boards.taskPage.loadFailed')">
+        <Button variant="ghost" class="mt-2" @click="load">{{ t('common.retry') }}</Button>
       </ErrorAlert>
 
       <template v-else-if="task">
@@ -375,34 +377,33 @@ watch([boardUuid, moduleUuid, taskUuid, accountKey], (_next, previous) => {
             <div>
               <h1 data-task-heading class="text-2xl font-semibold tracking-tight break-words">{{ task.title }}</h1>
               <p class="mt-1 text-sm text-muted-foreground">
-                {{ task.category }} · {{ task.points }} points
+                {{ t('challenges.taskCategoryPoints', { category: task.category, count: task.points }, task.points) }}
               </p>
             </div>
             <div class="flex flex-wrap items-center gap-2">
               <Button v-if="canEdit" as-child variant="outline" size="sm">
-                <RouterLink :to="`/admin/boards/${boardUuid}/modules/${moduleUuid}/tasks/${taskUuid}/edit`">Edit task</RouterLink>
+                <RouterLink :to="`/admin/boards/${boardUuid}/modules/${moduleUuid}/tasks/${taskUuid}/edit`">{{ t('boards.taskPage.edit') }}</RouterLink>
               </Button>
             </div>
           </div>
         </header>
 
         <Alert v-if="isPreview" class="mb-4 rounded-none border-gold/60 bg-black">
-          <AlertTitle>Organizer preview — participant access is unavailable</AlertTitle>
+          <AlertTitle>{{ t('boards.organizerPreview') }}</AlertTitle>
           <AlertDescription>
-            You are reading this task as staff. Submission, instance actions and your own history need live board
-            participation, so they are not offered here.
+            {{ t('boards.organizerPreviewBody') }}
           </AlertDescription>
         </Alert>
         <Alert v-else-if="!isAuthenticated" class="mb-4 rounded-none border-gold/60 bg-black">
-          <AlertTitle>Sign in to submit</AlertTitle>
+          <AlertTitle>{{ t('auth.signInToSubmit') }}</AlertTitle>
           <AlertDescription>
-            <RouterLink :to="{ name: 'sign-in', query: { redirect: route.fullPath } }" class="underline underline-offset-4">Sign in</RouterLink>
-            to submit an answer or start an instance.
+            <RouterLink :to="{ name: 'sign-in', query: { redirect: route.fullPath } }" class="underline underline-offset-4">{{ t('auth.signIn') }}</RouterLink>
+            {{ t('auth.signInToSubmitBody') }}
           </AlertDescription>
         </Alert>
         <Alert v-else-if="task.status === 'LOCKED'" class="mb-4 rounded-none border-gold/60 bg-black">
-          <AlertTitle>Not available yet</AlertTitle>
-          <AlertDescription>The board, module or schedule does not allow submissions right now.</AlertDescription>
+          <AlertTitle>{{ t('boards.notAvailableYet') }}</AlertTitle>
+          <AlertDescription>{{ t('boards.notAvailableBody') }}</AlertDescription>
         </Alert>
 
         <!-- §1: an unrecognizable combination is a configuration error with a
@@ -412,10 +413,9 @@ watch([boardUuid, moduleUuid, taskUuid, accountKey], (_next, previous) => {
           data-slot="task-config-error"
           class="mb-4 rounded-none border-destructive/60"
         >
-          <AlertTitle>This task is misconfigured</AlertTitle>
+          <AlertTitle>{{ t('boards.taskPage.configError') }}</AlertTitle>
           <AlertDescription>
-            Its answer method and submission settings are inconsistent, so no submission workflow is
-            offered. Contact an organizer with this reference:
+            {{ t('boards.taskPage.configErrorBody') }}
             <code class="font-mono">{{ taskConfigError.reference }}</code>
           </AlertDescription>
         </Alert>
@@ -448,7 +448,7 @@ watch([boardUuid, moduleUuid, taskUuid, accountKey], (_next, previous) => {
             @reconcile="refreshTask"
           />
           <p v-else class="mt-6 text-sm text-muted-foreground">
-            Submission is available after joining the board.
+            {{ t('boards.submissionAfterJoin') }}
           </p>
         </div>
 
@@ -472,7 +472,7 @@ watch([boardUuid, moduleUuid, taskUuid, accountKey], (_next, previous) => {
           <div v-if="hasAside" class="workspace-aside space-y-4" data-slot="workspace-aside">
             <template v-if="isParticipant">
               <p v-if="!isManualReview" class="text-sm text-muted-foreground">
-                Use the module-specific workflow for this task.
+                {{ t('challenges.useSpecialized') }}
               </p>
               <InstancePanel
                 v-if="hasRuntime"
@@ -483,14 +483,14 @@ watch([boardUuid, moduleUuid, taskUuid, accountKey], (_next, previous) => {
               />
             </template>
             <p v-else class="text-sm text-muted-foreground">
-              Submission and instance actions are available after joining the board.
+              {{ t('boards.submissionAndInstanceAfterJoin') }}
             </p>
           </div>
         </div>
 
         <section v-if="isParticipant && task.type !== 'FLAG'" class="mt-6" aria-labelledby="history-heading">
           <h2 id="history-heading" class="mb-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
-            Your submissions
+            {{ t('submissions.historyHeading') }}
           </h2>
           <SubmissionHistory
             :submissions="submissions"
@@ -498,7 +498,7 @@ watch([boardUuid, moduleUuid, taskUuid, accountKey], (_next, previous) => {
             :show-submitted-text="isManualReview && task.submission.checker === 'MANUAL'"
             @download="downloadOwnFile"
           />
-          <ErrorAlert v-if="historyError" :error="historyError" title="Could not load submission history" class="mt-3" />
+          <ErrorAlert v-if="historyError" :error="historyError" :title="t('boards.taskPage.historyFailed')" class="mt-3" />
         </section>
       </template>
     </div>
@@ -506,9 +506,9 @@ watch([boardUuid, moduleUuid, taskUuid, accountKey], (_next, previous) => {
     <ConfirmDialog
       v-if="!isDialog"
       :open="discardOpen"
-      title="Discard your unsaved answer?"
-      description="This answer has not been submitted. Leaving this page loses the text you entered."
-      confirm-label="Discard answer"
+      :title="t('boards.workspace.discardTitle')"
+      :description="t('boards.workspace.standaloneDiscardBody')"
+      :confirm-label="t('boards.workspace.discardConfirm')"
       destructive
       @update:open="(open) => { if (!open) guard?.stay() }"
       @confirm="guard?.discard()"

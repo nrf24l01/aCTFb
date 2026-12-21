@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -36,6 +37,7 @@ const emit = defineEmits<{
   (event: 'joined', result: BoardJoinResponse): void
 }>()
 
+const { t } = useI18n()
 const code = ref('')
 const pending = ref(false)
 const error = ref<unknown>(null)
@@ -46,7 +48,7 @@ const canSubmit = computed(() => !pending.value && trimmed.value.length >= 8 && 
 const errorMessage = computed(() => {
   if (!error.value) return null
   if (isApiError(error.value) && error.value.code === 'JOIN_CODE_INVALID') {
-    return 'That board code is not valid. Check the code with the organizer.'
+    return t('boards.join.invalidCode')
   }
   return null
 })
@@ -89,19 +91,19 @@ async function submit() {
   <Dialog :open="open" @update:open="(value: boolean) => (value ? emit('update:open', true) : close())">
     <DialogContent class="rounded-none border-border bg-black">
       <DialogHeader>
-        <DialogTitle>Join a board</DialogTitle>
+        <DialogTitle>{{ t('boards.join.title') }}</DialogTitle>
         <DialogDescription>
-          Enter the board code from the organizer. Public boards are browsable, but joining always needs a code.
+          {{ t('boards.join.body') }}
         </DialogDescription>
       </DialogHeader>
       <form class="space-y-4" novalidate @submit.prevent="submit">
-        <ErrorAlert v-if="error" :error="error" title="Could not join board">
+        <ErrorAlert v-if="error" :error="error" :title="t('boards.join.failed')">
           <p v-if="errorMessage" class="mt-1 text-xs">{{ errorMessage }}</p>
         </ErrorAlert>
         <FormField
-          label="Board code"
+          :label="t('boards.join.codeLabel')"
           for-id="join-board-code"
-          hint="8–64 characters. Spaces around the code are ignored."
+          :hint="t('boards.join.codeHint')"
         >
           <Input
             id="join-board-code"
@@ -113,8 +115,8 @@ async function submit() {
           />
         </FormField>
         <DialogFooter>
-          <Button type="button" variant="ghost" :disabled="pending" @click="close">Cancel</Button>
-          <Button type="submit" :disabled="!canSubmit">{{ pending ? 'Joining…' : 'Join' }}</Button>
+          <Button type="button" variant="ghost" :disabled="pending" @click="close">{{ t('common.cancel') }}</Button>
+          <Button type="submit" :disabled="!canSubmit">{{ pending ? t('boards.join.joining') : t('boards.join.action') }}</Button>
         </DialogFooter>
       </form>
     </DialogContent>

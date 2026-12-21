@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { ChevronDownIcon, CircleCheckIcon, FlagIcon, LockIcon } from '@lucide/vue'
 import ErrorAlert from '@/components/layout/ErrorAlert.vue'
 import SolveResult from '@/features/boards/components/challenge/SolveResult.vue'
@@ -27,6 +28,8 @@ const emit = defineEmits<{
    */
   (event: 'reconcile'): void
 }>()
+
+const { t } = useI18n()
 
 const answer = ref('')
 const pending = ref(false)
@@ -69,7 +72,7 @@ const minLength = computed(() => props.task.submission.text?.minLength ?? 1)
 const boundsHint = computed(() =>
   minLength.value === 1 && maxLength.value === SERVER_DEFAULT_FLAG_MAX_LENGTH
     ? undefined
-    : `${minLength.value}–${maxLength.value} characters.`,
+    : t('submissions.boundsHint', { min: minLength.value, max: maxLength.value }),
 )
 const canSubmit = computed(
   () => supportsFlag.value && (props.task.status === 'AVAILABLE' || props.task.status === 'SOLVED'),
@@ -88,10 +91,10 @@ const outcome = computed(() => {
   if (!current) return null
   if (current.status === 'ACCEPTED') {
     const points = current.scoreAwarded
-    if (points === null || points === undefined) return 'Accepted'
-    return `Accepted · +${formatPoints(points)} points`
+    if (points === null || points === undefined) return t('submissions.acceptedShort')
+    return t('submissions.acceptedWithPoints', { points: formatPoints(points) })
   }
-  if (current.status === 'REJECTED') return 'Incorrect flag. Try again.'
+  if (current.status === 'REJECTED') return t('submissions.incorrectRetry')
   return null
 })
 
@@ -187,15 +190,15 @@ async function submit() {
   clearFeedback()
   const text = answer.value
   if (!text.trim()) {
-    fieldError.value = 'Enter a flag before submitting.'
+    fieldError.value = t('submissions.enterFlag')
     return
   }
   if (text.length < minLength.value) {
-    fieldError.value = `Flag must be at least ${minLength.value} characters.`
+    fieldError.value = t('submissions.flagTooShort', { min: minLength.value })
     return
   }
   if (text.length > maxLength.value) {
-    fieldError.value = `Flag must be at most ${maxLength.value} characters.`
+    fieldError.value = t('submissions.flagTooLong', { max: maxLength.value })
     return
   }
 
@@ -221,11 +224,11 @@ async function retry() {
     <h2 id="dock-heading" class="dock-heading">
       <template v-if="!task.solved && !acceptedVerdict">
         <FlagIcon aria-hidden="true" class="size-4 shrink-0" />
-        Submit flag
+        {{ t('challenges.dockHeading') }}
       </template>
       <template v-else>
         <CircleCheckIcon aria-hidden="true" class="size-4 shrink-0 text-status-success-ink" />
-        Solved
+        {{ t('challenges.solved') }}
       </template>
     </h2>
     <!-- Fix D: the standing solved line is the only check+Solved pair; the
@@ -239,7 +242,7 @@ async function retry() {
         v-model="answer"
         name="flag"
         class="dock-input"
-        aria-label="Flag"
+        :aria-label="t('submissions.flag')"
         autocomplete="off"
         autocapitalize="none"
         autocorrect="off"
@@ -251,7 +254,7 @@ async function retry() {
         :disabled="pending"
       />
       <button type="submit" class="dock-submit" :disabled="pending || !answer.trim()">
-        {{ pending ? 'Submitting…' : 'Submit flag' }}
+        {{ pending ? t('submissions.submitting') : t('challenges.submitFlag') }}
       </button>
       <p v-if="boundsHint" class="dock-hint">{{ boundsHint }}</p>
     </form>
@@ -260,11 +263,11 @@ async function retry() {
       v-else-if="!task.solved && !verdict && !supportsFlag"
       class="dock-note"
     >
-      This task does not accept automatic flag submissions.
+      {{ t('challenges.noAutomaticFlag') }}
     </p>
     <p v-else-if="locked && !task.solved && !verdict" class="dock-note" role="status">
       <LockIcon aria-hidden="true" class="size-4 shrink-0" />
-      This task is not available for submission right now.
+      {{ t('challenges.notAvailable') }}
     </p>
 
     <!-- §7: a fresh acceptance replaces the composer with one persistent
@@ -287,19 +290,23 @@ async function retry() {
       <span>{{ outcome }}</span>
     </div>
     <!-- Server failure: exactly one inline failure surface. -->
-    <ErrorAlert v-if="serverError" :error="serverError" title="Submission failed" />
+    <ErrorAlert v-if="serverError" :error="serverError" :title="t('submissions.submitFailed')" />
 
     <!-- Unknown outcome / network failure: safe same-key retry. -->
     <div v-if="networkFailure" class="dock-network" role="status">
-      <p>Network error. The request may not have reached the server; your answer is kept for a retry.</p>
+      <p>{{ t('submissions.networkRetry') }}</p>
       <button type="button" class="dock-retry" :disabled="pending" @click="retry">
-        {{ pending ? 'Retrying…' : 'Retry same submission' }}
+        {{ pending ? t('submissions.retrying') : t('submissions.retrySame') }}
       </button>
     </div>
 
     <!-- Rate limited: domain state with the server's window, value kept. -->
     <p v-if="rateLimit" class="dock-rate-limit" role="status">
-      Too many attempts. Wait {{ rateLimit.seconds ?? 'a minute' }}{{ typeof rateLimit.seconds === 'number' ? ' seconds' : '' }}, then retry.
+      {{
+        typeof rateLimit.seconds === 'number' && rateLimit.seconds > 0
+          ? t('submissions.rateLimited', { seconds: rateLimit.seconds })
+          : t('submissions.rateLimitedUnknown')
+      }}
     </p>
 
     <!-- Compact collapsible submission history: statuses and scores only.
@@ -309,18 +316,18 @@ async function retry() {
       data-slot="dock-history-empty"
       class="dock-history-empty"
     >
-      No submissions yet.
+      {{ t('submissions.noSubmissions') }}
     </p>
     <details v-else-if="submissions?.length" data-slot="dock-history" class="dock-history">
       <summary>
         <ChevronDownIcon aria-hidden="true" class="dock-history__chevron size-3.5" />
-        Your submissions · {{ submissions.length }}
+        {{ t('submissions.yourSubmissions', { count: submissions.length }) }}
       </summary>
       <ul>
         <li v-for="submission in submissions" :key="submission.uuid">
           <span class="dock-history__when">{{ formatDateTime(submission.createdAt) }}</span>
           <span class="dock-history__status" :data-status="submission.status">
-            {{ submission.status === 'ACCEPTED' ? 'Accepted' : submission.status === 'REJECTED' ? 'Rejected' : 'Waiting review' }}
+            {{ submission.status === 'ACCEPTED' ? t('submissions.acceptedShort') : submission.status === 'REJECTED' ? t('submissions.rejected') : t('submissions.waitingReview') }}
           </span>
           <span v-if="submission.scoreAwarded != null" class="dock-history__score">+{{ formatPoints(submission.scoreAwarded) }}</span>
         </li>

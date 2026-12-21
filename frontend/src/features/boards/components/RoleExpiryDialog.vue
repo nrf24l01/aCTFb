@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import {
@@ -27,6 +28,7 @@ const emit = defineEmits<{
   (event: 'saved'): void
 }>()
 
+const { t } = useI18n()
 const expiresAt = ref('')
 const clearExpiry = ref(false)
 const problem = ref<string | null | undefined>()
@@ -50,11 +52,11 @@ async function submit() {
   error.value = null
   const value = clearExpiry.value ? null : toIsoOrNull(expiresAt.value)
   if (!clearExpiry.value && !value) {
-    problem.value = 'Choose an expiry or clear it.'
+    problem.value = t('boards.expiry.chooseOrClear')
     return
   }
   if (value && new Date(value).getTime() <= Date.now()) {
-    problem.value = 'Expiry must be in the future.'
+    problem.value = t('boards.grant.expiryPast')
     return
   }
   problem.value = undefined
@@ -75,21 +77,21 @@ async function submit() {
   <Dialog :open="open" @update:open="emit('update:open', $event)">
     <DialogContent class="rounded-none border-border bg-black">
       <DialogHeader>
-        <DialogTitle>Change expiry</DialogTitle>
-        <DialogDescription>Role and module cannot be changed; revoke and grant instead.</DialogDescription>
+        <DialogTitle>{{ t('boards.expiry.title') }}</DialogTitle>
+        <DialogDescription>{{ t('boards.expiry.body') }}</DialogDescription>
       </DialogHeader>
       <form class="space-y-4" novalidate @submit.prevent="submit">
-        <ErrorAlert v-if="error" :error="error" title="Could not update binding" />
-        <FormField label="Expiry" for-id="edit-expiry" :error="problem">
+        <ErrorAlert v-if="error" :error="error" :title="t('boards.expiry.failed')" />
+        <FormField :label="t('boards.expiry.label')" for-id="edit-expiry" :error="problem">
           <Input id="edit-expiry" v-model="expiresAt" type="datetime-local" :disabled="clearExpiry" />
         </FormField>
         <label class="flex min-h-11 items-center gap-2 text-sm">
           <input v-model="clearExpiry" type="checkbox" class="size-4 accent-[var(--text)]" />
-          Remove expiry (never expires)
+          {{ t('boards.expiry.clear') }}
         </label>
         <DialogFooter>
-          <Button type="button" variant="ghost" :disabled="pending" @click="emit('update:open', false)">Cancel</Button>
-          <Button type="submit" :disabled="pending">{{ pending ? 'Saving…' : 'Save expiry' }}</Button>
+          <Button type="button" variant="ghost" :disabled="pending" @click="emit('update:open', false)">{{ t('common.cancel') }}</Button>
+          <Button type="submit" :disabled="pending">{{ pending ? t('common.saving') : t('boards.expiry.save') }}</Button>
         </DialogFooter>
       </form>
     </DialogContent>

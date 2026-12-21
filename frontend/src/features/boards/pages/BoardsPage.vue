@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import EmptyState from '@/components/layout/EmptyState.vue'
@@ -14,6 +15,7 @@ import { useBoardCatalog } from '@/features/boards/useBoardCatalog'
 import { useContinueModule } from '@/features/boards/useContinueModule'
 import type { BoardJoinResponse } from '@/shared/types/api'
 
+const { t } = useI18n()
 const router = useRouter()
 const route = useRoute()
 const { authenticated, items, loading, loadingMore, error, hasMore, load, loadMore } = useBoardCatalog()
@@ -24,20 +26,20 @@ const boardSections = computed(() => {
   const joined = authenticated.value ? items.value.filter((board) => board.joined) : []
   const available = authenticated.value ? items.value.filter((board) => !board.joined) : items.value
   return [
-    { key: 'joined', title: 'My boards', boards: joined },
-    { key: 'available', title: 'Available boards', boards: available },
+    { key: 'joined', title: t('boards.myBoards'), boards: joined },
+    { key: 'available', title: t('boards.catalog.available'), boards: available },
   ].filter((section) => section.boards.length > 0)
 })
 const registeredNotice = computed(() => route.query.notice === 'registered')
 const description = computed(() =>
   authenticated.value
-    ? 'Boards you joined, plus published boards you can browse.'
-    : 'Published boards you can browse. Sign in to join with an organizer code.',
+    ? t('boards.catalog.descriptionJoined')
+    : t('boards.catalog.descriptionSignedOut'),
 )
 const emptyDescription = computed(() =>
   authenticated.value
-    ? 'Published boards appear here. Private boards are not listed until you join with the organizer code.'
-    : 'Published public boards appear here. Sign in to see the boards you joined.',
+    ? t('boards.catalog.emptyJoined')
+    : t('boards.catalog.emptySignedOut'),
 )
 
 function openJoin() {
@@ -56,27 +58,27 @@ async function onJoined(result: BoardJoinResponse) {
 
 <template>
   <PageContainer class="max-w-[1200px]">
-    <PageHeader title="Boards" :description="description">
+    <PageHeader :title="t('boards.catalog.title')" :description="description">
       <template #actions>
-        <Button v-if="authenticated" :disabled="loading" @click="openJoin">Join a board</Button>
+        <Button v-if="authenticated" :disabled="loading" @click="openJoin">{{ t('boards.joinBoard') }}</Button>
         <Button v-else as-child>
-          <RouterLink :to="{ name: 'sign-in', query: { redirect: '/boards' } }">Sign in to join</RouterLink>
+          <RouterLink :to="{ name: 'sign-in', query: { redirect: '/boards' } }">{{ t('boards.catalog.signInToJoin') }}</RouterLink>
         </Button>
       </template>
     </PageHeader>
 
     <Alert v-if="registeredNotice" class="mb-6 rounded-none border-border bg-card">
-      <AlertTitle>Account created</AlertTitle>
-      <AlertDescription>Check your inbox if email verification is required for this deployment.</AlertDescription>
+      <AlertTitle>{{ t('boards.catalog.accountCreated') }}</AlertTitle>
+      <AlertDescription>{{ t('boards.catalog.accountCreatedBody') }}</AlertDescription>
     </Alert>
 
     <LoadingState v-if="loading && items.length === 0" />
 
-    <ErrorAlert v-else-if="error && items.length === 0" :error="error" title="Could not load boards">
-      <Button variant="ghost" class="mt-2" @click="load(true)">Retry</Button>
+    <ErrorAlert v-else-if="error && items.length === 0" :error="error" :title="t('boards.catalog.loadFailed')">
+      <Button variant="ghost" class="mt-2" @click="load(true)">{{ t('common.retry') }}</Button>
     </ErrorAlert>
 
-    <EmptyState v-else-if="items.length === 0" title="No boards yet" :description="emptyDescription" />
+    <EmptyState v-else-if="items.length === 0" :title="t('boards.noBoards')" :description="emptyDescription" />
 
     <template v-else>
       <!-- One compact resume row; only after the stored hint passed server revalidation. -->
@@ -87,7 +89,7 @@ async function onJoined(result: BoardJoinResponse) {
         data-slot="continue-module"
       >
         <span class="min-w-0 truncate">
-          <span class="font-semibold">Continue working</span>
+          <span class="font-semibold">{{ t('boards.catalog.continueWorking') }}</span>
           <span class="text-muted-foreground"> · {{ continueTarget.moduleName }}</span>
         </span>
         <span class="shrink-0 text-xs text-muted-foreground">{{ continueTarget.boardName }}</span>
@@ -107,12 +109,12 @@ async function onJoined(result: BoardJoinResponse) {
           </li>
         </ul>
       </section>
-      <ErrorAlert v-if="error" :error="error" title="Could not load more boards" class="mt-4">
-        <Button variant="ghost" class="mt-2" @click="loadMore">Retry</Button>
+      <ErrorAlert v-if="error" :error="error" :title="t('boards.catalog.loadMoreFailed')" class="mt-4">
+        <Button variant="ghost" class="mt-2" @click="loadMore">{{ t('common.retry') }}</Button>
       </ErrorAlert>
       <div v-if="hasMore" class="mt-4">
         <Button variant="outline" :disabled="loadingMore" @click="loadMore">
-          {{ loadingMore ? 'Loading…' : 'Load more' }}
+          {{ loadingMore ? t('common.loading') : t('boards.loadMore') }}
         </Button>
       </div>
     </template>

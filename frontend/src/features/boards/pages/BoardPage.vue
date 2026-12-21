@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { EllipsisIcon } from '@lucide/vue'
 import { useRoute } from 'vue-router'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -20,9 +21,9 @@ import TeamPanel from '@/features/teams/components/TeamPanel.vue'
 import { participationLabel } from '@/features/boards/accessMode'
 import { useBoardOverview } from '@/features/boards/useBoardOverview'
 import { useContinueModule } from '@/features/boards/useContinueModule'
-import { plural } from '@/shared/lib/format'
 import { renderMarkdown } from '@/shared/lib/markdown'
 
+const { t } = useI18n()
 const route = useRoute()
 const boardUuid = computed(() => String(route.params.boardUuid))
 const {
@@ -72,24 +73,24 @@ async function onJoinedHere() {
 
     <EmptyState
       v-else-if="accessDenied"
-      title="This board requires access"
-      description="Sign in and enter the board code from the organizer to continue."
+      :title="t('boards.overview.requiresAccess')"
+      :description="t('boards.overview.requiresAccessBody')"
     >
       <div class="space-y-3">
         <template v-if="isAuthenticated">
-          <Button @click="openJoin">Join this board</Button>
+          <Button @click="openJoin">{{ t('boards.overview.joinThisBoard') }}</Button>
           <p class="text-xs text-muted-foreground">
-            The board is resolved from the code, so you do not need a link. Browsing this page never joins you.
+            {{ t('boards.overview.codeHint') }}
           </p>
         </template>
         <Button v-else as-child>
-          <RouterLink :to="{ name: 'sign-in', query: { redirect: route.fullPath } }">Sign in to join</RouterLink>
+          <RouterLink :to="{ name: 'sign-in', query: { redirect: route.fullPath } }">{{ t('boards.catalog.signInToJoin') }}</RouterLink>
         </Button>
       </div>
     </EmptyState>
 
-    <ErrorAlert v-else-if="error" :error="error" title="Could not load board">
-      <Button variant="ghost" class="mt-2" @click="load">Retry</Button>
+    <ErrorAlert v-else-if="error" :error="error" :title="t('boards.overview.loadFailed')">
+      <Button variant="ghost" class="mt-2" @click="load">{{ t('common.retry') }}</Button>
     </ErrorAlert>
 
     <template v-else-if="board">
@@ -101,20 +102,20 @@ async function onJoinedHere() {
         <template #actions>
           <DropdownMenu v-if="me?.joined">
             <DropdownMenuTrigger as-child>
-              <Button variant="ghost" size="icon" aria-label="Board actions"><EllipsisIcon aria-hidden="true" class="size-4" /></Button>
+              <Button variant="ghost" size="icon" :aria-label="t('boards.overview.actions')"><EllipsisIcon aria-hidden="true" class="size-4" /></Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
-              <DropdownMenuItem :disabled="leaving" @select="leaveOpen = true">Leave board</DropdownMenuItem>
+              <DropdownMenuItem :disabled="leaving" @select="leaveOpen = true">{{ t('boards.overview.leave') }}</DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
           <Button v-if="canManageBoard" as-child variant="outline">
-            <RouterLink :to="`/admin/boards/${board.uuid}`">Manage board</RouterLink>
+            <RouterLink :to="`/admin/boards/${board.uuid}`">{{ t('boards.overview.manage') }}</RouterLink>
           </Button>
           <Button v-if="canOpenStaff" as-child variant="outline">
-            <RouterLink :to="`/boards/${board.uuid}/staff`">Staff &amp; access</RouterLink>
+            <RouterLink :to="`/boards/${board.uuid}/staff`">{{ t('boards.overview.staffAccess') }}</RouterLink>
           </Button>
           <Button v-if="board.rating.visibility === 'PUBLIC'" as-child variant="outline">
-            <RouterLink :to="`/boards/${board.uuid}/scoreboard`">Scoreboard</RouterLink>
+            <RouterLink :to="`/boards/${board.uuid}/scoreboard`">{{ t('scoreboard.title') }}</RouterLink>
           </Button>
         </template>
       </PageHeader>
@@ -126,25 +127,25 @@ async function onJoinedHere() {
       >
         <StatusPill v-if="board.status !== 'ACTIVE'" :status="board.status" />
         <span v-if="scheduleLabel">{{ scheduleLabel }}</span>
-        <span>{{ plural(board.modulesCount, 'module') }}</span>
-        <span v-if="board.participationMode === 'TEAM'">{{ participationLabel(board.participationMode) }}</span>
+        <span>{{ t('boards.modules', { count: board.modulesCount }, board.modulesCount) }}</span>
+        <span v-if="board.participationMode === 'TEAM'">{{ participationLabel(board.participationMode, t) }}</span>
         <template v-if="isAuthenticated">
-          <Badge v-if="me?.joined" variant="secondary" class="rounded-none">Joined</Badge>
+          <Badge v-if="me?.joined" variant="secondary" class="rounded-none">{{ t('boards.joined') }}</Badge>
           <span v-if="standing" data-slot="board-standing">{{ standing }}</span>
-          <Button v-if="canJoinFromPage" @click="openJoin">Join this board</Button>
+          <Button v-if="canJoinFromPage" @click="openJoin">{{ t('boards.overview.joinThisBoard') }}</Button>
         </template>
       </div>
-      <ErrorAlert v-if="leaveError" :error="leaveError" title="Could not leave board" class="mb-4" />
+      <ErrorAlert v-if="leaveError" :error="leaveError" :title="t('boards.overview.leaveFailed')" class="mb-4" />
 
       <Alert v-if="board.rating.visibility === 'HIDDEN'" class="mb-6 rounded-none border-border bg-card">
-        <AlertTitle>Rating is hidden</AlertTitle>
-        <AlertDescription>The organizer hides the scoreboard and places. Scores are still recorded.</AlertDescription>
+        <AlertTitle>{{ t('boards.ratingHidden') }}</AlertTitle>
+        <AlertDescription>{{ t('boards.ratingHiddenBody') }}</AlertDescription>
       </Alert>
 
       <Alert v-if="permissionsError" class="mb-6 rounded-none border-border bg-card">
-        <AlertTitle>Staff controls unavailable</AlertTitle>
+        <AlertTitle>{{ t('boards.overview.staffUnavailable') }}</AlertTitle>
         <AlertDescription>
-          The scoped permission endpoint did not answer, so owner/editor controls are hidden. Board content below is real.
+          {{ t('boards.overview.staffUnavailableBody') }}
         </AlertDescription>
       </Alert>
 
@@ -154,25 +155,25 @@ async function onJoinedHere() {
         aria-labelledby="modules-heading"
       >
         <div class="mb-3 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-          <h2 id="modules-heading" class="text-base font-semibold">Modules</h2>
+          <h2 id="modules-heading" class="text-base font-semibold">{{ t('boards.overview.modulesHeading') }}</h2>
           <RouterLink
             v-if="continueTarget"
             :to="continueTarget.path"
             class="text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
             data-slot="continue-module"
           >
-            Continue {{ continueTarget.moduleName }}
+            {{ t('boards.overview.continueModule', { module: continueTarget.moduleName }) }}
           </RouterLink>
         </div>
 
         <div v-if="boardTaskProgress" class="mb-3 max-w-96" data-slot="board-task-progress">
           <p class="mb-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground" aria-hidden="true">
-            Task progress
+            {{ t('boards.overview.taskProgress') }}
           </p>
           <TaskProgress
             :solved-tasks="boardTaskProgress.solvedTasks"
             :total-tasks="boardTaskProgress.totalTasks"
-            label="Task progress"
+            :label="t('boards.overview.taskProgress')"
             compact
           />
         </div>
@@ -181,7 +182,7 @@ async function onJoinedHere() {
           v-if="!isAuthenticated"
           class="border border-dashed border-border px-4 py-6 text-sm text-muted-foreground"
         >
-          Sign in to see this board's modules and submit answers.
+          {{ t('boards.overview.signInModules') }}
         </p>
         <p
           v-else-if="modules.length === 0"
@@ -189,8 +190,8 @@ async function onJoinedHere() {
         >
           {{
             canJoinFromPage
-              ? 'Join this board to see its modules.'
-              : 'No modules are available yet. The organizer may still be preparing this board.'
+              ? t('boards.overview.joinToSeeModules')
+              : t('boards.overview.noModulesBody')
           }}
         </p>
         <template v-else>
@@ -204,10 +205,10 @@ async function onJoinedHere() {
             :disabled="modulesLoading"
             @click="loadMoreModules"
           >
-            {{ modulesLoading ? 'Loading…' : 'Load more' }}
+            {{ modulesLoading ? t('common.loading') : t('boards.loadMore') }}
           </Button>
-          <ErrorAlert v-if="modulesError" :error="modulesError" title="Could not load more modules" class="mt-3">
-            <Button variant="ghost" class="mt-2" @click="loadMoreModules">Retry</Button>
+          <ErrorAlert v-if="modulesError" :error="modulesError" :title="t('boards.overview.loadMoreModulesFailed')" class="mt-3">
+            <Button variant="ghost" class="mt-2" @click="loadMoreModules">{{ t('common.retry') }}</Button>
           </ErrorAlert>
         </template>
       </section>
@@ -219,9 +220,9 @@ async function onJoinedHere() {
 
       <ConfirmDialog
         v-model:open="leaveOpen"
-        title="Leave board"
-        description="You will lose participant access to this board. You cannot leave after submitting an answer."
-        confirm-label="Leave board"
+        :title="t('boards.overview.leave')"
+        :description="t('boards.overview.leaveBody')"
+        :confirm-label="t('boards.overview.leave')"
         destructive
         :pending="leaving"
         @confirm="leave"

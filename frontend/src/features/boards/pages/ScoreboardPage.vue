@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 import { ChevronLeftIcon } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
@@ -20,8 +21,9 @@ import { findOwnRow, filterScoreboardItems } from '@/features/boards/scoreboard/
 import { useScoreboard } from '@/features/boards/scoreboard/useScoreboard'
 import { useScoreboardMatrix } from '@/features/boards/scoreboard/useScoreboardMatrix'
 import { errorMessage } from '@/shared/api/errors'
-import { formatDateTime, plural } from '@/shared/lib/format'
+import { formatDateTime } from '@/shared/lib/format'
 
+const { t } = useI18n()
 const route = useRoute()
 const boardUuid = computed(() => String(route.params.boardUuid))
 
@@ -146,10 +148,15 @@ const ownFilteredOut = computed(() =>
 const countLabel = computed(() => {
   const total = items.value.length
   if (total === 0) return ''
-  const noun = board.value?.participationMode === 'TEAM' ? 'team' : 'participant'
-  return searchActive.value
-    ? `${visibleItems.value.length} of ${plural(total, noun)}`
-    : plural(total, noun)
+  const team = board.value?.participationMode === 'TEAM'
+  if (searchActive.value) {
+    return t(
+      team ? 'boards.scoreboardPage.countTeamsFiltered' : 'boards.scoreboardPage.countFiltered',
+      { shown: visibleItems.value.length, count: total },
+      total,
+    )
+  }
+  return t(team ? 'scoreboard.teamCount' : 'scoreboard.participantCount', { count: total }, total)
 })
 
 const showSearch = computed(() =>
@@ -172,16 +179,14 @@ const canUpdate = computed(
 
 const fallbackNote = computed(() => {
   if (view.value !== 'matrix' || showMatrix.value || matrixLoading.value) return ''
-  if (matrixForbidden.value) {
-    return 'The matrix is not available for your account. Showing the board ranking instead.'
-  }
-  if (matrixFellBack.value) {
-    return 'The matrix is not available because no tasks are readable for you on this board. Showing the board ranking instead.'
-  }
+  if (matrixForbidden.value) return t('boards.scoreboardPage.fallbackForbidden')
+  if (matrixFellBack.value) return t('boards.scoreboardPage.fallbackNoColumns')
   return ''
 })
 
-const searchEmptyTitle = computed(() => `No participant matches “${searchQuery.value.trim()}”`)
+const searchEmptyTitle = computed(() =>
+  t('boards.scoreboardPage.searchEmptyTitle', { query: searchQuery.value.trim() }),
+)
 
 function update() {
   return showMatrix.value ? refreshMatrix() : refresh()
@@ -200,21 +205,25 @@ function update() {
           class="inline-flex items-center gap-1 text-muted-foreground underline decoration-border underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
         >
           <ChevronLeftIcon aria-hidden="true" class="size-3.5 shrink-0" />
-          {{ board?.name ?? 'Board' }}
+          {{ board?.name ?? t('boards.board') }}
         </RouterLink>
       </div>
 
-      <PageHeader title="Scoreboard">
+      <PageHeader :title="t('scoreboard.title')">
       <template #description>
         <span v-if="board">
-          {{ board.name }} · Board {{ showMatrix ? 'matrix' : 'ranking' }} ·
-          {{ participationLabel(board.participationMode) }}
+          {{
+            t(showMatrix ? 'boards.scoreboardPage.subtitleMatrix' : 'boards.scoreboardPage.subtitleRanking', {
+              board: board.name,
+              participation: participationLabel(board.participationMode, t),
+            })
+          }}
         </span>
-        <span v-else>Ranking published by the organizer</span>
+        <span v-else>{{ t('boards.scoreboardPage.organizer') }}</span>
       </template>
       <template #actions>
         <Button v-if="canUpdate" variant="outline" :disabled="updating" @click="update">
-          {{ updating ? 'Updating…' : 'Update' }}
+          {{ updating ? t('boards.scoreboardPage.updating') : t('boards.scoreboardPage.update') }}
         </Button>
       </template>
     </PageHeader>
@@ -223,32 +232,32 @@ function update() {
 
     <EmptyState
       v-else-if="boardUnavailable"
-      title="This scoreboard is not available"
-      description="The board is missing, or your account has no access to it. Open the board from its link or ask the organizer for access."
+      :title="t('boards.scoreboardPage.unavailable')"
+      :description="t('boards.scoreboardPage.unavailableBody')"
     />
 
     <EmptyState
       v-else-if="sessionLost"
-      title="Sign in to see the scoreboard"
-      description="The ranking is only published to signed-in participants of this board."
+      :title="t('boards.scoreboardPage.signIn')"
+      :description="t('boards.scoreboardPage.signInBody')"
     >
       <Button as-child>
-        <RouterLink :to="{ name: 'sign-in', query: { redirect: route.fullPath } }">Sign in</RouterLink>
+        <RouterLink :to="{ name: 'sign-in', query: { redirect: route.fullPath } }">{{ t('auth.signIn') }}</RouterLink>
       </Button>
     </EmptyState>
 
     <EmptyState
       v-else-if="ratingHidden"
-      title="Rating is hidden"
-      description="The organizer hides scores and places for this board. Accepted answers are still recorded, but the server publishes no ranking."
+      :title="t('boards.ratingHidden')"
+      :description="t('boards.scoreboardPage.hiddenBody')"
     />
 
     <ErrorAlert
       v-else-if="board === null && error"
       :error="error"
-      title="Could not load the scoreboard"
+      :title="t('boards.scoreboardPage.loadFailed')"
     >
-      <Button variant="ghost" class="mt-2" @click="refresh">Retry</Button>
+      <Button variant="ghost" class="mt-2" @click="refresh">{{ t('common.retry') }}</Button>
     </ErrorAlert>
 
     <template v-else-if="board">
@@ -257,7 +266,7 @@ function update() {
             v-if="showViewSwitch"
             class="flex items-center gap-1"
             role="group"
-            aria-label="Scoreboard view"
+            :aria-label="t('boards.scoreboardPage.viewSwitch')"
             data-slot="scoreboard-view-switch"
           >
             <Button
@@ -267,7 +276,7 @@ function update() {
               :class="view === 'ranking' ? 'bg-muted text-foreground' : ''"
               @click="view = 'ranking'"
             >
-              Ranking
+              {{ t('scoreboard.ranking') }}
             </Button>
             <Button
               variant="ghost"
@@ -276,7 +285,7 @@ function update() {
               :class="view === 'matrix' ? 'bg-muted text-foreground' : ''"
               @click="view = 'matrix'"
             >
-              Matrix
+              {{ t('scoreboard.matrix') }}
             </Button>
           </div>
 
@@ -285,8 +294,8 @@ function update() {
             v-model="searchQuery"
             type="search"
             class="min-h-11 w-full max-w-xs bg-card"
-            aria-label="Search participants by name"
-            placeholder="Search participants"
+            :aria-label="t('boards.scoreboardPage.searchLabel')"
+            :placeholder="t('boards.scoreboardPage.searchPlaceholder')"
           />
           <p
             v-if="countLabel && !showMatrix"
@@ -301,20 +310,20 @@ function update() {
             class="text-xs text-muted-foreground sm:ml-auto"
             data-slot="ranking-updated"
           >
-            Updated {{ formatDateTime(activeUpdatedAt) }}
+            {{ t('boards.scoreboardPage.updated', { date: formatDateTime(activeUpdatedAt) }) }}
           </p>
         </div>
 
         <ErrorAlert
           v-if="!showMatrix && error && items.length > 0"
           :error="error"
-          title="Could not update the ranking"
+          :title="t('boards.scoreboardPage.updateFailed')"
           class="mb-3"
         >
           <p class="mt-1 text-xs text-muted-foreground">
-            Showing the last successful ranking from {{ formatDateTime(updatedAt) }}.
+            {{ t('boards.scoreboardPage.stale', { date: formatDateTime(updatedAt) }) }}
           </p>
-          <Button variant="ghost" class="mt-2" @click="refresh">Retry update</Button>
+          <Button variant="ghost" class="mt-2" @click="refresh">{{ t('boards.scoreboardPage.retryUpdate') }}</Button>
         </ErrorAlert>
 
         <p v-if="fallbackNote" class="mb-3 text-sm text-muted-foreground" data-slot="matrix-fallback">
@@ -327,30 +336,29 @@ function update() {
           data-slot="own-standing"
         >
           <p v-if="notJoined && board.preview" class="text-muted-foreground">
-            This is a staff preview, so the ranking is shown without your own participant place.
+            {{ t('boards.scoreboardPage.previewNote') }}
           </p>
           <p v-else-if="notJoined" class="text-muted-foreground">
-            You are not participating in this board yet, so the ranking has no row for you.
+            {{ t('boards.scoreboardPage.notJoined') }}
             <RouterLink
               :to="`/boards/${boardUuid}`"
               class="text-foreground underline decoration-border underline-offset-4"
             >
-              Open the board
+              {{ t('boards.scoreboardPage.openBoard') }}
             </RouterLink>
-            for its participation details.
+            {{ t('boards.scoreboardPage.notJoinedTail') }}
           </p>
           <p v-else-if="ownError" class="text-muted-foreground">
-            Your own place could not be loaded: {{ errorMessage(ownError) }}. The ranking below is
-            unaffected.
+            {{ t('boards.scoreboardPage.ownError', { error: errorMessage(ownError) }) }}
           </p>
           <p v-else-if="ownNotRanked" class="text-muted-foreground">
-            You have no accepted score yet, so you are not ranked.
+            {{ t('boards.scoreboardPage.ownNotRanked') }}
           </p>
           <p v-else-if="ownEntry" data-slot="own-place">
-            <span class="font-medium">Your place: {{ ownEntry.place }} · {{ ownEntry.score }} pts</span>
-            <span v-if="ownFilteredOut" class="text-muted-foreground"> — hidden by your search</span>
+            <span class="font-medium">{{ t('boards.scoreboardPage.ownPlace', { place: ownEntry.place, score: ownEntry.score }) }}</span>
+            <span v-if="ownFilteredOut" class="text-muted-foreground">{{ ' ' + t('boards.scoreboardPage.hiddenBySearch') }}</span>
             <span v-else-if="!ownPresent" class="text-muted-foreground">
-              — {{ showMatrix ? 'not in the returned matrix page' : 'not in the returned ranking list' }}
+              {{ ' ' + (showMatrix ? t('boards.scoreboardPage.notInMatrix') : t('boards.scoreboardPage.notInRanking')) }}
             </span>
           </p>
         </div>
@@ -359,22 +367,22 @@ function update() {
           <ErrorAlert
             v-if="error && items.length === 0"
             :error="error"
-            title="Could not load the scoreboard"
+            :title="t('boards.scoreboardPage.loadFailed')"
           >
-            <Button variant="ghost" class="mt-2" @click="refresh">Retry</Button>
+            <Button variant="ghost" class="mt-2" @click="refresh">{{ t('common.retry') }}</Button>
           </ErrorAlert>
 
           <EmptyState
             v-else-if="items.length === 0"
-            title="No ranked participants yet"
-            description="The ranking appears once participants join and their answers are accepted."
+            :title="t('boards.scoreboardPage.emptyTitle')"
+            :description="t('boards.scoreboardPage.emptyBody')"
           />
           <EmptyState
             v-else-if="visibleItems.length === 0"
             :title="searchEmptyTitle"
-            description="Search only covers the participants in this ranking response."
+            :description="t('boards.scoreboardPage.searchEmptyBody')"
           >
-            <Button variant="ghost" @click="searchQuery = ''">Clear search</Button>
+            <Button variant="ghost" @click="searchQuery = ''">{{ t('boards.scoreboardPage.clearSearch') }}</Button>
           </EmptyState>
           <ScoreboardTable v-else :items="visibleItems" :own="ownEntry" />
         </template>

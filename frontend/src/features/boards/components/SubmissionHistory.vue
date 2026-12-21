@@ -1,8 +1,11 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import StatusPill from '@/components/layout/StatusPill.vue'
 import { formatDateTime } from '@/shared/lib/format'
 import type { FileRef, Submission } from '@/shared/types/api'
+
+const { t } = useI18n()
 
 defineProps<{
   submissions: Submission[]
@@ -17,25 +20,25 @@ const emit = defineEmits<{
 </script>
 
 <template>
-  <p v-if="loading" class="text-sm text-muted-foreground">Loading history…</p>
+  <p v-if="loading" class="text-sm text-muted-foreground">{{ t('submissions.historyLoading') }}</p>
   <!-- One quiet sentence: an empty history is not a panel of its own. -->
   <p
     v-else-if="submissions.length === 0"
     class="text-sm text-muted-foreground"
     data-slot="submission-history-empty"
   >
-    No submissions yet.
+    {{ t('submissions.noSubmissions') }}
   </p>
   <div v-else class="overflow-x-auto">
     <Table>
-      <caption class="sr-only">Your submissions</caption>
+      <caption class="sr-only">{{ t('submissions.historyCaption') }}</caption>
       <TableHeader>
         <TableRow class="border-border hover:bg-transparent">
-          <TableHead>When</TableHead>
-          <TableHead>Status</TableHead>
-          <TableHead>Score</TableHead>
-          <TableHead>Message</TableHead>
-          <TableHead>Files</TableHead>
+          <TableHead>{{ t('submissions.when') }}</TableHead>
+          <TableHead>{{ t('submissions.statusColumn') }}</TableHead>
+          <TableHead>{{ t('submissions.scoreColumn') }}</TableHead>
+          <TableHead>{{ t('submissions.messageColumn') }}</TableHead>
+          <TableHead>{{ t('submissions.filesColumn') }}</TableHead>
         </TableRow>
       </TableHeader>
       <TableBody>
@@ -71,7 +74,7 @@ const emit = defineEmits<{
     <template v-if="showSubmittedText">
       <details v-for="submission in submissions.filter((item) => item.text)" :key="`${submission.uuid}-text`" class="mt-3">
         <summary class="cursor-pointer py-2 text-sm focus-visible:outline-2 focus-visible:outline-ring">
-          Your submitted response · {{ formatDateTime(submission.createdAt) }}
+          {{ t('submissions.submittedResponse', { date: formatDateTime(submission.createdAt) }) }}
         </summary>
         <p data-slot="submitted-response" class="mt-2 max-w-[80ch] whitespace-pre-wrap break-words text-base leading-[25px]">{{ submission.text }}</p>
       </details>

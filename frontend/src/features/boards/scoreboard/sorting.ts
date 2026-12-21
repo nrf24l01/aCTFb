@@ -1,6 +1,10 @@
+import { translate } from '@/shared/i18n'
 import type { ScoreboardItem, ScoreboardMatrixRow } from '@/shared/types/api'
 import type { MatrixCellIndex } from '@/features/boards/scoreboard/matrix'
 import { matrixAwardedPoints } from '@/features/boards/scoreboard/matrix'
+
+/** Same shape as `useI18n().t`. */
+type Translate = (key: string, params?: Record<string, unknown>) => string
 
 /**
  * Client-side sorting of already-authorized scoreboard data.
@@ -162,10 +166,20 @@ export function dropMissingTaskSort(
 }
 
 /** Short, honest description of what is currently sorted. */
-export function sortLabel(sort: ScoreboardSort | null, columnTitle?: string): string | null {
+export function sortLabel(
+  sort: ScoreboardSort | null,
+  columnTitle?: string,
+  t: Translate = translate,
+): string | null {
   if (!sort) return null
-  const direction = sort.direction === 'asc' ? 'ascending' : 'descending'
-  if (sort.kind === 'participant') return `participant name, ${direction}`
-  if (sort.kind === 'score') return `board score, ${direction}`
-  return `awarded points for “${columnTitle ?? 'this task'}”, ${direction}`
+  const ascending = sort.direction === 'asc'
+  if (sort.kind === 'participant') {
+    return t(ascending ? 'scoreboard.sortLabelParticipantAsc' : 'scoreboard.sortLabelParticipantDesc')
+  }
+  if (sort.kind === 'score') {
+    return t(ascending ? 'scoreboard.sortLabelScoreAsc' : 'scoreboard.sortLabelScoreDesc')
+  }
+  return t(ascending ? 'scoreboard.sortLabelTaskAsc' : 'scoreboard.sortLabelTaskDesc', {
+    title: columnTitle ?? t('boards.task'),
+  })
 }

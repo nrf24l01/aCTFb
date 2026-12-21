@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -13,9 +14,10 @@ import { moduleFormatLabel } from '@/features/boards/format'
 import TaskCard from '@/features/boards/components/TaskCard.vue'
 import TaskProgress from '@/features/boards/components/TaskProgress.vue'
 import { useModuleTasks } from '@/features/boards/useModuleTasks'
-import { formatDateTime } from '@/shared/lib/format'
+import { scheduleSummary } from '@/features/boards/boardPresentation'
 import { renderMarkdown } from '@/shared/lib/markdown'
 
+const { t } = useI18n()
 const route = useRoute()
 const boardUuid = computed(() => String(route.params.boardUuid))
 const moduleUuid = computed(() => String(route.params.moduleUuid))
@@ -63,38 +65,44 @@ const showFormatLabel = computed(() => {
   return !(module.value?.type === 'TASKS' && allowed.length === 1 && allowed[0] === 'FLAG')
 })
 const emptyTitle = computed(() => {
-  if (completion.value === 'SOLVED') return 'No solved tasks'
-  if (completion.value === 'UNSOLVED') return 'No unsolved tasks'
-  return 'No tasks available'
+  if (completion.value === 'SOLVED') return t('boards.modulePage.noSolved')
+  if (completion.value === 'UNSOLVED') return t('boards.modulePage.noUnsolved')
+  return t('boards.modulePage.noTasks')
 })
 const emptyDescription = computed(() =>
-  completion.value === 'ALL'
-    ? 'Tasks appear when the organizer publishes them and the module is active.'
-    : undefined,
+  completion.value === 'ALL' ? t('boards.modulePage.emptyBody') : undefined,
 )
 const searchEmptyDescription = computed(() =>
   hasMoreTasks.value
-    ? 'Only loaded task titles and categories are searched. Load more tasks to widen the search.'
-    : 'No loaded task title or category matches this search.',
+    ? t('boards.modulePage.searchEmptyMore')
+    : t('boards.modulePage.searchEmptyLoaded'),
 )
 const taskCountLabel = computed(() => {
   if (searchActive.value) {
-    const loaded = `Showing ${visibleTasks.value.length} of ${tasks.value.length} loaded tasks`
-    return hasMoreTasks.value ? `${loaded} · more tasks not loaded` : loaded
+    return hasMoreTasks.value
+      ? t(
+          'boards.modulePage.countSearchMore',
+          { shown: visibleTasks.value.length, count: tasks.value.length },
+          tasks.value.length,
+        )
+      : t(
+          'boards.modulePage.countSearch',
+          { shown: visibleTasks.value.length, count: tasks.value.length },
+          tasks.value.length,
+        )
   }
   if (hasMoreTasks.value) {
-    return `Showing ${tasks.value.length} of ${tasksTotal.value} tasks`
+    return t(
+      'boards.modulePage.count',
+      { shown: tasks.value.length, count: tasksTotal.value },
+      tasksTotal.value,
+    )
   }
   return ''
 })
-const scheduleLabel = computed(() => {
-  const start = module.value?.startsAt ? formatDateTime(module.value.startsAt) : ''
-  const end = module.value?.endsAt ? formatDateTime(module.value.endsAt) : ''
-  if (start && end) return `${start} → ${end}`
-  if (start) return `Starts ${start}`
-  if (end) return `Ends ${end}`
-  return ''
-})
+const scheduleLabel = computed(() =>
+  module.value ? scheduleSummary({ startsAt: module.value.startsAt, endsAt: module.value.endsAt }, t) : '',
+)
 
 /**
  * A long authored module description stays readable but must not push the first
@@ -182,8 +190,8 @@ defineExpose({ refreshProgress })
   <PageContainer fluid>
     <LoadingState v-if="loading" :rows="5" />
 
-    <ErrorAlert v-else-if="error" :error="error" title="Could not load module">
-      <Button variant="ghost" class="mt-2" @click="load">Retry</Button>
+    <ErrorAlert v-else-if="error" :error="error" :title="t('boards.modulePage.loadFailed')">
+      <Button variant="ghost" class="mt-2" @click="load">{{ t('common.retry') }}</Button>
     </ErrorAlert>
 
     <template v-else-if="module">
@@ -204,7 +212,7 @@ defineExpose({ refreshProgress })
               class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground"
             >
               <StatusPill v-if="module.status !== 'ACTIVE'" :status="module.status" />
-              <span v-if="showFormatLabel">{{ moduleFormatLabel(module.type, module.allowedTaskTypes) }}</span>
+              <span v-if="showFormatLabel">{{ moduleFormatLabel(module.type, module.allowedTaskTypes, t) }}</span>
               <span v-if="scheduleLabel">{{ scheduleLabel }}</span>
             </div>
           </div>
@@ -212,7 +220,7 @@ defineExpose({ refreshProgress })
             <TaskProgress
               :solved-tasks="moduleProgress.solvedTasks"
               :total-tasks="moduleProgress.totalTasks"
-              label="Task progress"
+              :label="t('boards.overview.taskProgress')"
               compact
             />
           </div>
@@ -232,42 +240,41 @@ defineExpose({ refreshProgress })
             :aria-expanded="!descriptionClamped"
             @click="descriptionClamped = !descriptionClamped"
           >
-            {{ descriptionClamped ? 'Show full description' : 'Show less' }}
+            {{ descriptionClamped ? t('boards.modulePage.showFull') : t('boards.modulePage.showLess') }}
           </button>
         </div>
       </header>
 
       <Alert v-if="isPreview" class="mb-4 mt-3 rounded-none border-gold/60 bg-black">
-        <AlertTitle>Organizer preview</AlertTitle>
+        <AlertTitle>{{ t('boards.organizerPreviewShort') }}</AlertTitle>
         <AlertDescription>
-          You are viewing this module as staff without joining the board. Submissions and instance actions need
-          participation.
+          {{ t('boards.modulePage.previewBody') }}
         </AlertDescription>
       </Alert>
 
       <section v-if="isPentest" class="mb-6 mt-4 space-y-3" aria-labelledby="pentest-heading">
         <h2 id="pentest-heading" class="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
-          Pentest lab
+          {{ t('boards.modulePage.pentest') }}
         </h2>
         <p class="text-sm text-muted-foreground">
-          Start the approved lab environment and submit your report. The environment expires with the module/board.
+          {{ t('boards.modulePage.pentestBody') }}
         </p>
         <Button as-child>
-          <RouterLink :to="`/boards/${boardUuid}/modules/${moduleUuid}/pentest`">Open Pentest lab</RouterLink>
+          <RouterLink :to="`/boards/${boardUuid}/modules/${moduleUuid}/pentest`">{{ t('boards.modulePage.openPentest') }}</RouterLink>
         </Button>
       </section>
 
       <section v-if="!isPentest" class="mt-1" aria-labelledby="tasks-heading">
         <h2 id="tasks-heading" class="sr-only">
-          Tasks
+          {{ t('boards.tasksWord') }}
         </h2>
         <EmptyState
           v-if="tasksUnavailable"
-          :title="isPreview ? 'Preview only' : 'Join the board to view tasks'"
+          :title="isPreview ? t('boards.modulePage.previewOnly') : t('boards.modulePage.joinToView')"
           :description="
             isPreview
-              ? 'You are viewing this module as staff. The task list needs live participant access, so it is not shown here.'
-              : 'Task lists are available to participants. Open the board and join to take part.'
+              ? t('boards.modulePage.previewOnlyBody')
+              : t('boards.modulePage.joinToViewBody')
           "
         />
         <template v-else>
@@ -277,14 +284,14 @@ defineExpose({ refreshProgress })
               v-model="searchQuery"
               type="search"
               class="h-9 w-full max-w-xs max-sm:h-10 max-sm:min-w-0 max-sm:flex-1"
-              aria-label="Search loaded task titles and categories"
-              placeholder="Search tasks"
+              :aria-label="t('boards.modulePage.searchLabel')"
+              :placeholder="t('boards.modulePage.searchPlaceholder')"
             />
             <div
               v-if="showTaskControls"
               class="flex flex-wrap gap-1"
               role="group"
-              aria-label="Task completion filter"
+              :aria-label="t('boards.modulePage.filterLabel')"
             >
               <button
                 v-for="option in filterOptions"
@@ -314,7 +321,7 @@ defineExpose({ refreshProgress })
           <nav
             v-if="categoryAnchors.length > 1"
             class="module-categories"
-            aria-label="Task categories"
+            :aria-label="t('boards.modulePage.categoriesLabel')"
             data-slot="category-anchors"
           >
             <a
@@ -336,8 +343,8 @@ defineExpose({ refreshProgress })
           </nav>
 
           <LoadingState v-if="tasksLoading && tasks.length === 0" :rows="3" />
-          <ErrorAlert v-if="tasksError" :error="tasksError" title="Could not load tasks">
-            <Button variant="ghost" class="mt-2" @click="retryTasks">Retry</Button>
+          <ErrorAlert v-if="tasksError" :error="tasksError" :title="t('boards.modulePage.loadTasksFailed')">
+            <Button variant="ghost" class="mt-2" @click="retryTasks">{{ t('common.retry') }}</Button>
           </ErrorAlert>
           <EmptyState
             v-if="!tasksLoading && !tasksError && tasks.length === 0 && !searchActive"
@@ -345,15 +352,15 @@ defineExpose({ refreshProgress })
             :description="emptyDescription"
           >
             <Button v-if="completion !== 'ALL'" variant="outline" @click="clearFilters">
-              Show all tasks
+              {{ t('boards.modulePage.showAll') }}
             </Button>
           </EmptyState>
           <EmptyState
             v-else-if="!tasksLoading && !tasksError && visibleTasks.length === 0"
-            title="No matching tasks"
+            :title="t('boards.modulePage.noMatching')"
             :description="searchEmptyDescription"
           >
-            <Button variant="outline" @click="clearFilters">Clear search</Button>
+            <Button variant="outline" @click="clearFilters">{{ t('boards.modulePage.clearSearch') }}</Button>
           </EmptyState>
           <div
             v-if="visibleTasks.length > 0"
@@ -369,13 +376,20 @@ defineExpose({ refreshProgress })
               <h3 :id="group.id" tabindex="-1" class="module-task-group__heading">
                 <span class="module-task-group__label">{{ group.label }}</span>
                 <span class="module-task-group__count">{{ group.tasks.length }}</span>
-                <span class="sr-only">tasks</span>
+                <span class="sr-only">{{ t('boards.tasksWord') }}</span>
                 <span
                   class="module-task-group__progress"
                   data-slot="category-progress"
-                  :aria-label="`${group.tasks.filter((task) => task.solved).length} of ${group.tasks.length} solved in ${group.label}`"
+                  :aria-label="t('boards.modulePage.categoryProgressLabel', {
+                    solved: group.tasks.filter((task) => task.solved).length,
+                    total: group.tasks.length,
+                    category: group.label,
+                  })"
                 >
-                  {{ group.tasks.filter((task) => task.solved).length }}/{{ group.tasks.length }} solved
+                  {{ t('boards.modulePage.categoryProgress', {
+                    solved: group.tasks.filter((task) => task.solved).length,
+                    total: group.tasks.length,
+                  }) }}
                 </span>
               </h3>
               <ul class="module-task-grid">
@@ -397,7 +411,7 @@ defineExpose({ refreshProgress })
             :disabled="tasksLoading"
             @click="loadMoreTasks"
           >
-            {{ tasksLoading ? 'Loading…' : 'Load more' }}
+            {{ tasksLoading ? t('common.loading') : t('boards.loadMore') }}
           </Button>
         </template>
       </section>

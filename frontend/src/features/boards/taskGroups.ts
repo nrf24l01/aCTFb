@@ -1,6 +1,8 @@
+import { translate } from '@/shared/i18n'
 import type { TaskListItem } from '@/shared/types/api'
 
-export const UNCATEGORIZED_LABEL = 'Uncategorized'
+/** Same shape as `useI18n().t`. */
+type Translate = (key: string, params?: Record<string, unknown>) => string
 
 /**
  * One rendered category section. `category` keeps the raw server value (an
@@ -22,7 +24,10 @@ function isUncategorized(category: string): boolean {
  * categories appear at their first-seen position and tasks keep their
  * server order inside that category. No title parsing or label sorting.
  */
-export function groupTasksByCategory(tasks: TaskListItem[]): TaskCategoryGroup[] {
+export function groupTasksByCategory(
+  tasks: TaskListItem[],
+  t: Translate = translate,
+): TaskCategoryGroup[] {
   const groups = new Map<string, TaskCategoryGroup>()
 
   for (const task of tasks) {
@@ -32,7 +37,7 @@ export function groupTasksByCategory(tasks: TaskListItem[]): TaskCategoryGroup[]
     if (!group) {
       group = {
         category: key,
-        label: key === '' ? UNCATEGORIZED_LABEL : key,
+        label: key === '' ? t('boards.uncategorized') : key,
         tasks: [],
       }
       groups.set(key, group)

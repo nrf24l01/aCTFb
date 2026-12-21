@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { DropletIcon, ExternalLinkIcon } from '@lucide/vue'
 import { DialogTitle } from '@/components/ui/dialog'
 import type { Task } from '@/shared/types/api'
@@ -18,7 +19,8 @@ const props = defineProps<{
   standaloneHref: string
 }>()
 
-const pointsLabel = computed(() => `${props.task.points} points`)
+const { t } = useI18n()
+const pointsLabel = computed(() => t('challenges.pointsCount', { count: props.task.points }, props.task.points))
 
 /** The overlay focuses this header's title on open (via the parent's ref). */
 const titleElement = ref<HTMLElement | null>(null)
@@ -47,8 +49,8 @@ defineExpose({ focus })
           class="challenge-header__first-blood"
         >
           <DropletIcon aria-hidden="true" class="size-3.5 shrink-0" />
-          <span v-if="task.firstBloodOwn">Your first blood</span>
-          <span v-else-if="task.firstBloodSubjectName">First blood by {{ task.firstBloodSubjectName }}</span>
+          <span v-if="task.firstBloodOwn">{{ t('challenges.firstBloodOwn') }}</span>
+          <span v-else-if="task.firstBloodSubjectName">{{ t('challenges.firstBloodBy', { name: task.firstBloodSubjectName }) }}</span>
         </p>
       </div>
       <a
@@ -56,11 +58,11 @@ defineExpose({ focus })
         target="_blank"
         rel="noopener"
         class="challenge-header__standalone shrink-0"
-        :aria-label="`Open ${task.title} in new tab`"
-        :title="`Open ${task.title} in new tab`"
+        :aria-label="t('challenges.openNamed', { title: task.title })"
+        :title="t('challenges.openNamed', { title: task.title })"
       >
         <ExternalLinkIcon aria-hidden="true" class="size-4" />
-        <span class="sr-only sm:not-sr-only sm:text-sm">Open in new tab</span>
+        <span class="sr-only sm:not-sr-only sm:text-sm">{{ t('challenges.openTab') }}</span>
       </a>
     </div>
   </header>

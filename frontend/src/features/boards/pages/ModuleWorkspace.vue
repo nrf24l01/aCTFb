@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 import ModulePage from './ModulePage.vue'
 import ConfirmDialog from '@/components/layout/ConfirmDialog.vue'
@@ -14,6 +15,7 @@ import { useDirtyNavigationGuard } from '@/features/boards/useDirtyNavigationGua
  * (`?task=<uuid>`) rendered by the shared accessible dialog, never a split pane
  * and never a second copy of the reader.
  */
+const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const { state } = useSession()
@@ -164,9 +166,9 @@ useTaskRevalidation({
     <ConfirmDialog
       v-if="openTaskUuid"
       :open="discardOpen"
-      title="Discard your unsaved answer?"
-      description="This answer has not been submitted. Choosing Discard closes the task and loses the text you entered."
-      confirm-label="Discard answer"
+      :title="t('boards.workspace.discardTitle')"
+      :description="t('boards.workspace.discardBody')"
+      :confirm-label="t('boards.workspace.discardConfirm')"
       destructive
       @update:open="(open) => { if (!open) keepEditing() }"
       @confirm="discardAnswer"

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { Button } from '@/components/ui/button'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import EmptyState from '@/components/layout/EmptyState.vue'
@@ -9,6 +10,7 @@ import { boardsApi } from '@/features/boards/api/boards'
 import { formatDateTime } from '@/shared/lib/format'
 import type { BoardAuditEvent } from '@/shared/types/api'
 
+const { t } = useI18n()
 const props = defineProps<{ boardUuid: string }>()
 const items = ref<BoardAuditEvent[]>([])
 const loading = ref(true)
@@ -33,21 +35,21 @@ void load()
 <template>
   <section class="border border-border" aria-labelledby="audit-heading">
     <div class="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3">
-      <h2 id="audit-heading" class="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Audit</h2>
-      <Button variant="outline" size="sm" :disabled="loading" @click="load">Refresh</Button>
+      <h2 id="audit-heading" class="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">{{ t('boards.audit.heading') }}</h2>
+      <Button variant="outline" size="sm" :disabled="loading" @click="load">{{ t('common.refresh') }}</Button>
     </div>
     <div class="px-4 py-4">
       <LoadingState v-if="loading" :rows="3" />
-      <ErrorAlert v-else-if="error" :error="error" title="Could not load audit events" />
-      <EmptyState v-else-if="items.length === 0" title="No audit events" description="Role grants and revocations appear here." />
+      <ErrorAlert v-else-if="error" :error="error" :title="t('boards.audit.loadFailed')" />
+      <EmptyState v-else-if="items.length === 0" :title="t('boards.audit.empty')" :description="t('boards.audit.emptyBody')" />
       <div v-else class="overflow-x-auto">
         <Table>
           <TableHeader>
             <TableRow class="border-border hover:bg-transparent">
-              <TableHead>When</TableHead>
-              <TableHead>Actor</TableHead>
-              <TableHead>Action</TableHead>
-              <TableHead>Resource</TableHead>
+              <TableHead>{{ t('boards.audit.when') }}</TableHead>
+              <TableHead>{{ t('boards.audit.actor') }}</TableHead>
+              <TableHead>{{ t('boards.audit.action') }}</TableHead>
+              <TableHead>{{ t('boards.audit.resource') }}</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -56,7 +58,7 @@ void load()
               <TableCell>{{ event.actor.username }}</TableCell>
               <TableCell>{{ event.action }}</TableCell>
               <TableCell class="text-xs text-muted-foreground">
-                {{ event.resourceType }}<span v-if="event.moduleUuid"> · module {{ event.moduleUuid }}</span>
+                {{ event.resourceType }}<span v-if="event.moduleUuid"> · {{ t('boards.audit.moduleRef', { uuid: event.moduleUuid }) }}</span>
               </TableCell>
             </TableRow>
           </TableBody>

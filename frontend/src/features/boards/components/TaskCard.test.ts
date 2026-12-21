@@ -134,7 +134,7 @@ describe('TaskCard compact tile', () => {
     expect(wrapper.get('a').classes()).toContain('task-tile--solved')
     // Both cues: the success check + Solved and the gold droplet + First blood.
     expect(wrapper.text()).toContain('Solved')
-    expect(wrapper.text()).toContain('First blood')
+    expect(wrapper.text()).toContain('First Blood')
     expect(wrapper.find('.task-tile__state [data-icon="droplet"]').exists()).toBe(true)
     wrapper.unmount()
   })

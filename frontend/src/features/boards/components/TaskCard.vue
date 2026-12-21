@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { CircleCheckIcon, DropletIcon, LockIcon, RotateCcwIcon, ClockIcon } from '@lucide/vue'
 import type { TaskListItem } from '@/shared/types/api'
 
@@ -10,6 +11,8 @@ const props = defineProps<{
   /** True when this task is the one open in the overlay. */
   selected?: boolean
 }>()
+
+const { t } = useI18n()
 
 /**
  * A tile is a real link to the module route plus `?task=<uuid>`. Navigating to
@@ -37,10 +40,10 @@ const state = computed(() => {
 })
 const stateLabel = computed(() => {
   switch (state.value) {
-    case 'solved': return 'Solved'
-    case 'pending': return 'In review'
-    case 'rejected': return 'Changes requested'
-    case 'locked': return 'Locked'
+    case 'solved': return t('challenges.solved')
+    case 'pending': return t('boards.taskState.inReview')
+    case 'rejected': return t('boards.taskState.changesRequested')
+    case 'locked': return t('boards.taskState.locked')
     default: return ''
   }
 })
@@ -59,21 +62,21 @@ const stateLabel = computed(() => {
   >
     <span class="task-tile__title">{{ task.title }}</span>
     <span class="task-tile__line">
-      <span class="task-tile__points">{{ task.points }}<span class="task-tile__unit"> pts</span></span>
+      <span class="task-tile__points">{{ task.points }}<span class="task-tile__unit">{{ ' ' + t('common.pointsShort') }}</span></span>
       <!-- Fix E: an own-FB tile is BOTH solved and an achievement — show the
            success check + Solved (the non-colour solved cue) and the gold
            droplet + First blood together. -->
       <span v-if="task.firstBloodOwn" class="task-tile__state task-tile__state--solved">
         <CircleCheckIcon aria-hidden="true" class="size-3.5 shrink-0" />
-        Solved
+        {{ t('challenges.solved') }}
       </span>
       <span v-if="task.firstBloodOwn" class="task-tile__state task-tile__state--first-blood">
         <DropletIcon aria-hidden="true" data-icon="droplet" class="size-3.5 shrink-0" />
-        First blood
+        {{ t('scoreboard.firstBlood') }}
       </span>
       <span v-else-if="state === 'solved'" class="task-tile__state task-tile__state--solved">
         <CircleCheckIcon aria-hidden="true" class="size-3.5 shrink-0" />
-        Solved
+        {{ t('challenges.solved') }}
       </span>
       <span v-else-if="state === 'pending'" class="task-tile__state">
         <ClockIcon aria-hidden="true" class="size-3.5 shrink-0" />
@@ -85,7 +88,7 @@ const stateLabel = computed(() => {
       </span>
       <span v-else-if="state === 'locked'" class="task-tile__state">
         <LockIcon aria-hidden="true" class="size-3.5 shrink-0" />
-        Locked
+        {{ stateLabel }}
       </span>
     </span>
   </RouterLink>
