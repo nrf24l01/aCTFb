@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { ChevronLeftIcon } from '@lucide/vue'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -33,6 +34,7 @@ import type { AdminBoard, AdminModule, Audience, BoardPermissionsResponse } from
  * contract. Nothing is auto-saved, and a failure keeps the whole draft on
  * screen.
  */
+const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
 
@@ -147,56 +149,56 @@ onMounted(() => {
         class="inline-flex items-center gap-1 text-muted-foreground underline decoration-border underline-offset-4"
       >
         <ChevronLeftIcon aria-hidden="true" class="size-3.5 shrink-0" />
-        {{ board?.name ?? 'Board Studio' }}
+        {{ board?.name ?? t('navigation.boardStudio') }}
       </RouterLink>
     </div>
 
     <LoadingState v-if="loading" :rows="6" />
-    <ErrorAlert v-else-if="error" :error="error" title="Could not load module settings">
-      <Button variant="ghost" class="mt-2" @click="load">Retry</Button>
+    <ErrorAlert v-else-if="error" :error="error" :title="t('studio.pages.moduleEditor.loadFailed')">
+      <Button variant="ghost" class="mt-2" @click="load">{{ t('common.retry') }}</Button>
     </ErrorAlert>
     <EmptyState
       v-else-if="!canAuthor"
-      title="No module authoring access"
-      :description="`Your effective scoped permissions do not include ${isEdit ? 'editing this module' : 'creating modules in this board'}. The backend re-checks every write.`"
+      :title="t('studio.pages.moduleEditor.noAccessTitle')"
+      :description="isEdit ? t('studio.pages.moduleEditor.noAccessBodyEdit') : t('studio.pages.moduleEditor.noAccessBodyCreate')"
     />
     <EmptyState
       v-else-if="isEdit && !module"
-      title="Module not found in this board"
-      description="This board does not include the module in the route. Open the module from Board Studio content."
+      :title="t('studio.pages.moduleEditor.notFoundTitle')"
+      :description="t('studio.pages.moduleEditor.notFoundBody')"
     >
       <Button as-child variant="outline">
-        <RouterLink :to="`/admin/boards/${boardUuid}?section=content`">Open Board Studio content</RouterLink>
+        <RouterLink :to="`/admin/boards/${boardUuid}?section=content`">{{ t('studio.pages.moduleEditor.openContent') }}</RouterLink>
       </Button>
     </EmptyState>
 
     <template v-else>
       <PageHeader
-        :title="isEdit ? 'Edit module' : 'Create module'"
-        :description="`${board?.name ?? 'Board'} · ${isEdit ? (module?.name ?? 'Module') : 'A module has one immutable format.'}`"
+        :title="isEdit ? t('studio.pages.moduleEditor.editTitle') : t('studio.pages.moduleEditor.createTitle')"
+        :description="`${board?.name ?? t('studio.pages.moduleEditor.boardFallback')} · ${isEdit ? (module?.name ?? t('studio.moduleEditor.nameFallback')) : t('studio.pages.moduleEditor.createBody')}`"
       >
         <template #actions>
           <Button as-child variant="outline">
-            <RouterLink :to="backToBoard">Back to content</RouterLink>
+            <RouterLink :to="backToBoard">{{ t('studio.pages.moduleEditor.backToContent') }}</RouterLink>
           </Button>
         </template>
       </PageHeader>
 
       <Alert v-if="saved" class="mb-4 rounded-none border-status-success-border bg-status-success-surface">
-        <AlertTitle>Changes saved</AlertTitle>
-        <AlertDescription>Saved to the server. Task authoring is a separate step in the module.</AlertDescription>
+        <AlertTitle>{{ t('studio.pages.savedTitle') }}</AlertTitle>
+        <AlertDescription>{{ t('studio.pages.moduleEditor.savedBody') }}</AlertDescription>
       </Alert>
-      <ErrorAlert v-if="editor.error.value" :error="editor.error.value" title="Could not save module" class="mb-4" />
+      <ErrorAlert v-if="editor.error.value" :error="editor.error.value" :title="t('studio.pages.moduleEditor.saveFailed')" class="mb-4" />
 
       <form class="authoring-body" novalidate @submit.prevent="save">
         <ModuleEditorFields :editor="editor" :audiences="audiences" />
 
         <div class="mt-6 flex flex-wrap items-center justify-end gap-2 border-t border-border pt-4">
           <Button as-child variant="ghost">
-            <RouterLink :to="backToBoard">Cancel</RouterLink>
+            <RouterLink :to="backToBoard">{{ t('common.cancel') }}</RouterLink>
           </Button>
           <Button type="submit" :disabled="editor.pending.value">
-            {{ editor.pending.value ? 'Saving…' : isEdit ? 'Save changes' : 'Create module' }}
+            {{ editor.pending.value ? t('common.saving') : isEdit ? t('studio.saveChanges') : t('studio.pages.moduleEditor.createTitle') }}
           </Button>
         </div>
       </form>
@@ -204,9 +206,9 @@ onMounted(() => {
 
     <ConfirmDialog
       :open="guard.discardOpen.value"
-      title="Discard module changes?"
-      description="Your unsaved edits will be lost. This cannot be undone."
-      confirm-label="Discard changes"
+      :title="t('studio.pages.moduleEditor.discardTitle')"
+      :description="t('studio.pages.discardBody')"
+      :confirm-label="t('studio.pages.discardConfirm')"
       destructive
       @update:open="(value) => { if (!value) guard.keepEditing() }"
       @confirm="guard.discardAndLeave()"

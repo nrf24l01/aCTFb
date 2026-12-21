@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 import { ChevronLeftIcon } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
@@ -36,6 +37,7 @@ import type {
   IntegrationSummary,
 } from '@/shared/types/api'
 
+const { t } = useI18n()
 const route = useRoute()
 const templateUuid = computed(() => String(route.params.templateUuid))
 
@@ -219,7 +221,7 @@ async function saveDraft(): Promise<boolean> {
     draft.value = saved
     savedSnapshot.value = { yaml: saved.manifestYaml, files: JSON.stringify(saved.files) }
     if (!unchanged) {
-      actionError.value = new Error('Save your latest changes before validating, previewing or publishing.')
+      actionError.value = new Error(t('admin.templateEditor.saveLatest'))
       return false
     }
     files.value = [...saved.files]
@@ -291,7 +293,7 @@ async function addFiles(event: Event) {
   if (selected.length === 0) return
   actionError.value = null
   if (files.value.length + selected.length > 256) {
-    actionError.value = new Error('At most 256 package files are allowed.')
+    actionError.value = new Error(t('admin.templateEditor.tooManyFiles'))
     return
   }
   for (const file of selected) {
@@ -365,9 +367,9 @@ watch(templateUuid, () => { void load() }, { immediate: true })
   <PageContainer>
     <ConfirmDialog
       :open="guard.discardOpen.value"
-      title="Discard template changes?"
-      description="Your unsaved manifest and package changes will be lost."
-      confirm-label="Discard changes"
+      :title="t('admin.templateEditor.discardTitle')"
+      :description="t('admin.templateEditor.discardBody')"
+      :confirm-label="t('studio.pages.discardConfirm')"
       destructive
       @update:open="(open) => { if (!open) guard.keepEditing() }"
       @confirm="guard.discardAndLeave"
@@ -378,20 +380,20 @@ watch(templateUuid, () => { void load() }, { immediate: true })
         class="inline-flex items-center gap-1 text-muted-foreground underline decoration-border underline-offset-4"
       >
         <ChevronLeftIcon aria-hidden="true" class="size-3.5 shrink-0" />
-        Templates
+        {{ t('navigation.templates') }}
       </RouterLink>
     </div>
 
-    <PageHeader :title="template?.name ?? 'Template'">
+    <PageHeader :title="template?.name ?? t('admin.templateEditor.templateFallback')">
       <template #description>
         <span class="font-mono">{{ template?.slug ?? templateUuid }}</span>
-        <span v-if="dirty" class="ml-2 text-status-attention-ink">Unsaved changes</span>
+        <span v-if="dirty" class="ml-2 text-status-attention-ink">{{ t('admin.templateEditor.unsaved') }}</span>
       </template>
       <template #actions>
-        <Button variant="outline" :disabled="busy || loading || Boolean(error)" @click="saveDraft">Save draft</Button>
-        <Button variant="outline" :disabled="busy || loading || Boolean(error)" @click="validate">Validate</Button>
-        <Button variant="outline" :disabled="busy || loading || Boolean(error)" @click="runPreview">Preview plan</Button>
-        <Button :disabled="busy || loading || Boolean(error)" @click="publishOpen = true">Publish</Button>
+        <Button variant="outline" :disabled="busy || loading || Boolean(error)" @click="saveDraft">{{ t('studio.saveDraft') }}</Button>
+        <Button variant="outline" :disabled="busy || loading || Boolean(error)" @click="validate">{{ t('admin.templateEditor.validate') }}</Button>
+        <Button variant="outline" :disabled="busy || loading || Boolean(error)" @click="runPreview">{{ t('admin.templateEditor.previewPlan') }}</Button>
+        <Button :disabled="busy || loading || Boolean(error)" @click="publishOpen = true">{{ t('admin.templateEditor.publish') }}</Button>
       </template>
     </PageHeader>
 
@@ -399,19 +401,19 @@ watch(templateUuid, () => { void load() }, { immediate: true })
     <OperatorLoadFailure
       v-else-if="error"
       :error="error"
-      feature="deployment template authoring"
-      title="Could not load template"
-      disabled-title="Template authoring is disabled"
+      :feature="t('admin.templateEditor.feature')"
+      :title="t('admin.templateEditor.loadFailed')"
+      :disabled-title="t('admin.templateEditor.disabledTitle')"
     >
-      <Button variant="ghost" class="mt-2" @click="load">Retry</Button>
+      <Button variant="ghost" class="mt-2" @click="load">{{ t('common.retry') }}</Button>
     </OperatorLoadFailure>
 
     <div v-else class="space-y-6">
-      <ErrorAlert v-if="actionError" :error="actionError" title="Template action failed" />
+      <ErrorAlert v-if="actionError" :error="actionError" :title="t('admin.templateEditor.actionFailed')" />
 
       <AdminSection
-        title="Manifest YAML"
-        description="One draft manifest. Saving keeps the draft; validating or previewing never publishes and never applies anything."
+        :title="t('admin.templateEditor.manifest')"
+        :description="t('admin.templateEditor.manifestBody')"
       >
         <div class="relative min-w-0 border border-input pl-12">
           <pre
@@ -425,7 +427,7 @@ watch(templateUuid, () => { void load() }, { immediate: true })
             rows="18"
             wrap="off"
             class="field-sizing-fixed rounded-none border-0 font-mono text-sm leading-5"
-            aria-label="Template manifest YAML"
+            :aria-label="t('admin.templateEditor.manifestLabel')"
             spellcheck="false"
             @scroll="syncYamlScroll"
           />
@@ -433,16 +435,16 @@ watch(templateUuid, () => { void load() }, { immediate: true })
       </AdminSection>
 
       <AdminSection
-        title="Package files"
-        description="Bounded relative paths only: no traversal, symlink or arbitrary upload. Files belong to the draft, not to a published version."
+        :title="t('admin.templateEditor.packageFiles')"
+        :description="t('admin.templateEditor.packageFilesBody')"
       >
         <template #actions>
-          <Input :key="fileInputKey" type="file" multiple class="max-w-sm" aria-label="Add package files" @change="addFiles" />
+          <Input :key="fileInputKey" type="file" multiple class="max-w-sm" :aria-label="t('admin.templateEditor.addFiles')" @change="addFiles" />
         </template>
         <EmptyState
           v-if="files.length === 0"
-          title="No package files"
-          description="Add files that the bounded manifest references."
+          :title="t('admin.templateEditor.noFiles')"
+          :description="t('admin.templateEditor.noFilesBody')"
         />
         <div v-else class="space-y-2">
           <div
@@ -450,10 +452,10 @@ watch(templateUuid, () => { void load() }, { immediate: true })
             :key="index"
             class="flex flex-wrap items-center gap-2 border border-border px-3 py-2"
           >
-            <Input v-model="file.path" class="min-w-0 flex-1" aria-label="Package file path" />
-            <span class="text-xs text-muted-foreground">{{ file.contentBase64.length }} base64 bytes</span>
+            <Input v-model="file.path" class="min-w-0 flex-1" :aria-label="t('admin.templateEditor.filePathLabel')" />
+            <span class="text-xs text-muted-foreground">{{ t('admin.templateEditor.base64Bytes', { count: file.contentBase64.length }) }}</span>
             <Button variant="ghost" size="sm" class="text-destructive" @click="removeFile(index)">
-              Remove
+              {{ t('admin.groupsPage.remove') }}
             </Button>
           </div>
         </div>
@@ -461,10 +463,10 @@ watch(templateUuid, () => { void load() }, { immediate: true })
 
       <AdminSection
         v-if="validation"
-        :title="validation.valid ? 'Manifest diagnostics: valid' : 'Manifest diagnostics: invalid'"
-        description="Diagnostics come from the backend validator for the saved draft."
+        :title="validation.valid ? t('admin.templateEditor.diagnosticsValid') : t('admin.templateEditor.diagnosticsInvalid')"
+        :description="t('admin.templateEditor.diagnosticsBody')"
       >
-        <p v-if="validation.findings.length === 0" class="text-sm text-muted-foreground">No findings.</p>
+        <p v-if="validation.findings.length === 0" class="text-sm text-muted-foreground">{{ t('admin.pluginInstall.noFindings') }}</p>
         <ul v-else class="space-y-2">
           <li
             v-for="(finding, index) in validation.findings"
@@ -483,23 +485,23 @@ watch(templateUuid, () => { void load() }, { immediate: true })
 
       <AdminSection
         v-if="preview"
-        title="Preview plan (not applied)"
-        description="Redacted node and endpoint plan. Preview never creates a runtime instance or binds an allowlist."
+        :title="t('admin.templateEditor.previewTitle')"
+        :description="t('admin.templateEditor.previewBody')"
       >
         <div class="grid gap-4 md:grid-cols-2">
           <div>
-            <p class="mb-2 text-sm font-semibold">Nodes</p>
-            <p v-if="preview.nodes.length === 0" class="text-sm text-muted-foreground">No nodes planned.</p>
+            <p class="mb-2 text-sm font-semibold">{{ t('admin.templateEditor.nodes') }}</p>
+            <p v-if="preview.nodes.length === 0" class="text-sm text-muted-foreground">{{ t('admin.templateEditor.noNodes') }}</p>
             <ul v-else class="space-y-1 text-sm">
               <li v-for="node in preview.nodes" :key="node.key" class="break-words">
-                <span class="font-mono">{{ node.key }}</span> · {{ node.name }} · kind {{ node.kind }} ·
+                <span class="font-mono">{{ node.key }}</span> · {{ node.name }} · {{ t('admin.instancesPage.kind', { kind: node.kind }) }} ·
                 {{ node.action }}
               </li>
             </ul>
           </div>
           <div>
-            <p class="mb-2 text-sm font-semibold">Endpoints</p>
-            <p v-if="preview.endpoints.length === 0" class="text-sm text-muted-foreground">No endpoints planned.</p>
+            <p class="mb-2 text-sm font-semibold">{{ t('admin.templateEditor.endpoints') }}</p>
+            <p v-if="preview.endpoints.length === 0" class="text-sm text-muted-foreground">{{ t('admin.templateEditor.noEndpoints') }}</p>
             <ul v-else class="space-y-1 text-sm">
               <li
                 v-for="endpoint in preview.endpoints"
@@ -546,19 +548,19 @@ watch(templateUuid, () => { void load() }, { immediate: true })
     <Dialog v-model:open="publishOpen">
       <DialogContent class="rounded-none border-border bg-background">
         <DialogHeader>
-          <DialogTitle>Publish immutable version</DialogTitle>
+          <DialogTitle>{{ t('admin.templateEditor.publishTitle') }}</DialogTitle>
           <DialogDescription>
-            The saved draft becomes an immutable, digested version. It cannot be edited or deleted afterwards.
+            {{ t('admin.templateEditor.publishBody') }}
           </DialogDescription>
         </DialogHeader>
         <form class="space-y-4" novalidate @submit.prevent="publish">
-          <FormField label="Version note" for-id="version-note" hint="1–2000 characters.">
+          <FormField :label="t('admin.templateEditor.versionNote')" for-id="version-note" :hint="t('admin.templateEditor.versionNoteHint')">
             <Textarea id="version-note" v-model="versionNote" rows="3" maxlength="2000" />
           </FormField>
           <DialogFooter>
-            <Button type="button" variant="ghost" :disabled="busy" @click="publishOpen = false">Cancel</Button>
+            <Button type="button" variant="ghost" :disabled="busy" @click="publishOpen = false">{{ t('common.cancel') }}</Button>
             <Button type="submit" :disabled="busy || !versionNote.trim()">
-              {{ busy ? 'Publishing…' : 'Publish' }}
+              {{ busy ? t('studio.boardPage.publishing') : t('admin.templateEditor.publish') }}
             </Button>
           </DialogFooter>
         </form>
@@ -567,9 +569,9 @@ watch(templateUuid, () => { void load() }, { immediate: true })
 
     <ConfirmDialog
       :open="Boolean(revokeTarget)"
-      title="Revoke allowlist"
-      :description="`Revoke the allowlist for ${revokeTarget?.templateVersionUuid ?? 'this version'}? Boards using it can no longer bind that version to the integration.`"
-      confirm-label="Revoke allowlist"
+      :title="t('admin.templateEditor.revokeTitle')"
+      :description="t('admin.templateEditor.revokeBody', { version: revokeTarget?.templateVersionUuid ?? t('admin.templateEditor.thisVersion') })"
+      :confirm-label="t('admin.templateEditor.revokeConfirm')"
       destructive
       @update:open="(open) => { if (!open) revokeTarget = null }"
       @confirm="revokeAllowlist"

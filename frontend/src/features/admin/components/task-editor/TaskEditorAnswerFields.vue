@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { Textarea } from '@/components/ui/textarea'
 import FormField from '@/components/layout/FormField.vue'
 import type { TaskEditor } from './useTaskEditorForm'
@@ -10,18 +11,20 @@ import type { TaskEditor } from './useTaskEditorForm'
  */
 const props = defineProps<{ editor: TaskEditor }>()
 
+const { t } = useI18n()
+
 const hint = computed(() => {
-  if (!props.editor.isEdit.value) return 'One answer per line. Never returned by the API.'
+  if (!props.editor.isEdit.value) return t('studio.taskEditor.answersHintCreate')
   const configuration = props.editor.task.value?.answerConfiguration
   const configured = configuration?.configured ? configuration.acceptedAnswersCount : 0
-  return `Write-only. ${configured} configured. Leave blank to keep them.`
+  return t('studio.taskEditor.answersHintEdit', { count: configured })
 })
 </script>
 
 <template>
   <FormField
     v-if="editor.form.type === 'FLAG'"
-    label="Accepted answers"
+    :label="t('studio.taskEditor.acceptedAnswers')"
     for-id="task-answers"
     :error="editor.problems.value.answers"
     :hint="hint"

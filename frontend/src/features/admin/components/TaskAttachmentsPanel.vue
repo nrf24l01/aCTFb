@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import EmptyState from '@/components/layout/EmptyState.vue'
@@ -9,6 +10,7 @@ import ConfirmDialog from '@/components/layout/ConfirmDialog.vue'
 import { boardsApi } from '@/features/boards/api/boards'
 import { filesApi } from '@/features/files/api'
 import { hashAndUploadFile } from '@/features/files/draft'
+import { statusLabel } from '@/shared/lib/status'
 import type { AdminTask, FileRef, PendingFile } from '@/shared/types/api'
 
 const props = defineProps<{
@@ -18,6 +20,8 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{ (event: 'changed'): void }>()
+
+const { t } = useI18n()
 
 const files = ref<FileRef[]>([...props.task.attachments])
 const uploading = ref(false)
@@ -45,7 +49,7 @@ async function onFiles(event: Event) {
   status.value = null
   try {
     for (const file of selected) {
-      if (file.size < 1 || file.size > 1_073_741_824) throw new Error('Task attachment size must be 1..1073741824 bytes.')
+      if (file.size < 1 || file.size > 1_073_741_824) throw new Error(t('studio.attachments.sizeInvalid'))
       const pending: PendingFile = await hashAndUploadFile(
         file,
         (request) =>
@@ -58,9 +62,13 @@ async function onFiles(event: Event) {
             fileUuid,
           ),
       )
-      status.value = `Uploaded ${pending.filename}; status ${pending.status}.`
+      status.value = t('studio.attachments.uploaded', { name: pending.filename, status: statusLabel(pending.status) })
       if (pending.status === 'REJECTED') {
-        error.value = new Error(`Rejected: ${pending.rejectionCode ?? 'server rejected the file'}`)
+        error.value = new Error(
+          t('studio.attachments.rejected', {
+            reason: pending.rejectionCode ?? t('studio.attachments.rejectedFallback'),
+          }),
+        )
         break
       }
       // The task attachment endpoint has no per-file status GET. Poll the
@@ -69,7 +77,7 @@ async function onFiles(event: Event) {
         await new Promise((resolve) => setTimeout(resolve, 1500))
         await refresh()
         if (files.value.some((item) => item.uuid === pending.uuid)) {
-          status.value = `Attachment ${pending.filename} is ready.`
+          status.value = t('studio.attachments.ready', { name: pending.filename })
           break
         }
       }
@@ -121,22 +129,22 @@ async function remove() {
   <section class="space-y-3 border border-border p-4" aria-labelledby="task-attachments-heading">
     <div>
       <h2 id="task-attachments-heading" class="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
-        Task attachments
+        {{ t('studio.fileAttachments') }}
       </h2>
       <p class="mt-1 text-xs text-muted-foreground">
-        Task-scoped presigned pipeline only; there is no generic task upload. Files are attached only after scanning.
+        {{ t('studio.attachments.intro') }}
       </p>
     </div>
-    <ErrorAlert v-if="error" :error="error" title="Attachment upload failed" />
+    <ErrorAlert v-if="error" :error="error" :title="t('studio.uploadFailed')" />
     <p v-if="status" class="text-xs text-muted-foreground">{{ status }}</p>
     <LoadingState v-if="uploading" :rows="1" />
-    <EmptyState v-if="files.length === 0" title="No attachments" description="Upload task-provided files for participants." />
+    <EmptyState v-if="files.length === 0" :title="t('studio.attachments.empty')" :description="t('studio.attachments.emptyBody')" />
     <div v-else class="space-y-2">
       <div v-for="file in files" :key="file.uuid" class="flex flex-wrap items-center justify-between gap-2 border border-border px-3 py-2 text-sm">
-        <span>{{ file.filename }} · {{ file.size }} bytes · {{ file.contentType }}</span>
+        <span>{{ file.filename }} · {{ t('studio.attachments.bytes', { size: file.size }) }} · {{ file.contentType }}</span>
         <div class="flex gap-1">
-          <Button variant="outline" size="sm" @click="download(file)">Download</Button>
-          <Button variant="destructive" size="sm" @click="deleteTarget = file">Delete</Button>
+          <Button variant="outline" size="sm" @click="download(file)">{{ t('common.download') }}</Button>
+          <Button variant="destructive" size="sm" @click="deleteTarget = file">{{ t('common.delete') }}</Button>
         </div>
       </div>
     </div>
@@ -145,14 +153,14 @@ async function remove() {
       type="file"
       multiple
       :disabled="uploading"
-      aria-label="Choose task attachments"
+      :aria-label="t('studio.attachments.choose')"
       @change="onFiles"
     />
     <ConfirmDialog
       :open="Boolean(deleteTarget)"
-      title="Delete task attachment"
-      description="The backend detaches the file and schedules deletion when safe. This cannot be undone."
-      confirm-label="Delete attachment"
+      :title="t('studio.attachments.deleteTitle')"
+      :description="t('studio.attachments.deleteBody')"
+      :confirm-label="t('studio.attachments.deleteConfirm')"
       destructive
       :pending="deleting"
       @update:open="(open) => { if (!open) deleteTarget = null }"

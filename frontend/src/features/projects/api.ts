@@ -1,5 +1,6 @@
 import { apiGet, apiPost, apiPut, getAccessToken } from '@/shared/api/client'
 import { pageQuery, withQuery } from '@/shared/api/query'
+import { translate } from '@/shared/i18n'
 import type {
   PackageClassification,
   Project,
@@ -90,7 +91,7 @@ export const projectsApi = {
     })
     if (!response.ok) {
       const detail = await response.text().catch(() => '')
-      throw new Error(detail || `Import analyze failed with HTTP ${response.status}`)
+      throw new Error(detail || translate('admin.import.httpFailed', { status: response.status }))
     }
     return (await response.json()) as PackageClassification
   },

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -15,6 +16,8 @@ import { teamsApi } from '@/features/teams/api'
 import type { Team, UserDirectoryEntry } from '@/shared/types/api'
 
 const props = defineProps<{ boardUuid: string }>()
+
+const { t } = useI18n()
 
 const items = ref<Team[]>([])
 const loading = ref(true)
@@ -104,7 +107,7 @@ function openMember(team: Team) {
 
 async function addMember() {
   if (!memberTeam.value) return
-  memberProblem.value = memberUuid.value ? undefined : 'Choose a participant.'
+  memberProblem.value = memberUuid.value ? undefined : t('admin.teams.chooseParticipant')
   if (memberProblem.value) return
   memberPending.value = true
   try {
@@ -120,7 +123,7 @@ async function addMember() {
 
 async function removeMember() {
   if (!memberTeam.value) return
-  memberProblem.value = memberUuid.value ? undefined : 'Choose a member.'
+  memberProblem.value = memberUuid.value ? undefined : t('admin.teams.chooseMember')
   if (memberProblem.value) return
   memberPending.value = true
   try {
@@ -141,25 +144,25 @@ void load()
   <section class="border border-border" aria-labelledby="admin-teams-heading">
     <div class="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3">
       <div>
-        <h2 id="admin-teams-heading" class="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Teams</h2>
-        <p class="mt-1 text-xs text-muted-foreground">Staff team management. Captain identity is the returned captainUuid, never inferred from user permissions.</p>
+        <h2 id="admin-teams-heading" class="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">{{ t('boards.staff.tabTeams') }}</h2>
+        <p class="mt-1 text-xs text-muted-foreground">{{ t('admin.teams.intro') }}</p>
       </div>
       <div class="flex gap-2">
-        <Button variant="outline" size="sm" :disabled="loading" @click="load">Refresh</Button>
-        <Button size="sm" @click="openCreate">Create team</Button>
+        <Button variant="outline" size="sm" :disabled="loading" @click="load">{{ t('common.refresh') }}</Button>
+        <Button size="sm" @click="openCreate">{{ t('admin.teams.create') }}</Button>
       </div>
     </div>
     <div class="space-y-3 px-4 py-4">
-      <ErrorAlert v-if="error" :error="error" title="Team request failed" />
+      <ErrorAlert v-if="error" :error="error" :title="t('admin.teams.failed')" />
       <LoadingState v-if="loading" :rows="2" />
-      <EmptyState v-else-if="items.length === 0" title="No teams" description="Create a team, then add board participants by name." />
+      <EmptyState v-else-if="items.length === 0" :title="t('admin.teams.empty')" :description="t('admin.teams.emptyBody')" />
       <div v-else class="overflow-x-auto border border-border">
         <Table>
           <TableHeader>
             <TableRow class="border-border hover:bg-transparent">
-              <TableHead>Team</TableHead>
-              <TableHead>Members</TableHead>
-              <TableHead class="text-right">Actions</TableHead>
+              <TableHead>{{ t('admin.teams.team') }}</TableHead>
+              <TableHead>{{ t('admin.teams.members') }}</TableHead>
+              <TableHead class="text-right">{{ t('admin.actions') }}</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -173,9 +176,9 @@ void load()
               <TableCell>{{ team.membersCount }}/{{ team.maxMembers }}</TableCell>
               <TableCell class="text-right">
                 <div class="flex justify-end gap-1">
-                  <Button variant="outline" size="sm" @click="openMember(team)">Members</Button>
-                  <Button variant="outline" size="sm" @click="openEdit(team)">Rename</Button>
-                  <Button variant="destructive" size="sm" @click="deleteTarget = team">Delete</Button>
+                  <Button variant="outline" size="sm" @click="openMember(team)">{{ t('admin.teams.members') }}</Button>
+                  <Button variant="outline" size="sm" @click="openEdit(team)">{{ t('admin.teams.rename') }}</Button>
+                  <Button variant="destructive" size="sm" @click="deleteTarget = team">{{ t('common.delete') }}</Button>
                 </div>
               </TableCell>
             </TableRow>
@@ -187,16 +190,16 @@ void load()
     <Dialog v-model:open="createOpen">
       <DialogContent class="rounded-none border-border bg-black">
         <DialogHeader>
-          <DialogTitle>{{ editTarget ? 'Rename team' : 'Create team' }}</DialogTitle>
-          <DialogDescription>The captain must already be a board participant.</DialogDescription>
+          <DialogTitle>{{ editTarget ? t('admin.teams.renameTitle') : t('admin.teams.create') }}</DialogTitle>
+          <DialogDescription>{{ t('admin.teams.dialogBody') }}</DialogDescription>
         </DialogHeader>
         <form class="space-y-4" novalidate @submit.prevent="save">
-          <FormField label="Team name" for-id="admin-team-name">
+          <FormField :label="t('admin.teams.teamName')" for-id="admin-team-name">
             <Input id="admin-team-name" v-model="name" />
           </FormField>
           <DialogFooter>
-            <Button type="button" variant="ghost" @click="createOpen = false">Cancel</Button>
-            <Button type="submit" :disabled="pending || !name.trim()">{{ pending ? 'Saving…' : 'Save' }}</Button>
+            <Button type="button" variant="ghost" @click="createOpen = false">{{ t('common.cancel') }}</Button>
+            <Button type="submit" :disabled="pending || !name.trim()">{{ pending ? t('common.saving') : t('common.save') }}</Button>
           </DialogFooter>
         </form>
       </DialogContent>
@@ -205,22 +208,22 @@ void load()
     <Dialog :open="Boolean(memberTeam)" @update:open="(open) => { if (!open) memberTeam = null }">
       <DialogContent class="rounded-none border-border bg-black">
         <DialogHeader>
-          <DialogTitle>{{ memberTeam?.name }} members</DialogTitle>
-          <DialogDescription>Search board users, then add or remove the selected participant.</DialogDescription>
+          <DialogTitle>{{ t('admin.teams.membersTitle', { name: memberTeam?.name }) }}</DialogTitle>
+          <DialogDescription>{{ t('admin.teams.membersBody') }}</DialogDescription>
         </DialogHeader>
         <form class="space-y-4" novalidate @submit.prevent="addMember">
           <UserPicker
-            label="Participant"
+            :label="t('admin.teams.participant')"
             :search="searchUsers"
-            placeholder="Search by username, email or UUID"
+            :placeholder="t('admin.picker.userPlaceholder')"
             @select="selectMember"
           />
-          <p v-if="memberName" class="text-xs text-muted-foreground">Selected: {{ memberName }}</p>
+          <p v-if="memberName" class="text-xs text-muted-foreground">{{ t('boards.grant.selected', { name: memberName }) }}</p>
           <p v-if="memberProblem" class="text-xs text-love">{{ memberProblem }}</p>
           <DialogFooter>
-            <Button type="button" variant="ghost" @click="memberTeam = null">Cancel</Button>
-            <Button type="submit" variant="outline" :disabled="memberPending">Add</Button>
-            <Button type="button" variant="destructive" :disabled="memberPending" @click="removeMember">Remove</Button>
+            <Button type="button" variant="ghost" @click="memberTeam = null">{{ t('common.cancel') }}</Button>
+            <Button type="submit" variant="outline" :disabled="memberPending">{{ t('admin.teams.add') }}</Button>
+            <Button type="button" variant="destructive" :disabled="memberPending" @click="removeMember">{{ t('admin.teams.remove') }}</Button>
           </DialogFooter>
         </form>
       </DialogContent>
@@ -228,9 +231,9 @@ void load()
 
     <ConfirmDialog
       :open="Boolean(deleteTarget)"
-      title="Delete team"
-      description="The backend refuses when the team is not empty or still has scored participation."
-      confirm-label="Delete team"
+      :title="t('admin.teams.deleteTitle')"
+      :description="t('admin.teams.deleteBody')"
+      :confirm-label="t('admin.teams.deleteConfirm')"
       destructive
       :pending="deleting"
       @update:open="(open) => { if (!open) deleteTarget = null }"

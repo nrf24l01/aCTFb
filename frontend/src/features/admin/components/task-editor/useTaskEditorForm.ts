@@ -16,6 +16,7 @@ import {
   type TemplateParameterField,
 } from '@/features/admin/taskParameters'
 import { isApiError } from '@/shared/api/errors'
+import { translate } from '@/shared/i18n'
 import { DESCRIPTION_MAX_CHARACTERS, descriptionPlaceholderWarning, validateDescriptionLength } from '@/shared/lib/text'
 import type {
   AdminTask,
@@ -202,13 +203,17 @@ export function useTaskEditorForm(context: TaskEditorContext) {
     return `${minutes} min`
   }
 
-  const inheritedSummary = computed(
-    () =>
-      `Module defaults: ${formatDuration(moduleDefaultSeconds.value)} initial, ` +
-      `${formatDuration(moduleMaxSeconds.value)} maximum total, ` +
-      (moduleExtension.value.enabled
-        ? `+${formatDuration(moduleExtension.value.seconds)} × ${moduleExtension.value.maxCount} extensions.`
-        : 'extensions disabled.'),
+  const inheritedSummary = computed(() =>
+    translate('studio.taskEditor.inheritedSummary', {
+      initial: formatDuration(moduleDefaultSeconds.value),
+      max: formatDuration(moduleMaxSeconds.value),
+      extensions: moduleExtension.value.enabled
+        ? translate('studio.taskEditor.extensionsOn', {
+            step: formatDuration(moduleExtension.value.seconds),
+            count: moduleExtension.value.maxCount,
+          })
+        : translate('studio.taskEditor.extensionsOff'),
+    }),
   )
 
   /** Dirty-check snapshot. Includes secrets; never persisted or logged. */
@@ -296,18 +301,18 @@ export function useTaskEditorForm(context: TaskEditorContext) {
     if (form.type === 'FLAG') return undefined
     if (form.choice === 'TEXT' || form.choice === 'BOTH' || form.choice === 'EITHER') {
       if (form.textMinLength < 0 || form.textMaxLength < 1 || form.textMaxLength > 1_000_000) {
-        return 'Text bounds must be within 0..1000000 and max must be at least 1.'
+        return translate('studio.taskEditor.policyTextBounds')
       }
-      if (form.textMaxLength < form.textMinLength) return 'Text max length must be at least the minimum.'
+      if (form.textMaxLength < form.textMinLength) return translate('studio.taskEditor.policyTextMax')
     }
     if (form.choice === 'FILES' || form.choice === 'BOTH' || form.choice === 'EITHER') {
       if (form.filesMinCount < 0 || form.filesMaxCount < 1 || form.filesMaxCount < form.filesMinCount) {
-        return 'File count bounds must be valid (max >= min >= 0).'
+        return translate('studio.taskEditor.policyFileCount')
       }
       if (form.filesMaxSizeMiB < 1 || form.filesMaxSizeMiB > 1024) {
-        return 'File size limit must be between 1 and 1024 MiB.'
+        return translate('studio.taskEditor.policyFileSize')
       }
-      if (parseContentTypes().length === 0) return 'Add at least one allowed content type.'
+      if (parseContentTypes().length === 0) return translate('studio.taskEditor.policyContentType')
     }
     return undefined
   }
@@ -378,12 +383,14 @@ export function useTaskEditorForm(context: TaskEditorContext) {
   function instanceProblem(): string | undefined {
     if (!needsInstance.value) return undefined
     if (!isEdit.value) {
-      if (!form.deploymentTemplateUuid) return 'Choose an approved template version.'
-      if (!Number.isInteger(form.templateVersion) || form.templateVersion < 1) return 'Choose a valid template version.'
+      if (!form.deploymentTemplateUuid) return translate('studio.taskEditor.chooseTemplate')
+      if (!Number.isInteger(form.templateVersion) || form.templateVersion < 1) {
+        return translate('studio.taskEditor.chooseVersionValid')
+      }
       for (const field of parameterFields.value) {
         const value = field.secret ? form.secretParameters[field.key] : form.parameters[field.key]
         if (field.required && !String(value ?? '').trim()) {
-          return `${field.label} is required.`
+          return translate('studio.taskEditor.fieldRequired', { field: field.label })
         }
       }
     }
@@ -391,24 +398,28 @@ export function useTaskEditorForm(context: TaskEditorContext) {
     const initial = inputToSeconds(form.lifetimeInitial)
     const maxTotal = inputToSeconds(form.lifetimeMaxTotal)
     const step = inputToSeconds(form.extendStep)
-    if (!Number.isFinite(initial) || initial < 60) return 'Initial lifetime must be at least 1 minute.'
-    if (!Number.isFinite(maxTotal) || maxTotal < 60) return 'Maximum total lifetime must be at least 1 minute.'
-    if (maxTotal < initial) return 'Maximum total lifetime must be at least the initial lifetime.'
+    if (!Number.isFinite(initial) || initial < 60) return translate('studio.taskEditor.lifetimeInitialMin')
+    if (!Number.isFinite(maxTotal) || maxTotal < 60) return translate('studio.taskEditor.lifetimeMaxMin')
+    if (maxTotal < initial) return translate('studio.taskEditor.lifetimeMaxBelowInitial')
     if (maxTotal > moduleMaxSeconds.value) {
-      return `Maximum total lifetime must not exceed the module maximum of ${formatDuration(moduleMaxSeconds.value)}.`
+      return translate('studio.taskEditor.lifetimeMaxAboveModule', {
+        limit: formatDuration(moduleMaxSeconds.value),
+      })
     }
     if (!form.extendEnabled) return undefined
     if (!moduleExtension.value.enabled) {
-      return 'This module disables student extensions; remove the extension override.'
+      return translate('studio.taskEditor.extensionsDisabled')
     }
     if (!Number.isFinite(step) || step < 60 || step > 86400) {
-      return 'One extension step must be between 1 minute and 24 hours.'
+      return translate('studio.taskEditor.extensionStepRange')
     }
     if (!Number.isInteger(form.extendMaxCount) || form.extendMaxCount < 0 || form.extendMaxCount > 100) {
-      return 'Max extensions must be a whole number between 0 and 100.'
+      return translate('studio.taskEditor.extensionCountRange')
     }
     if (form.extendMaxCount > moduleExtension.value.maxCount) {
-      return `Max extensions must not exceed the module maximum of ${moduleExtension.value.maxCount}.`
+      return translate('studio.taskEditor.extensionCountAboveModule', {
+        count: moduleExtension.value.maxCount,
+      })
     }
     return undefined
   }
@@ -444,7 +455,10 @@ export function useTaskEditorForm(context: TaskEditorContext) {
     const answers = form.type === 'FLAG'
       ? (form.acceptedAnswers.trim()
           ? parseAcceptedAnswers(form.acceptedAnswers)
-          : { answers: [], problem: task ? undefined : 'Add at least one accepted answer for a flag task.' })
+          : {
+              answers: [],
+              problem: task ? undefined : translate('studio.taskEditor.answersRequiredCreate'),
+            })
       : { answers: [], problem: undefined }
 
     problems.value = {

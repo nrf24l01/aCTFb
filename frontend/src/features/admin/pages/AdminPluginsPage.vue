@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -28,6 +29,7 @@ import type {
   UserDirectoryEntry,
 } from '@/shared/types/api'
 
+const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const { state } = useSession()
@@ -134,21 +136,21 @@ function togglePermission(value: string) {
 async function install() {
   const current = validation.value
   if (!current?.valid || !current.id) {
-    installError.value = new Error('Validate the exact package first; install cannot approve capabilities it cannot enumerate.')
+    installError.value = new Error(t('admin.pluginsPage.validateFirst'))
     return
   }
   if (packagePath.value.trim() !== validatedPath.value) {
-    installError.value = new Error('The package path changed after validation. Validate it again before installing.')
+    installError.value = new Error(t('admin.pluginsPage.pathChanged'))
     return
   }
   const allCaps = (current.capabilities ?? []).every((capability) => approvedCapabilities.value.includes(capability))
   const allPerms = (current.permissions ?? []).every((permission) => approvedPermissions.value.includes(permission.id))
   if (!allCaps || !allPerms) {
-    installError.value = new Error('Explicitly approve every requested capability and permission.')
+    installError.value = new Error(t('admin.pluginsPage.approveAll'))
     return
   }
   if (current.frontendMode === 'trusted-js' && !approveTrustedJS.value) {
-    installError.value = new Error('Approve the trusted-js risk explicitly; it is not an iframe sandbox.')
+    installError.value = new Error(t('admin.pluginsPage.approveTrustedJS'))
     return
   }
   installing.value = true
@@ -346,16 +348,16 @@ void load()
 
 <template>
   <PageContainer>
-    <PageHeader title="Plugins">
+    <PageHeader :title="t('navigation.plugins')">
       <template #actions>
-        <Button v-if="canInstall" @click="openInstall">Install package</Button>
+        <Button v-if="canInstall" @click="openInstall">{{ t('admin.pluginsPage.installPackage') }}</Button>
       </template>
     </PageHeader>
 
     <EmptyState
       v-if="!isAdmin"
-      title="Administrator access required"
-      description="Plugin installation, enablement and grants are global-admin operations."
+      :title="t('admin.adminOnlyTitle')"
+      :description="t('admin.pluginsPage.adminOnlyBody')"
     />
 
     <template v-else>
@@ -363,27 +365,27 @@ void load()
       <OperatorLoadFailure
         v-else-if="error"
         :error="error"
-        feature="plugins"
-        title="Could not load plugins"
-        disabled-title="Plugin management is disabled"
+        :feature="t('admin.pluginsPage.feature')"
+        :title="t('admin.pluginsPage.loadFailed')"
+        :disabled-title="t('admin.pluginsPage.disabledTitle')"
       >
-        <Button variant="ghost" class="mt-2" @click="load">Retry</Button>
+        <Button variant="ghost" class="mt-2" @click="load">{{ t('common.retry') }}</Button>
       </OperatorLoadFailure>
       <EmptyState
         v-else-if="items.length === 0"
-        title="No plugins"
-        description="Install a validated package from the operator folder. Installation never enables it."
+        :title="t('admin.pluginsPage.empty')"
+        :description="t('admin.pluginsPage.emptyBody')"
       />
 
       <div v-else class="border border-border">
         <Table>
           <TableHeader>
             <TableRow class="border-border hover:bg-transparent">
-              <TableHead>Plugin</TableHead>
-              <TableHead>Status</TableHead>
-              <TableHead>Health</TableHead>
-              <TableHead>Declared access</TableHead>
-              <TableHead class="text-right">Actions</TableHead>
+              <TableHead>{{ t('admin.pluginsPage.plugin') }}</TableHead>
+              <TableHead>{{ t('admin.status') }}</TableHead>
+              <TableHead>{{ t('admin.pluginsPage.health') }}</TableHead>
+              <TableHead>{{ t('admin.pluginsPage.declaredAccess') }}</TableHead>
+              <TableHead class="text-right">{{ t('admin.actions') }}</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -396,7 +398,7 @@ void load()
               <TableCell class="min-w-0">
                 <span class="font-medium">{{ plugin.name }}</span>
                 <span class="block break-all font-mono text-xs text-muted-foreground">
-                  {{ plugin.id }} · v{{ plugin.version }} · API {{ plugin.apiVersion }}
+                  {{ t('admin.pluginsPage.meta', { id: plugin.id, version: plugin.version, apiVersion: plugin.apiVersion }) }}
                 </span>
               </TableCell>
               <TableCell><StatusBadge :status="plugin.status" /></TableCell>
@@ -407,16 +409,16 @@ void load()
                 </span>
               </TableCell>
               <TableCell class="text-xs">
-                {{ plugin.capabilities.length }} capability(ies) · {{ plugin.permissions.length }} permission(s)
+                {{ t('admin.pluginsPage.accessSummary', { capabilities: plugin.capabilities.length, permissions: plugin.permissions.length }) }}
               </TableCell>
               <TableCell class="text-right">
                 <Button
                   variant="outline"
                   size="sm"
-                  :aria-label="`Manage ${plugin.name}`"
+                  :aria-label="t('admin.pluginsPage.manageFor', { name: plugin.name })"
                   @click="selectPlugin(plugin)"
                 >
-                  Manage
+                  {{ t('admin.pluginsPage.manage') }}
                 </Button>
               </TableCell>
             </TableRow>
@@ -424,7 +426,7 @@ void load()
         </Table>
       </div>
 
-      <ErrorAlert v-if="actionError && !selected" :error="actionError" title="Could not open plugin" class="mt-4" />
+      <ErrorAlert v-if="actionError && !selected" :error="actionError" :title="t('admin.pluginsPage.openFailed')" class="mt-4" />
 
       <PluginDetailPanel
         v-if="selected"
@@ -453,9 +455,9 @@ void load()
     <Dialog v-model:open="installOpen">
       <DialogContent class="max-h-[90dvh] overflow-y-auto rounded-none border-border bg-background sm:max-w-xl">
         <DialogHeader>
-          <DialogTitle>Install a local package</DialogTitle>
+          <DialogTitle>{{ t('admin.pluginsPage.installTitle') }}</DialogTitle>
           <DialogDescription>
-            Validation is server-side. Install never enables the plugin and never runs package code in this page.
+            {{ t('admin.pluginsPage.installBody') }}
           </DialogDescription>
         </DialogHeader>
         <PluginInstallPanel
@@ -475,7 +477,7 @@ void load()
           @install="install"
         />
         <DialogFooter>
-          <Button type="button" variant="ghost" :disabled="installing" @click="installOpen = false">Close</Button>
+          <Button type="button" variant="ghost" :disabled="installing" @click="installOpen = false">{{ t('common.close') }}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -483,27 +485,26 @@ void load()
     <Dialog v-model:open="upgradeOpen">
       <DialogContent class="rounded-none border-border bg-background sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>Upgrade {{ selected?.name }}</DialogTitle>
+          <DialogTitle>{{ t('admin.pluginsPage.upgradeTitle', { name: selected?.name }) }}</DialogTitle>
           <DialogDescription>
-            Provide a server-side package path. Upgrade validates before running; installation never executes
-            package code from this page.
+            {{ t('admin.pluginsPage.upgradeBody') }}
           </DialogDescription>
         </DialogHeader>
         <form class="space-y-3" novalidate @submit.prevent="upgrade">
           <label class="space-y-1">
             <span class="block text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
-              Package path
+              {{ t('admin.pluginsPage.packagePath') }}
             </span>
-            <Input v-model="upgradePath" placeholder="hello" autocomplete="off" spellcheck="false" />
+            <Input v-model="upgradePath" :placeholder="t('admin.pluginsPage.packagePathPlaceholder')" autocomplete="off" spellcheck="false" />
           </label>
           <label class="flex items-start gap-2 text-xs">
             <Checkbox :model-value="upgradeTrustedJS" @update:model-value="upgradeTrustedJS = $event === true" />
-            <span>Approve trusted-js risk for this upgrade (only valid when the new manifest requests it).</span>
+            <span>{{ t('admin.pluginsPage.approveTrustedJSCheckbox') }}</span>
           </label>
           <DialogFooter>
-            <Button type="button" variant="ghost" :disabled="busy" @click="upgradeOpen = false">Cancel</Button>
+            <Button type="button" variant="ghost" :disabled="busy" @click="upgradeOpen = false">{{ t('common.cancel') }}</Button>
             <Button type="submit" :disabled="busy || !upgradePath.trim()">
-              {{ busy ? 'Upgrading…' : 'Upgrade' }}
+              {{ busy ? t('admin.pluginsPage.upgrading') : t('admin.pluginsPage.upgrade') }}
             </Button>
           </DialogFooter>
         </form>
@@ -512,9 +513,9 @@ void load()
 
     <ConfirmDialog
       v-model:open="removeOpen"
-      title="Remove plugin"
-      description="Removal is explicit. Disabling preserves plugin data; the backend governs removal retention. This cannot be undone from the UI."
-      confirm-label="Remove plugin"
+      :title="t('admin.pluginsPage.removeTitle')"
+      :description="t('admin.pluginsPage.removeBody')"
+      :confirm-label="t('admin.pluginsPage.removeConfirm')"
       destructive
       :pending="busy"
       @confirm="remove"
@@ -522,9 +523,12 @@ void load()
 
     <ConfirmDialog
       :open="Boolean(revokeTarget)"
-      title="Revoke permission grant"
-      :description="`Revoke ${revokeTarget?.permission ?? 'this permission'} for ${revokeTarget?.userUuid ?? 'this user'}? The plugin loses the capability immediately.`"
-      confirm-label="Revoke grant"
+      :title="t('admin.pluginsPage.revokeTitle')"
+      :description="t('admin.pluginsPage.revokeBody', {
+        permission: revokeTarget?.permission ?? t('admin.pluginsPage.thisPermission'),
+        user: revokeTarget?.userUuid ?? t('admin.pluginsPage.thisUser'),
+      })"
+      :confirm-label="t('admin.pluginsPage.revokeConfirm')"
       destructive
       :pending="grantPending"
       @update:open="(open) => { if (!open) revokeTarget = null }"

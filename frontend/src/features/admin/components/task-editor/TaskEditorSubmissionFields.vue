@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import FormField from '@/components/layout/FormField.vue'
@@ -21,6 +22,8 @@ const props = withDefaults(
   { part: 'all' },
 )
 
+const { t } = useI18n()
+
 const showText = computed(() => props.part !== 'files' && props.editor.form.choice !== 'FILES')
 const showFiles = computed(() => props.part !== 'text' && props.editor.form.choice !== 'TEXT')
 </script>
@@ -29,27 +32,27 @@ const showFiles = computed(() => props.part !== 'text' && props.editor.form.choi
   <template v-if="editor.form.type !== 'FLAG'">
     <FormField
       v-if="part === 'all' || part === 'text'"
-      label="What participants submit"
+      :label="t('studio.taskEditor.whatSubmit')"
       for-id="task-choice"
     >
       <select id="task-choice" v-model="editor.form.choice" class="h-9 w-full border border-border bg-background px-2 text-sm">
-        <option value="TEXT">Text answer</option>
-        <option value="FILES">Files</option>
-        <option value="BOTH">Text and files</option>
-        <option value="EITHER">Text or files</option>
+        <option value="TEXT">{{ t('studio.taskEditor.choiceText') }}</option>
+        <option value="FILES">{{ t('studio.taskEditor.choiceFiles') }}</option>
+        <option value="BOTH">{{ t('studio.taskEditor.choiceBoth') }}</option>
+        <option value="EITHER">{{ t('studio.taskEditor.choiceEither') }}</option>
       </select>
     </FormField>
 
     <template v-if="showText">
       <label class="flex min-h-11 items-center gap-2 text-sm">
         <Checkbox v-model="editor.form.textRequired" />
-        Text is required
+        {{ t('studio.taskEditor.textRequired') }}
       </label>
       <div class="grid gap-3 sm:grid-cols-2">
-        <FormField label="Minimum characters" for-id="task-text-min">
+        <FormField :label="t('studio.taskEditor.textMin')" for-id="task-text-min">
           <Input id="task-text-min" v-model.number="editor.form.textMinLength" type="number" min="0" max="1000000" />
         </FormField>
-        <FormField label="Maximum characters" for-id="task-text-max">
+        <FormField :label="t('studio.taskEditor.textMax')" for-id="task-text-max">
           <Input id="task-text-max" v-model.number="editor.form.textMaxLength" type="number" min="1" max="1000000" />
         </FormField>
       </div>
@@ -58,20 +61,20 @@ const showFiles = computed(() => props.part !== 'text' && props.editor.form.choi
     <template v-if="showFiles">
       <label class="flex min-h-11 items-center gap-2 text-sm">
         <Checkbox v-model="editor.form.filesRequired" />
-        Files are required
+        {{ t('studio.taskEditor.filesRequired') }}
       </label>
       <div class="grid gap-3 sm:grid-cols-2">
-        <FormField label="Minimum files" for-id="task-files-min">
+        <FormField :label="t('studio.taskEditor.filesMin')" for-id="task-files-min">
           <Input id="task-files-min" v-model.number="editor.form.filesMinCount" type="number" min="0" max="100" />
         </FormField>
-        <FormField label="Maximum files" for-id="task-files-max">
+        <FormField :label="t('studio.taskEditor.filesMax')" for-id="task-files-max">
           <Input id="task-files-max" v-model.number="editor.form.filesMaxCount" type="number" min="1" max="100" />
         </FormField>
-        <FormField label="Max size (MiB)" for-id="task-files-size">
+        <FormField :label="t('studio.taskEditor.filesMaxSize')" for-id="task-files-size">
           <Input id="task-files-size" v-model.number="editor.form.filesMaxSizeMiB" type="number" min="1" max="1024" />
         </FormField>
       </div>
-      <FormField label="Allowed content types" for-id="task-files-types" hint="Comma-separated MIME types.">
+      <FormField :label="t('studio.taskEditor.allowedTypes')" for-id="task-files-types" :hint="t('studio.taskEditor.allowedTypesHint')">
         <Input id="task-files-types" v-model="editor.form.filesAllowedContentTypes" />
       </FormField>
     </template>

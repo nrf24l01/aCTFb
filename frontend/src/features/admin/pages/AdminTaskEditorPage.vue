@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { ChevronLeftIcon } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
@@ -37,6 +38,7 @@ import type {
  * instance policy) and, when editing, the real admin task. All write authority
  * stays server-side; the page only hides what live scoped permissions deny.
  */
+const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
 
@@ -86,11 +88,11 @@ const supportsNativeTasks = computed(
 )
 const tabs = computed(() =>
   [
-    { value: 'content', label: 'Content' },
-    { value: 'submission', label: 'Submission' },
-    { value: 'files', label: 'Files' },
-    { value: 'settings', label: 'Settings' },
-    ...(editor.needsInstance.value ? [{ value: 'runtime', label: 'Runtime' }] : []),
+    { value: 'content', label: t('studio.content') },
+    { value: 'submission', label: t('studio.taskEditorPage.tabSubmission') },
+    { value: 'files', label: t('studio.taskEditorPage.tabFiles') },
+    { value: 'settings', label: t('navigation.settings') },
+    ...(editor.needsInstance.value ? [{ value: 'runtime', label: t('studio.runtime.heading') }] : []),
   ],
 )
 
@@ -195,9 +197,12 @@ onMounted(() => {
   <PageContainer>
     <ConfirmDialog
       :open="editor.conversionConfirmOpen.value"
-      :title="`Convert from ${editor.task.value?.type ?? 'the current type'} to ${editor.form.type}?`"
-      description="The answer method changes: existing review history and verdicts are preserved, pending reviews are never discarded, and you can convert back at any time as the rollback path."
-      confirm-label="Convert and save"
+      :title="t('studio.taskEditorPage.conversionTitle', {
+        from: editor.task.value?.type ?? t('studio.taskEditorPage.currentType'),
+        to: editor.form.type,
+      })"
+      :description="t('studio.taskEditorPage.conversionBody')"
+      :confirm-label="t('studio.taskEditorPage.conversionConfirm')"
       destructive
       :pending="editor.pending.value"
       @update:open="(open) => { editor.conversionConfirmOpen.value = open }"
@@ -205,9 +210,9 @@ onMounted(() => {
     />
     <ConfirmDialog
       :open="editor.replacementConfirmOpen.value"
-      title="Replace accepted answers?"
-      description="This replaces all configured accepted answers for this task. Existing answers cannot be recovered from this editor."
-      confirm-label="Replace answers"
+      :title="t('studio.taskEditorPage.replaceTitle')"
+      :description="t('studio.taskEditorPage.replaceBody')"
+      :confirm-label="t('studio.taskEditorPage.replaceConfirm')"
       destructive
       :pending="editor.pending.value"
       @update:open="(open) => { editor.replacementConfirmOpen.value = open }"
@@ -219,55 +224,55 @@ onMounted(() => {
         class="inline-flex items-center gap-1 text-muted-foreground underline decoration-border underline-offset-4"
       >
         <ChevronLeftIcon aria-hidden="true" class="size-3.5 shrink-0" />
-        {{ board?.name ?? 'Board Studio' }}
+        {{ board?.name ?? t('navigation.boardStudio') }}
       </RouterLink>
     </div>
 
     <LoadingState v-if="loading" :rows="6" />
-    <ErrorAlert v-else-if="error" :error="error" title="Could not load the task editor">
-      <Button variant="ghost" class="mt-2" @click="load">Retry</Button>
+    <ErrorAlert v-else-if="error" :error="error" :title="t('studio.taskEditorPage.loadFailed')">
+      <Button variant="ghost" class="mt-2" @click="load">{{ t('common.retry') }}</Button>
     </ErrorAlert>
     <EmptyState
       v-else-if="!canManageTasks"
-      title="No task authoring access"
-      :description="`Your effective scoped permissions do not include managing tasks in this module. The backend re-checks every write.`"
+      :title="t('studio.taskEditorPage.noAccessTitle')"
+      :description="t('studio.taskEditorPage.noAccessBody')"
     />
     <EmptyState
       v-else-if="!module"
-      title="Module not found in this board"
-      description="This board does not include the module in the route. Open the module from Board Studio content."
+      :title="t('studio.pages.moduleEditor.notFoundTitle')"
+      :description="t('studio.pages.moduleEditor.notFoundBody')"
     >
       <Button as-child variant="outline">
-        <RouterLink :to="`/admin/boards/${boardUuid}?section=content`">Open Board Studio content</RouterLink>
+        <RouterLink :to="`/admin/boards/${boardUuid}?section=content`">{{ t('studio.pages.moduleEditor.openContent') }}</RouterLink>
       </Button>
     </EmptyState>
     <EmptyState
       v-else-if="!supportsNativeTasks"
-      title="This module format has its own workspace"
-      description="Pentest, Attack & Defense and extension modules are authored through their own module workspace, not the native task editor."
+      :title="t('studio.taskEditorPage.ownWorkspaceTitle')"
+      :description="t('studio.taskEditorPage.ownWorkspaceBody')"
     >
       <Button as-child variant="outline">
-        <RouterLink :to="backToBoard">Back to content</RouterLink>
+        <RouterLink :to="backToBoard">{{ t('studio.pages.moduleEditor.backToContent') }}</RouterLink>
       </Button>
     </EmptyState>
 
     <template v-else>
       <PageHeader
-        :title="isEdit ? 'Edit task' : 'New task'"
-        :description="`${board?.name ?? 'Board'} · ${module.name}`"
+        :title="isEdit ? t('boards.taskPage.edit') : t('studio.taskEditorPage.createTitle')"
+        :description="`${board?.name ?? t('studio.pages.boardEditor.boardFallback')} · ${module.name}`"
       >
         <template #actions>
           <Button as-child variant="outline">
-            <RouterLink :to="backToBoard">Back to content</RouterLink>
+            <RouterLink :to="backToBoard">{{ t('studio.pages.moduleEditor.backToContent') }}</RouterLink>
           </Button>
         </template>
       </PageHeader>
 
       <Alert v-if="saved" class="mb-4 rounded-none border-status-success-border bg-status-success-surface">
-        <AlertTitle>Changes saved</AlertTitle>
-        <AlertDescription>Saved to the server. Publishing is a separate action in the task list.</AlertDescription>
+        <AlertTitle>{{ t('studio.pages.savedTitle') }}</AlertTitle>
+        <AlertDescription>{{ t('studio.taskEditorPage.savedBody') }}</AlertDescription>
       </Alert>
-      <ErrorAlert v-if="editor.error.value" :error="editor.error.value" title="Could not save task" class="mb-4" />
+      <ErrorAlert v-if="editor.error.value" :error="editor.error.value" :title="t('studio.taskEditorPage.saveFailed')" class="mb-4" />
 
       <form novalidate @submit.prevent="save()">
         <Tabs v-model="activeTab" class="gap-4">
@@ -285,8 +290,7 @@ onMounted(() => {
             <TaskEditorAnswerFields :editor="editor" />
             <TaskEditorSubmissionFields :editor="editor" part="text" />
             <p v-if="editor.form.type === 'FLAG'" class="text-xs text-muted-foreground">
-              Flag answers are checked automatically by the server. Set the visibility in Settings; publishing is a
-              separate action.
+              {{ t('studio.taskEditorPage.flagNote') }}
             </p>
           </TabsContent>
 
@@ -299,7 +303,7 @@ onMounted(() => {
               :task="editor.task.value"
             />
             <p v-else class="text-sm text-muted-foreground">
-              Task attachments are added after the draft is saved. Save the draft first, then attach files here.
+              {{ t('studio.taskEditorPage.attachmentsAfterSave') }}
             </p>
           </TabsContent>
 
@@ -319,10 +323,10 @@ onMounted(() => {
 
         <div class="mt-6 flex flex-wrap items-center justify-end gap-2 border-t border-border pt-4">
           <Button as-child variant="ghost">
-            <RouterLink :to="backToBoard">Cancel</RouterLink>
+            <RouterLink :to="backToBoard">{{ t('common.cancel') }}</RouterLink>
           </Button>
           <Button type="submit" :disabled="editor.pending.value">
-            {{ editor.pending.value ? 'Saving…' : isEdit ? 'Save changes' : 'Save draft' }}
+            {{ editor.pending.value ? t('common.saving') : isEdit ? t('studio.saveChanges') : t('studio.saveDraft') }}
           </Button>
         </div>
       </form>
@@ -330,9 +334,9 @@ onMounted(() => {
 
     <ConfirmDialog
       :open="guard.discardOpen.value"
-      title="Discard task changes?"
-      description="Your unsaved edits, including any typed answers or secrets, will be lost. This cannot be undone."
-      confirm-label="Discard changes"
+      :title="t('studio.discardTitle')"
+      :description="t('studio.discardBody')"
+      :confirm-label="t('studio.discard')"
       destructive
       @update:open="(value) => { if (!value) guard.keepEditing() }"
       @confirm="guard.discardAndLeave()"

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -15,9 +16,10 @@ import AdminSection from '@/features/admin/platform/AdminSection.vue'
 import OperatorLoadFailure from '@/features/admin/platform/OperatorLoadFailure.vue'
 import { instancesApi } from '@/features/instances/api'
 import { useSession } from '@/features/auth/session'
-import { formatDateTime, plural } from '@/shared/lib/format'
+import { formatDateTime } from '@/shared/lib/format'
 import type { Instance } from '@/shared/types/api'
 
+const { t } = useI18n()
 const { state } = useSession()
 const isAdmin = computed(() => state.user?.roles.includes('admin') ?? false)
 const items = ref<Instance[]>([])
@@ -81,7 +83,7 @@ function endpointLines(instance: Instance): number {
 }
 
 function scopeLabel(scope: Instance['scope']): string {
-  return scope === 'TASK' ? 'Task' : 'Pen test'
+  return scope === 'TASK' ? t('admin.instancesPage.scopeTask') : t('admin.instancesPage.scopePentest')
 }
 
 void load()
@@ -89,76 +91,76 @@ void load()
 
 <template>
   <PageContainer>
-    <PageHeader title="Instances" />
+    <PageHeader :title="t('navigation.instances')" />
 
     <EmptyState
       v-if="!isAdmin"
-      title="Administrator access required"
-      description="Runtime inventory is global-admin visible. Provider health is never invented by the UI."
+      :title="t('admin.adminOnlyTitle')"
+      :description="t('admin.instancesPage.adminOnlyBody')"
     />
 
     <template v-else>
       <form
         class="mb-4 grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_10rem_auto] sm:items-end"
-        aria-label="Filter instance inventory"
+        :aria-label="t('admin.instancesPage.filterLabel')"
         @submit.prevent="load"
       >
         <label class="space-y-1">
           <span class="block text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
-            Board UUID
+            {{ t('admin.instancesPage.boardUuid') }}
           </span>
-          <Input v-model="boardUuid" placeholder="All boards" autocomplete="off" spellcheck="false" />
+          <Input v-model="boardUuid" :placeholder="t('admin.instancesPage.allBoards')" autocomplete="off" spellcheck="false" />
         </label>
         <label class="space-y-1">
           <span class="block text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
-            Module UUID
+            {{ t('admin.instancesPage.moduleUuid') }}
           </span>
-          <Input v-model="moduleUuid" placeholder="All modules" autocomplete="off" spellcheck="false" />
+          <Input v-model="moduleUuid" :placeholder="t('admin.instancesPage.allModules')" autocomplete="off" spellcheck="false" />
         </label>
         <label class="space-y-1">
           <span class="block text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
-            Status
+            {{ t('admin.status') }}
           </span>
-          <Input v-model="status" placeholder="Any status" autocomplete="off" spellcheck="false" />
+          <Input v-model="status" :placeholder="t('admin.instancesPage.anyStatus')" autocomplete="off" spellcheck="false" />
         </label>
-        <Button type="submit" variant="outline" :disabled="loading">Filter</Button>
+        <Button type="submit" variant="outline" :disabled="loading">{{ t('admin.instancesPage.filter') }}</Button>
       </form>
 
       <LoadingState v-if="loading && items.length === 0" />
       <OperatorLoadFailure
         v-else-if="error"
         :error="error"
-        feature="runtime instances"
-        title="Could not list instances"
-        disabled-title="Runtime instances are disabled"
+        :feature="t('admin.instancesPage.feature')"
+        :title="t('admin.instancesPage.loadFailed')"
+        :disabled-title="t('admin.instancesPage.disabledTitle')"
       >
-        <Button variant="ghost" class="mt-2" @click="load">Retry</Button>
+        <Button variant="ghost" class="mt-2" @click="load">{{ t('common.retry') }}</Button>
       </OperatorLoadFailure>
       <EmptyState
         v-else-if="items.length === 0"
-        title="No instances"
-        :description="boardUuid || moduleUuid || status ? 'No instance matches this filter.' : 'No backend instance inventory exists yet.'"
+        :title="t('admin.instancesPage.empty')"
+        :description="boardUuid || moduleUuid || status ? t('admin.instancesPage.emptyFiltered') : t('admin.instancesPage.emptyBody')"
       />
       <template v-else>
-        <p class="mb-2 text-xs text-muted-foreground">{{ plural(items.length, 'instance') }}</p>
+        <p class="mb-2 text-xs text-muted-foreground">{{ t('admin.instancesPage.count', { count: items.length }, items.length) }}</p>
         <div class="border border-border">
           <Table>
             <TableHeader>
               <TableRow class="border-border hover:bg-transparent">
-                <TableHead>Instance</TableHead>
-                <TableHead>Scope</TableHead>
-                <TableHead>Board / module</TableHead>
-                <TableHead>Owner</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead>Expires</TableHead>
-                <TableHead class="text-right">Actions</TableHead>
+                <TableHead>{{ t('admin.instancesPage.instance') }}</TableHead>
+                <TableHead>{{ t('admin.instancesPage.scope') }}</TableHead>
+                <TableHead>{{ t('admin.instancesPage.boardModule') }}</TableHead>
+                <TableHead>{{ t('admin.instancesPage.owner') }}</TableHead>
+                <TableHead>{{ t('admin.status') }}</TableHead>
+                <TableHead>{{ t('admin.instancesPage.expires') }}</TableHead>
+                <TableHead class="text-right">{{ t('admin.actions') }}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               <TableRow v-for="instance in items" :key="instance.uuid" class="border-border align-top">
                 <TableCell class="min-w-0">
                   <code class="block break-all font-mono text-xs">{{ instance.uuid }}</code>
-                  <span class="text-xs text-muted-foreground">{{ endpointLines(instance) }} endpoint(s)</span>
+                  <span class="text-xs text-muted-foreground">{{ t('admin.instancesPage.endpoints', { count: endpointLines(instance) }, endpointLines(instance)) }}</span>
                 </TableCell>
                 <TableCell class="text-xs">{{ scopeLabel(instance.scope) }}</TableCell>
                 <TableCell class="min-w-0 text-xs">
@@ -174,8 +176,8 @@ void load()
                   {{ formatDateTime(instance.expiresAt) }}
                 </TableCell>
                 <TableCell class="text-right">
-                  <Button variant="outline" size="sm" :aria-label="`Details for ${instance.uuid}`" @click="open(instance)">
-                    Details
+                  <Button variant="outline" size="sm" :aria-label="t('admin.instancesPage.detailsFor', { uuid: instance.uuid })" @click="open(instance)">
+                    {{ t('admin.instancesPage.details') }}
                   </Button>
                 </TableCell>
               </TableRow>
@@ -188,31 +190,31 @@ void load()
     <Dialog v-model:open="detailsOpen">
       <DialogContent class="max-h-[90dvh] overflow-y-auto rounded-none border-border bg-background sm:max-w-2xl">
         <DialogHeader>
-          <DialogTitle>Instance runtime</DialogTitle>
+          <DialogTitle>{{ t('admin.instancesPage.runtimeTitle') }}</DialogTitle>
           <DialogDescription class="break-all font-mono text-xs">{{ selected?.uuid }}</DialogDescription>
         </DialogHeader>
 
         <div v-if="selected" class="space-y-5">
-          <ErrorAlert v-if="actionError" :error="actionError" title="Instance action failed" />
+          <ErrorAlert v-if="actionError" :error="actionError" :title="t('admin.instancesPage.actionFailed')" />
 
-          <AdminSection title="Lifecycle">
+          <AdminSection :title="t('navigation.lifecycle')">
             <div class="grid gap-2 text-sm sm:grid-cols-3">
               <div>
-                <p class="text-xs text-muted-foreground">Status</p>
+                <p class="text-xs text-muted-foreground">{{ t('admin.status') }}</p>
                 <StatusBadge :status="selected.status" />
               </div>
               <div>
-                <p class="text-xs text-muted-foreground">Expires</p>
+                <p class="text-xs text-muted-foreground">{{ t('admin.instancesPage.expires') }}</p>
                 <p>{{ formatDateTime(selected.expiresAt) }}</p>
               </div>
               <div>
-                <p class="text-xs text-muted-foreground">Remaining</p>
+                <p class="text-xs text-muted-foreground">{{ t('admin.instancesPage.remaining') }}</p>
                 <p>{{ selected.remainingSeconds === null || selected.remainingSeconds === undefined ? '—' : `${selected.remainingSeconds} s` }}</p>
               </div>
             </div>
             <div class="flex flex-wrap gap-2 pt-1">
-              <Button variant="outline" size="sm" :disabled="busy" @click="action('RESET')">Reset</Button>
-              <Button variant="outline" size="sm" :disabled="busy" @click="action('EXTEND')">Extend</Button>
+              <Button variant="outline" size="sm" :disabled="busy" @click="action('RESET')">{{ t('admin.pentest.reset') }}</Button>
+              <Button variant="outline" size="sm" :disabled="busy" @click="action('EXTEND')">{{ t('admin.instancesPage.extend') }}</Button>
               <Button
                 variant="ghost"
                 size="sm"
@@ -220,17 +222,17 @@ void load()
                 :disabled="busy"
                 @click="destroyOpen = true"
               >
-                Destroy…
+                {{ t('admin.instancesPage.destroyAction') }}
               </Button>
             </div>
             <p class="text-xs text-muted-foreground">
-              Actions are sent to the backend; the provider must confirm each lifecycle transition.
+              {{ t('admin.instancesPage.actionsNote') }}
             </p>
           </AdminSection>
 
-          <AdminSection title="Nodes and endpoints">
+          <AdminSection :title="t('admin.instancesPage.nodesTitle')">
             <p v-if="selected.nodes.length === 0" class="text-sm text-muted-foreground">
-              No node records were returned for this instance.
+              {{ t('admin.instancesPage.nodesEmpty') }}
             </p>
             <div v-else class="space-y-3">
               <div v-for="node in selected.nodes" :key="node.uuid" class="border border-border p-3">
@@ -241,15 +243,15 @@ void load()
                   </span>
                   <StatusBadge :status="node.status" />
                 </div>
-                <p class="mt-1 text-xs text-muted-foreground">Kind {{ node.kind }}</p>
+                <p class="mt-1 text-xs text-muted-foreground">{{ t('admin.instancesPage.kind', { kind: node.kind }) }}</p>
                 <div v-if="node.endpoints.length > 0" class="mt-2 overflow-x-auto">
                   <table class="w-full text-left text-xs">
                     <thead>
                       <tr class="border-b border-border text-muted-foreground">
-                        <th class="py-1 pr-3 font-medium">Endpoint</th>
-                        <th class="py-1 pr-3 font-medium">Address</th>
-                        <th class="py-1 pr-3 font-medium">Exposure</th>
-                        <th class="py-1 font-medium">URL</th>
+                        <th class="py-1 pr-3 font-medium">{{ t('admin.instancesPage.endpoint') }}</th>
+                        <th class="py-1 pr-3 font-medium">{{ t('admin.instancesPage.address') }}</th>
+                        <th class="py-1 pr-3 font-medium">{{ t('admin.instancesPage.exposure') }}</th>
+                        <th class="py-1 font-medium">{{ t('admin.instancesPage.url') }}</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -268,16 +270,16 @@ void load()
         </div>
 
         <div class="flex justify-end">
-          <Button type="button" variant="ghost" @click="detailsOpen = false">Close</Button>
+          <Button type="button" variant="ghost" @click="detailsOpen = false">{{ t('common.close') }}</Button>
         </div>
       </DialogContent>
     </Dialog>
 
     <ConfirmDialog
       v-model:open="destroyOpen"
-      title="Destroy instance"
-      description="The provider must confirm destroy before ports and leases are released. This cannot be undone."
-      confirm-label="Destroy instance"
+      :title="t('admin.instancesPage.destroyTitle')"
+      :description="t('admin.instancesPage.destroyBody')"
+      :confirm-label="t('admin.instancesPage.destroyConfirm')"
       destructive
       :pending="busy"
       @confirm="action('DESTROY')"

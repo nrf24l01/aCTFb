@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n'
 import { Input } from '@/components/ui/input'
 import { Checkbox } from '@/components/ui/checkbox'
 import FormField from '@/components/layout/FormField.vue'
@@ -22,33 +23,35 @@ withDefaults(
   }>(),
   { part: 'all', showCategory: true },
 )
+
+const { t } = useI18n()
 </script>
 
 <template>
   <template v-if="part !== 'state'">
     <div class="flex flex-wrap items-center gap-2 text-sm">
-      <span class="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Format</span>
-      <span class="border border-border px-2 py-1">{{ taskTypeLabel(editor.form.type) }}</span>
+      <span class="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">{{ t('studio.moduleEditor.format') }}</span>
+      <span class="border border-border px-2 py-1">{{ taskTypeLabel(editor.form.type, t) }}</span>
     </div>
 
     <div v-if="editor.isLegacyChoice.value && !editor.isEdit.value" class="space-y-2 border border-status-attention-border p-3">
-      <p class="text-xs text-status-attention-ink">This module mixes task types. Choose the task type for this new task.</p>
+      <p class="text-xs text-status-attention-ink">{{ t('studio.taskEditor.mixedTypes') }}</p>
       <select v-model="editor.form.type" class="h-9 w-full border border-border bg-background px-2 text-sm">
-        <option v-for="type in editor.availableTypes.value" :key="type" :value="type">{{ taskTypeLabel(type) }}</option>
+        <option v-for="type in editor.availableTypes.value" :key="type" :value="type">{{ taskTypeLabel(type, t) }}</option>
       </select>
     </div>
 
-    <FormField label="Points" for-id="task-points" :error="editor.problems.value.points">
+    <FormField :label="t('studio.points')" for-id="task-points" :error="editor.problems.value.points">
       <Input id="task-points" v-model.number="editor.form.points" type="number" min="0" step="1" />
     </FormField>
 
-    <FormField v-if="showCategory" label="Category" for-id="task-category" :error="editor.problems.value.category">
+    <FormField v-if="showCategory" :label="t('studio.category')" for-id="task-category" :error="editor.problems.value.category">
       <Input id="task-category" v-model="editor.form.category" />
     </FormField>
   </template>
 
   <label v-if="part !== 'identity'" class="flex min-h-11 items-center gap-2 text-sm">
     <Checkbox v-model="editor.form.visible" />
-    Visible to participants
+    {{ t('studio.taskEditor.visibleToParticipants') }}
   </label>
 </template>

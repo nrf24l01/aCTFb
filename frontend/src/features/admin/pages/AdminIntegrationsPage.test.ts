@@ -241,7 +241,7 @@ describe('AdminIntegrationsPage operator list', () => {
     await flushPromises()
     clickButton('Test connection')
     await flushPromises()
-    expect(wrapper.text()).toContain('Test failed: Provider unreachable')
+    expect(wrapper.text()).toContain('Test failed: Something went wrong. Try again.')
     expect(wrapper.text()).toContain('trace-integrations')
     wrapper.unmount()
   })

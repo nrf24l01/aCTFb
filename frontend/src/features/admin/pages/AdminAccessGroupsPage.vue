@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -15,9 +16,9 @@ import UserPicker from '@/features/access/components/UserPicker.vue'
 import OperatorLoadFailure from '@/features/admin/platform/OperatorLoadFailure.vue'
 import { accessApi } from '@/features/access/api'
 import { useSession } from '@/features/auth/session'
-import { plural } from '@/shared/lib/format'
 import type { AccessGroup, UserDirectoryEntry } from '@/shared/types/api'
 
+const { t } = useI18n()
 const { state } = useSession()
 const isAdmin = computed(() => state.user?.roles.includes('admin') ?? false)
 
@@ -95,7 +96,7 @@ function openEdit(group: AccessGroup) {
 }
 
 async function save() {
-  formProblem.value = name.value.trim() ? undefined : 'Enter a group name.'
+  formProblem.value = name.value.trim() ? undefined : t('admin.groupsPage.enterName')
   if (formProblem.value) return
   pending.value = true
   try {
@@ -154,7 +155,7 @@ async function loadMembers() {
     while (offset < total) {
       const next = await accessApi.listGroupMembers(groupUuid, 100, offset)
       if (token !== memberToken || membersGroup.value?.uuid !== groupUuid || !membersOpen.value) return
-      if (!next.items.length) throw new Error('Could not load the remaining members. Try again.')
+      if (!next.items.length) throw new Error(t('admin.groupsPage.membersIncomplete'))
       all.push(...next.items)
       offset += next.items.length
       total = next.total
@@ -209,16 +210,16 @@ void load()
 
 <template>
   <PageContainer>
-    <PageHeader title="Access groups">
+    <PageHeader :title="t('admin.accessGroups')">
       <template #actions>
-        <Button v-if="isAdmin" @click="openCreate">New group</Button>
+        <Button v-if="isAdmin" @click="openCreate">{{ t('admin.groupsPage.newGroup') }}</Button>
       </template>
     </PageHeader>
 
     <EmptyState
       v-if="!isAdmin"
-      title="Administrator access required"
-      description="Access groups are global-admin managed. Board owners can only use groups already assigned to their board."
+      :title="t('admin.adminOnlyTitle')"
+      :description="t('admin.groupsPage.adminOnlyBody')"
     />
 
     <template v-else>
@@ -226,37 +227,37 @@ void load()
         <Input
           v-model="query"
           type="search"
-          aria-label="Search access groups"
-          placeholder="Search groups"
+          :aria-label="t('admin.groupsPage.searchLabel')"
+          :placeholder="t('admin.picker.groupPlaceholder')"
           :maxlength="128"
           class="max-w-sm"
         />
-        <Button type="submit" variant="outline" :disabled="loading">Search</Button>
-        <span v-if="!loading && !error" class="text-xs text-muted-foreground">{{ plural(items.length, 'group') }}</span>
+        <Button type="submit" variant="outline" :disabled="loading">{{ t('common.search') }}</Button>
+        <span v-if="!loading && !error" class="text-xs text-muted-foreground">{{ t('admin.groupsPage.count', { count: items.length }, items.length) }}</span>
       </form>
 
       <LoadingState v-if="loading && items.length === 0" />
       <OperatorLoadFailure
         v-else-if="error"
         :error="error"
-        feature="access groups"
-        title="Could not load access groups"
-        disabled-title="Access groups are disabled"
+        :feature="t('admin.groupsPage.feature')"
+        :title="t('admin.groupsPage.loadFailed')"
+        :disabled-title="t('admin.groupsPage.disabledTitle')"
       >
-        <Button variant="ghost" class="mt-2" @click="load">Retry</Button>
+        <Button variant="ghost" class="mt-2" @click="load">{{ t('common.retry') }}</Button>
       </OperatorLoadFailure>
       <EmptyState
         v-else-if="items.length === 0"
-        title="No access groups"
-        :description="query.trim() ? 'No group matches this search.' : 'Create a group, then add members from its member list.'"
+        :title="t('admin.groupsPage.empty')"
+        :description="query.trim() ? t('admin.groupsPage.emptySearch') : t('admin.groupsPage.emptyBody')"
       />
       <div v-else class="border border-border">
         <Table>
           <TableHeader>
             <TableRow class="border-border hover:bg-transparent">
-              <TableHead>Group</TableHead>
-              <TableHead>Members</TableHead>
-              <TableHead class="text-right">Actions</TableHead>
+              <TableHead>{{ t('admin.groupsPage.group') }}</TableHead>
+              <TableHead>{{ t('admin.groupsPage.members') }}</TableHead>
+              <TableHead class="text-right">{{ t('admin.actions') }}</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -265,14 +266,14 @@ void load()
               <TableCell class="tabular-nums">{{ group.usersCount }}</TableCell>
               <TableCell class="text-right">
                 <div class="flex flex-wrap justify-end gap-1">
-                  <Button variant="outline" size="sm" :aria-label="`Members of ${group.name}`" @click="openMembers(group)">Members</Button>
+                  <Button variant="outline" size="sm" :aria-label="t('admin.groupsPage.membersOf', { name: group.name })" @click="openMembers(group)">{{ t('admin.groupsPage.members') }}</Button>
                   <Button
                     variant="ghost"
                     size="sm"
-                    :aria-label="`More actions for ${group.name}`"
+                    :aria-label="t('admin.groupsPage.moreFor', { name: group.name })"
                     @click="actionsTarget = group"
                   >
-                    More
+                    {{ t('admin.groupsPage.more') }}
                   </Button>
                 </div>
               </TableCell>
@@ -280,24 +281,24 @@ void load()
           </TableBody>
         </Table>
       </div>
-      <Button v-if="!error && offset < total" variant="outline" class="mt-3" :disabled="loading" @click="loadMoreGroups">Load more groups</Button>
-      <ErrorAlert v-if="deleteError" :error="deleteError" title="Could not delete access group" class="mt-4" />
+      <Button v-if="!error && offset < total" variant="outline" class="mt-3" :disabled="loading" @click="loadMoreGroups">{{ t('admin.groupsPage.moreGroups') }}</Button>
+      <ErrorAlert v-if="deleteError" :error="deleteError" :title="t('admin.groupsPage.deleteFailed')" class="mt-4" />
     </template>
 
     <Dialog v-model:open="editOpen">
       <DialogContent class="rounded-none border-border bg-background">
         <DialogHeader>
-          <DialogTitle>{{ editing ? 'Rename access group' : 'New access group' }}</DialogTitle>
-          <DialogDescription>Group names are unique. Membership is managed from the member list.</DialogDescription>
+          <DialogTitle>{{ editing ? t('admin.groupsPage.renameTitle') : t('admin.groupsPage.newTitle') }}</DialogTitle>
+          <DialogDescription>{{ t('admin.groupsPage.formBody') }}</DialogDescription>
         </DialogHeader>
         <form class="space-y-4" novalidate @submit.prevent="save">
-          <ErrorAlert v-if="formError" :error="formError" title="Could not save access group" />
-          <FormField label="Name" for-id="group-name" :error="formProblem">
+          <ErrorAlert v-if="formError" :error="formError" :title="t('admin.groupsPage.saveFailed')" />
+          <FormField :label="t('admin.groupsPage.name')" for-id="group-name" :error="formProblem">
             <Input id="group-name" v-model="name" />
           </FormField>
           <DialogFooter>
-            <Button type="button" variant="ghost" :disabled="pending" @click="editOpen = false">Cancel</Button>
-            <Button type="submit" :disabled="pending">{{ pending ? 'Saving…' : 'Save' }}</Button>
+            <Button type="button" variant="ghost" :disabled="pending" @click="editOpen = false">{{ t('common.cancel') }}</Button>
+            <Button type="submit" :disabled="pending">{{ pending ? t('common.saving') : t('common.save') }}</Button>
           </DialogFooter>
         </form>
       </DialogContent>
@@ -307,14 +308,14 @@ void load()
       <DialogContent class="rounded-none border-border bg-background sm:max-w-md">
         <DialogHeader>
           <DialogTitle>{{ actionsTarget?.name }}</DialogTitle>
-          <DialogDescription>Renaming and deletion are separate from membership.</DialogDescription>
+          <DialogDescription>{{ t('admin.groupsPage.actionsBody') }}</DialogDescription>
         </DialogHeader>
         <div class="space-y-2">
           <Button v-if="actionsTarget" variant="outline" class="w-full justify-start" @click="openEdit(actionsTarget)">
-            Rename group…
+            {{ t('admin.groupsPage.renameAction') }}
           </Button>
           <Button variant="ghost" class="w-full justify-start text-destructive" @click="requestDelete">
-            Delete group…
+            {{ t('admin.groupsPage.deleteAction') }}
           </Button>
         </div>
       </DialogContent>
@@ -323,29 +324,28 @@ void load()
     <Dialog v-model:open="membersOpen">
       <DialogContent class="max-h-[90dvh] overflow-y-auto rounded-none border-border bg-background sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>Members · {{ membersGroup?.name }}</DialogTitle>
+          <DialogTitle>{{ t('admin.groupsPage.membersTitle', { name: membersGroup?.name }) }}</DialogTitle>
           <DialogDescription>
-            Membership takes effect immediately for boards using this group. Search the account directory; raw
-            UUIDs are not typed by hand.
+            {{ t('admin.groupsPage.membersBody') }}
           </DialogDescription>
         </DialogHeader>
         <div class="space-y-4">
           <UserPicker
-            label="Add a member"
+            :label="t('admin.groupsPage.addMember')"
             :search="searchMembers"
             :exclude="members.map((member) => member.uuid)"
-            :placeholder="memberPending ? 'Working…' : 'Search by username, email or UUID'"
+            :placeholder="memberPending ? t('common.working') : t('admin.picker.userPlaceholder')"
             @select="addMember"
           />
-          <ErrorAlert v-if="memberActionError" :error="memberActionError" title="Could not update membership" />
+          <ErrorAlert v-if="memberActionError" :error="memberActionError" :title="t('admin.groupsPage.membershipFailed')" />
           <LoadingState v-if="membersLoading" :rows="3" />
-          <ErrorAlert v-else-if="membersError" :error="membersError" title="Could not load members">
-            <Button variant="ghost" class="mt-2" @click="loadMembers">Retry</Button>
+          <ErrorAlert v-else-if="membersError" :error="membersError" :title="t('admin.groupsPage.membersFailed')">
+            <Button variant="ghost" class="mt-2" @click="loadMembers">{{ t('common.retry') }}</Button>
           </ErrorAlert>
           <div v-else>
-            <p class="mb-2 text-xs text-muted-foreground">{{ plural(members.length, 'member') }}</p>
+            <p class="mb-2 text-xs text-muted-foreground">{{ t('admin.groupsPage.memberCount', { count: members.length }, members.length) }}</p>
             <p v-if="members.length === 0" class="border border-border px-3 py-3 text-sm text-muted-foreground">
-              No members yet. Search above to add the first account.
+              {{ t('admin.groupsPage.noMembers') }}
             </p>
             <ul v-else class="divide-y divide-border border border-border">
               <li
@@ -361,26 +361,26 @@ void load()
                   variant="ghost"
                   size="sm"
                   :disabled="memberPending"
-                  :aria-label="`Remove ${member.username}`"
+                  :aria-label="t('admin.groupsPage.removeNamed', { name: member.username })"
                   @click="memberToRemove = member"
                 >
-                  Remove
+                  {{ t('admin.groupsPage.remove') }}
                 </Button>
               </li>
             </ul>
           </div>
         </div>
         <DialogFooter>
-          <Button type="button" variant="ghost" @click="membersOpen = false">Done</Button>
+          <Button type="button" variant="ghost" @click="membersOpen = false">{{ t('common.done') }}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
 
     <ConfirmDialog
       :open="Boolean(deleteTarget)"
-      title="Delete access group"
-      description="The backend refuses while the group is in use by a board. User accounts are not deleted."
-      confirm-label="Delete group"
+      :title="t('admin.groupsPage.deleteTitle')"
+      :description="t('admin.groupsPage.deleteBody')"
+      :confirm-label="t('admin.groupsPage.deleteConfirm')"
       destructive
       :pending="deleting"
       @update:open="(open) => { if (!open) deleteTarget = null }"
@@ -389,9 +389,12 @@ void load()
 
     <ConfirmDialog
       :open="Boolean(memberToRemove)"
-      title="Remove member"
-      :description="`Remove ${memberToRemove?.username ?? 'this user'} from ${membersGroup?.name ?? 'the group'}? Boards using this group lose access for that account immediately.`"
-      confirm-label="Remove member"
+      :title="t('admin.groupsPage.removeTitle')"
+      :description="t('admin.groupsPage.removeBody', {
+        name: memberToRemove?.username ?? t('admin.groupsPage.thisUser'),
+        group: membersGroup?.name ?? t('admin.groupsPage.theGroup'),
+      })"
+      :confirm-label="t('admin.groupsPage.removeConfirm')"
       destructive
       :pending="memberPending"
       @update:open="(open) => { if (!open) memberToRemove = null }"

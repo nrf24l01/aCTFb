@@ -4,6 +4,7 @@ description: The Environment switch keeps answer evaluation independent from run
 ---
 
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n'
 import { Checkbox } from '@/components/ui/checkbox'
 import type { TaskEditor } from './useTaskEditorForm'
 
@@ -15,6 +16,7 @@ import type { TaskEditor } from './useTaskEditorForm'
  */
 const props = defineProps<{ editor: TaskEditor }>()
 const editor = props.editor
+const { t } = useI18n()
 </script>
 
 <template>
@@ -26,17 +28,14 @@ const editor = props.editor
         @update:model-value="(value) => (editor.form.environmentEnabled = value === true)"
       />
       <div class="space-y-1">
-        <label for="task-environment-enabled" class="text-sm font-medium">Environment</label>
+        <label for="task-environment-enabled" class="text-sm font-medium">{{ t('studio.environment') }}</label>
         <p class="text-xs text-muted-foreground">
-          Start a personal runtime for this task. The answer method stays
-          {{ editor.form.type === 'FLAG' ? 'an automatic flag' : 'manual review' }}
-          — the environment only provides the service the participant works against.
+          {{ t('studio.environmentHint') }}
         </p>
       </div>
     </div>
     <p v-if="editor.form.environmentEnabled" class="text-xs text-muted-foreground">
-      Configure the approved template and lifetime on the Runtime tab. The template binding is
-      immutable after creation.
+      {{ t('studio.environmentRuntimeHint') }}
     </p>
   </section>
 </template>

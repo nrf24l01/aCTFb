@@ -1,3 +1,4 @@
+import { translate } from '@/shared/i18n'
 import { isUuid } from '@/shared/lib/validate'
 import type { PermissionGrantCreateRequest } from '@/shared/types/api'
 
@@ -20,10 +21,10 @@ export type GrantPayloadResult =
  */
 export function buildGrantRequest(form: GrantFormState): GrantPayloadResult {
   if (!isUuid(form.userUuid.trim())) {
-    return { ok: false, message: 'Choose a user from the directory search.' }
+    return { ok: false, message: translate('admin.pluginGrants.chooseUser') }
   }
   if (!form.permission) {
-    return { ok: false, message: 'Choose a declared plugin permission.' }
+    return { ok: false, message: translate('admin.pluginGrants.choosePermission') }
   }
   return {
     ok: true,

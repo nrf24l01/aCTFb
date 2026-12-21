@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -39,32 +40,28 @@ const emit = defineEmits<{
   (event: 'revoke', allowlist: DeploymentTemplateAllowlist): void
 }>()
 
+const { t } = useI18n()
+
 const unavailableMessage = computed(() => {
-  if (props.unavailableReason === 'forbidden') {
-    return 'The backend denied allowlist reads for this session. Template authoring still works; only binding is unavailable.'
-  }
-  if (props.unavailableReason === 'not-routed') {
-    return 'This deployment does not register the allowlist endpoints, so runtime instances are not enabled here. Template authoring stays available without binding.'
-  }
-  if (props.unavailableReason === 'integrations-disabled') {
-    return 'Allowlist targets reference integration credentials, and integrations are disabled on this deployment. Template authoring stays available without binding.'
-  }
-  return 'Allowlists require runtime instances and integrations, which this deployment reports as disabled. Template authoring stays available without binding.'
+  if (props.unavailableReason === 'forbidden') return t('admin.templateAllowlist.forbidden')
+  if (props.unavailableReason === 'not-routed') return t('admin.templateAllowlist.notRouted')
+  if (props.unavailableReason === 'integrations-disabled') return t('admin.templateAllowlist.integrationsDisabled')
+  return t('admin.templateAllowlist.disabled')
 })
 </script>
 
 <template>
   <AdminSection
-    title="Allowlists"
-    description="Only exact published versions and exact integration targets. Board owners bind from these rows; no raw image or driver options are offered."
+    :title="t('admin.templateAllowlist.title')"
+    :description="t('admin.templateAllowlist.body')"
   >
     <p v-if="unavailableReason" class="text-sm text-muted-foreground">{{ unavailableMessage }}</p>
     <div v-else class="space-y-3">
-      <ErrorAlert v-if="error" :error="error" title="Allowlist action failed" />
+      <ErrorAlert v-if="error" :error="error" :title="t('admin.templateAllowlist.actionFailed')" />
       <EmptyState
         v-if="allowlists.length === 0"
-        title="No allowlist rows"
-        description="Create one to let a board or module bind this template version."
+        :title="t('admin.templateAllowlist.empty')"
+        :description="t('admin.templateAllowlist.emptyBody')"
       />
       <ul v-else class="divide-y divide-border">
         <li
@@ -75,7 +72,7 @@ const unavailableMessage = computed(() => {
           <span class="min-w-0 break-words">
             <code class="font-mono">{{ entry.templateVersionUuid }}</code>
             · {{ entry.targets.map((target) => `${target.kind}:${target.integrationUuid}`).join(', ') }}
-            <span v-if="entry.revokedAt" class="ml-1 text-status-error-ink">revoked</span>
+            <span v-if="entry.revokedAt" class="ml-1 text-status-error-ink">{{ t('admin.templateAllowlist.revoked') }}</span>
           </span>
           <Button
             v-if="!entry.revokedAt"
@@ -84,15 +81,15 @@ const unavailableMessage = computed(() => {
             class="text-destructive"
             @click="emit('revoke', entry)"
           >
-            Revoke…
+            {{ t('admin.templateAllowlist.revokeAction') }}
           </Button>
         </li>
       </ul>
 
       <div class="grid gap-3 border-t border-border pt-3 sm:grid-cols-3">
-        <FormField label="Version" for-id="allowlist-version">
+        <FormField :label="t('admin.templateAllowlist.version')" for-id="allowlist-version">
           <Select :model-value="form.version" @update:model-value="form.version = String($event)">
-            <SelectTrigger id="allowlist-version"><SelectValue placeholder="Published version" /></SelectTrigger>
+            <SelectTrigger id="allowlist-version"><SelectValue :placeholder="t('admin.templateAllowlist.publishedVersion')" /></SelectTrigger>
             <SelectContent>
               <SelectItem v-for="version in versions" :key="version.uuid" :value="version.uuid">
                 v{{ version.version }} {{ version.digest.slice(0, 12) }}
@@ -100,13 +97,13 @@ const unavailableMessage = computed(() => {
             </SelectContent>
           </Select>
         </FormField>
-        <FormField label="Board UUID" for-id="allowlist-board">
-          <Input id="allowlist-board" v-model="form.board" placeholder="Board that may bind this version" />
+        <FormField :label="t('admin.templateAllowlist.board')" for-id="allowlist-board">
+          <Input id="allowlist-board" v-model="form.board" :placeholder="t('admin.templateAllowlist.boardPlaceholder')" />
         </FormField>
-        <FormField label="Module UUID (optional)" for-id="allowlist-module">
-          <Input id="allowlist-module" v-model="form.module" placeholder="Defaults to the whole board" />
+        <FormField :label="t('admin.templateAllowlist.module')" for-id="allowlist-module">
+          <Input id="allowlist-module" v-model="form.module" :placeholder="t('admin.templateAllowlist.modulePlaceholder')" />
         </FormField>
-        <FormField label="Target kind" for-id="allowlist-kind">
+        <FormField :label="t('admin.templateAllowlist.targetKind')" for-id="allowlist-kind">
           <Select :model-value="form.kind" @update:model-value="form.kind = String($event) === 'VM' ? 'VM' : 'CONTAINER'">
             <SelectTrigger id="allowlist-kind"><SelectValue /></SelectTrigger>
             <SelectContent>
@@ -115,9 +112,9 @@ const unavailableMessage = computed(() => {
             </SelectContent>
           </Select>
         </FormField>
-        <FormField label="Integration target" for-id="allowlist-integration">
+        <FormField :label="t('admin.templateAllowlist.integrationTarget')" for-id="allowlist-integration">
           <Select :model-value="form.integration" @update:model-value="form.integration = String($event)">
-            <SelectTrigger id="allowlist-integration"><SelectValue placeholder="Choose integration" /></SelectTrigger>
+            <SelectTrigger id="allowlist-integration"><SelectValue :placeholder="t('admin.templateAllowlist.chooseIntegrationPlaceholder')" /></SelectTrigger>
             <SelectContent>
               <SelectItem v-for="integration in integrationOptions" :key="integration.uuid" :value="integration.uuid">
                 {{ integration.name }}
@@ -127,7 +124,7 @@ const unavailableMessage = computed(() => {
         </FormField>
       </div>
       <Button :disabled="pending || versions.length === 0" @click="emit('create')">
-        {{ pending ? 'Creating…' : 'Create allowlist' }}
+        {{ pending ? t('admin.templatesPage.creating') : t('admin.templateAllowlist.create') }}
       </Button>
     </div>
   </AdminSection>

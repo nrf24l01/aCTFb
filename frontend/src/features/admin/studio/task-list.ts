@@ -1,4 +1,8 @@
+import { translate } from '@/shared/i18n'
 import type { AdminTask } from '@/shared/types/api'
+
+/** Same shape as `useI18n().t`, including the plural choice argument. */
+type Translate = (key: string, params?: Record<string, unknown>, plural?: number) => string
 
 /**
  * Studio task-list presentation helpers.
@@ -81,38 +85,42 @@ export function studioTaskPage(
   return { items, page: current, pageCount, total, first, last: first === 0 ? 0 : first + items.length - 1 }
 }
 
-export function studioTaskPublication(task: { visible: boolean }): {
-  label: 'Published' | 'Draft'
-} {
-  return { label: task.visible ? 'Published' : 'Draft' }
+export function studioTaskPublication(
+  task: { visible: boolean },
+  t: Translate = translate,
+): { label: string } {
+  return { label: task.visible ? t('studio.taskList.published') : t('studio.taskList.draft') }
 }
 
-export function studioTaskPublicationFilterLabel(value: StudioTaskPublicationFilter): string {
+export function studioTaskPublicationFilterLabel(
+  value: StudioTaskPublicationFilter,
+  t: Translate = translate,
+): string {
   switch (value) {
     case 'PUBLISHED':
-      return 'Published'
+      return t('studio.taskList.published')
     case 'DRAFT':
-      return 'Draft'
+      return t('studio.taskList.draft')
     default:
-      return 'All states'
+      return t('studio.taskList.allStates')
   }
 }
 
-export function studioTaskPointsLabel(points: number): string {
-  return points === 1 ? '1 point' : `${points} points`
+export function studioTaskPointsLabel(points: number, t: Translate = translate): string {
+  return t('studio.taskList.points', { count: points }, points)
 }
 
 /** Mobile second line: category, points and publication state. */
-export function studioTaskMeta(task: AdminTask): string {
-  return [task.category, studioTaskPointsLabel(task.points), studioTaskPublication(task).label]
+export function studioTaskMeta(task: AdminTask, t: Translate = translate): string {
+  return [task.category, studioTaskPointsLabel(task.points, t), studioTaskPublication(task, t).label]
     .filter((part) => part !== '')
     .join(' · ')
 }
 
-export function studioTaskResultLabel(filtered: number, total: number): string {
-  if (total === 0) return 'No tasks'
-  if (filtered === total) return total === 1 ? '1 task' : `${total} tasks`
-  return `${filtered} of ${total} tasks`
+export function studioTaskResultLabel(filtered: number, total: number, t: Translate = translate): string {
+  if (total === 0) return t('studio.taskList.noTasks')
+  if (filtered === total) return t('studio.taskList.totalTasks', { count: total }, total)
+  return t('studio.taskList.filteredTasks', { filtered, total }, total)
 }
 
 export function studioTaskEditPath(boardUuid: string, moduleUuid: string, taskUuid: string): string {

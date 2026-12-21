@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { MoreHorizontalIcon } from '@lucide/vue'
+import { useI18n } from 'vue-i18n'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -31,6 +32,8 @@ const emit = defineEmits<{
   (event: 'files'): void
   (event: 'delete'): void
 }>()
+
+const { t } = useI18n()
 </script>
 
 <template>
@@ -40,7 +43,7 @@ const emit = defineEmits<{
         variant="ghost"
         size="icon"
         class="size-11 shrink-0 md:size-8"
-        :aria-label="`More actions for ${props.task.title}`"
+        :aria-label="t('studio.taskList.moreFor', { title: props.task.title })"
         :data-studio-task-menu="props.task.uuid"
       >
         <MoreHorizontalIcon aria-hidden="true" />
@@ -48,22 +51,22 @@ const emit = defineEmits<{
     </DropdownMenuTrigger>
     <DropdownMenuContent align="end" class="w-52">
       <p class="px-2 py-1.5 text-xs text-muted-foreground">
-        {{ studioTaskPublication(props.task).label }}
+        {{ studioTaskPublication(props.task, t).label }}
       </p>
       <DropdownMenuSeparator />
       <template v-if="props.canManageTasks">
         <DropdownMenuItem v-if="props.task.visible" @select="emit('unpublish')">
-          Unpublish…
+          {{ t('studio.taskList.unpublish') }}
         </DropdownMenuItem>
-        <DropdownMenuItem v-else @select="emit('publish')">Publish…</DropdownMenuItem>
-        <DropdownMenuItem @select="emit('files')">Attachments…</DropdownMenuItem>
+        <DropdownMenuItem v-else @select="emit('publish')">{{ t('studio.taskList.publish') }}</DropdownMenuItem>
+        <DropdownMenuItem @select="emit('files')">{{ t('studio.taskList.attachments') }}</DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem variant="destructive" @select="emit('delete')">
-          Delete task…
+          {{ t('studio.taskList.deleteTask') }}
         </DropdownMenuItem>
       </template>
       <p v-else class="px-2 py-1.5 text-xs text-muted-foreground">
-        Your scoped role cannot change this task.
+        {{ t('studio.taskList.locked') }}
       </p>
     </DropdownMenuContent>
   </DropdownMenu>

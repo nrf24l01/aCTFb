@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import ErrorAlert from '@/components/layout/ErrorAlert.vue'
 import { operatorFailureKind } from './operatorErrors'
@@ -21,6 +22,7 @@ const props = defineProps<{
   disabledTitle: string
 }>()
 
+const { t } = useI18n()
 const kind = computed(() => operatorFailureKind(props.error))
 </script>
 
@@ -32,9 +34,7 @@ const kind = computed(() => operatorFailureKind(props.error))
     <AlertTitle>{{ disabledTitle }}</AlertTitle>
     <AlertDescription>
       <p>
-        The backend answered <code class="font-mono text-xs">FEATURE_DISABLED</code>. This deployment does not
-        expose {{ feature }}, so this is not an empty result — an operator can enable the capability in the
-        deployment configuration.
+        {{ t('admin.operator.disabledLead') }} <code class="font-mono text-xs">FEATURE_DISABLED</code>. {{ t('admin.operator.disabledBody', { feature }) }}
       </p>
       <slot />
     </AlertDescription>
@@ -42,11 +42,10 @@ const kind = computed(() => operatorFailureKind(props.error))
   <ErrorAlert
     v-else
     :error="error"
-    :title="kind === 'forbidden' ? `Not permitted to manage ${feature}` : title"
+    :title="kind === 'forbidden' ? t('admin.operator.forbiddenTitle', { feature }) : title"
   >
     <p v-if="kind === 'forbidden'" class="mt-1 text-xs text-muted-foreground">
-      The session is valid, but the backend denied this admin read. The page does not hide data client-side as a
-      substitute for the server check.
+      {{ t('admin.operator.forbiddenBody') }}
     </p>
     <slot />
   </ErrorAlert>

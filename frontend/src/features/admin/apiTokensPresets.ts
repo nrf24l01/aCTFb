@@ -7,7 +7,8 @@
  */
 export interface ApiTokenPreset {
   id: string
-  label: string
+  /** Catalog key; the label text lives in `admin.tokensPanel.presets.*`. */
+  labelKey: string
   permissions: readonly string[]
 }
 
@@ -30,17 +31,17 @@ const BOARD_OPERATOR_PERMISSIONS = [
 export const API_TOKEN_PRESETS: readonly ApiTokenPreset[] = [
   {
     id: 'board-operator',
-    label: 'Board operator (agent)',
+    labelKey: 'admin.tokenPresets.boardOperator',
     permissions: BOARD_OPERATOR_PERMISSIONS,
   },
   {
     id: 'board-creator',
-    label: 'Board creator (agent)',
+    labelKey: 'admin.tokenPresets.boardCreator',
     permissions: [...BOARD_OPERATOR_PERMISSIONS, 'board.create'],
   },
   {
     id: 'read-only',
-    label: 'Read-only (agent)',
+    labelKey: 'admin.tokenPresets.readOnly',
     permissions: ['board.read', 'module.submissions.read'],
   },
 ]

@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, useId, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
-import { errorMessage } from '@/shared/api/errors'
+import { translateApiError } from '@/shared/i18n/errors'
 
 /**
  * One searchable picker used by every user/team assignment flow. Callers adapt
@@ -31,6 +32,7 @@ const emit = defineEmits<{
   (event: 'select', option: SearchPickerOption): void
 }>()
 
+const { t } = useI18n()
 const listId = useId()
 const input = ref<HTMLInputElement | null>(null)
 const query = ref('')
@@ -77,7 +79,7 @@ async function run(value: string) {
     activeIndex.value = items.length > 0 ? 0 : -1
   } catch (caught) {
     if (current.signal.aborted) return
-    error.value = errorMessage(caught)
+    error.value = translateApiError(caught)
     results.value = []
     activeIndex.value = -1
   } finally {
@@ -178,7 +180,7 @@ onBeforeUnmount(cancelPending)
       role="combobox"
       autocomplete="off"
       spellcheck="false"
-      :placeholder="placeholder ?? 'Search'"
+      :placeholder="placeholder ?? t('admin.picker.searchPlaceholder')"
       :aria-expanded="open"
       :aria-controls="listId"
       :aria-activedescendant="activeIndex >= 0 ? `${listId}-option-${activeIndex}` : undefined"
@@ -188,12 +190,12 @@ onBeforeUnmount(cancelPending)
     />
 
     <div v-if="open && hasQuery" class="absolute z-40 mt-1 w-full border border-border bg-black shadow-lg">
-      <p v-if="loading" class="px-3 py-2 text-xs text-muted-foreground" role="status">Searching…</p>
+      <p v-if="loading" class="px-3 py-2 text-xs text-muted-foreground" role="status">{{ t('admin.picker.searching') }}</p>
       <div v-else-if="error" class="space-y-2 px-3 py-2">
         <p class="text-xs text-love" role="alert">{{ error }}</p>
-        <Button type="button" variant="outline" size="sm" @click="retry">Retry</Button>
+        <Button type="button" variant="outline" size="sm" @click="retry">{{ t('common.retry') }}</Button>
       </div>
-      <p v-else-if="results.length === 0" class="px-3 py-2 text-xs text-muted-foreground" role="status">No matches.</p>
+      <p v-else-if="results.length === 0" class="px-3 py-2 text-xs text-muted-foreground" role="status">{{ t('admin.picker.noMatches') }}</p>
       <ul v-else :id="listId" role="listbox" class="max-h-64 overflow-y-auto py-1">
         <li
           v-for="(option, index) in results"
@@ -214,7 +216,7 @@ onBeforeUnmount(cancelPending)
           <span class="font-medium text-foreground">{{ option.primary }}</span>
           <span v-if="option.secondary" class="ml-2 text-xs">{{ option.secondary }}</span>
           <span v-if="option.hint" class="ml-2 font-mono text-[10px] uppercase">{{ option.hint }}</span>
-          <span v-if="excluded.has(option.uuid)" class="ml-2 text-[10px] uppercase tracking-wide">Already added</span>
+          <span v-if="excluded.has(option.uuid)" class="ml-2 text-[10px] uppercase tracking-wide">{{ t('admin.picker.alreadyAdded') }}</span>
         </li>
       </ul>
     </div>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n'
 import { Input } from '@/components/ui/input'
 import FormField from '@/components/layout/FormField.vue'
 import { MarkdownEditorLazy } from '@/shared/components/MarkdownEditorLazy'
@@ -16,16 +17,18 @@ defineProps<{
   /** The page places the category in the Content section. */
   showCategory?: boolean
 }>()
+
+const { t } = useI18n()
 </script>
 
 <template>
-  <FormField label="Title" for-id="task-title" :error="editor.problems.value.title">
+  <FormField :label="t('studio.title')" for-id="task-title" :error="editor.problems.value.title">
     <Input id="task-title" v-model="editor.form.title" />
   </FormField>
 
   <FormField
     v-if="showCategory"
-    label="Category"
+    :label="t('studio.category')"
     for-id="task-category"
     :error="editor.problems.value.category"
   >
@@ -33,7 +36,7 @@ defineProps<{
   </FormField>
 
   <div class="space-y-2">
-    <p v-if="showHeading" class="text-sm font-medium">Content</p>
+    <p v-if="showHeading" class="text-sm font-medium">{{ t('studio.content') }}</p>
     <p
       v-if="editor.descriptionError.value"
       id="task-description-error"
@@ -45,7 +48,7 @@ defineProps<{
     <MarkdownEditorLazy
       id="task-description"
       v-model="editor.form.description"
-      label="Task description"
+      :label="t('studio.taskEditor.descriptionLabel')"
       :max-length="editor.descriptionMaxCharacters"
       :show-length-error="false"
       :invalid="Boolean(editor.descriptionError.value)"
@@ -59,6 +62,6 @@ defineProps<{
     >
       {{ editor.descriptionPlaceholderHint.value }}
     </p>
-    <p class="text-xs text-muted-foreground">Attachments are added from the task editor after the draft is saved.</p>
+    <p class="text-xs text-muted-foreground">{{ t('studio.attachmentsHint') }}</p>
   </div>
 </template>

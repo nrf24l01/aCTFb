@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { CircleCheckIcon, CircleDashedIcon } from '@lucide/vue'
+import { useI18n } from 'vue-i18n'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import StudioTaskMenu from '@/features/admin/studio/StudioTaskMenu.vue'
 import {
@@ -33,13 +34,15 @@ const emit = defineEmits<{
   (event: 'delete', task: AdminTask): void
 }>()
 
+const { t } = useI18n()
+
 function editPath(task: AdminTask): string {
   return studioTaskEditPath(props.boardUuid, props.moduleUuid, task.uuid)
 }
 
 function categoryLabel(task: AdminTask): string {
-  const parts = [task.category || 'No category']
-  if (props.showType) parts.push(taskTypeLabel(task.type))
+  const parts = [task.category || t('studio.taskList.noCategory')]
+  if (props.showType) parts.push(taskTypeLabel(task.type, t))
   return parts.join(' · ')
 }
 </script>
@@ -52,12 +55,12 @@ function categoryLabel(task: AdminTask): string {
     <Table class="table-fixed w-full">
       <TableHeader>
         <TableRow class="h-10 border-border hover:bg-transparent">
-          <TableHead class="px-3">Title</TableHead>
-          <TableHead class="hidden w-[150px] px-3 xl:table-cell">Category</TableHead>
-          <TableHead class="w-[84px] px-3 text-right">Points</TableHead>
-          <TableHead class="w-[112px] px-3">State</TableHead>
+          <TableHead class="px-3">{{ t('studio.title') }}</TableHead>
+          <TableHead class="hidden w-[150px] px-3 xl:table-cell">{{ t('studio.category') }}</TableHead>
+          <TableHead class="w-[84px] px-3 text-right">{{ t('studio.points') }}</TableHead>
+          <TableHead class="w-[112px] px-3">{{ t('studio.taskList.state') }}</TableHead>
           <TableHead class="w-[56px] px-2 text-right">
-            <span class="sr-only">Actions</span>
+            <span class="sr-only">{{ t('admin.actions') }}</span>
           </TableHead>
         </TableRow>
       </TableHeader>
@@ -76,8 +79,8 @@ function categoryLabel(task: AdminTask): string {
               {{ task.title }}
             </RouterLink>
             <span class="mt-0.5 block text-xs leading-4 text-muted-foreground xl:hidden">
-              {{ categoryLabel(task) }} · {{ studioTaskPointsLabel(task.points) }} ·
-              {{ studioTaskPublication(task).label }}
+              {{ categoryLabel(task) }} · {{ studioTaskPointsLabel(task.points, t) }} ·
+              {{ studioTaskPublication(task, t).label }}
             </span>
           </TableCell>
           <TableCell class="hidden w-[150px] whitespace-normal px-3 py-2 align-middle text-sm text-muted-foreground xl:table-cell">
@@ -94,7 +97,7 @@ function categoryLabel(task: AdminTask): string {
                 class="size-3.5 shrink-0 text-status-success-ink"
               />
               <CircleDashedIcon v-else aria-hidden="true" class="size-3.5 shrink-0 text-muted-foreground" />
-              {{ studioTaskPublication(task).label }}
+              {{ studioTaskPublication(task, t).label }}
             </span>
           </TableCell>
           <TableCell class="w-[56px] px-2 py-1 text-right align-middle">

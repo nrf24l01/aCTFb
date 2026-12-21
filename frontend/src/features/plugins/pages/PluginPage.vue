@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 import EmptyState from '@/components/layout/EmptyState.vue'
 import ErrorAlert from '@/components/layout/ErrorAlert.vue'
@@ -12,6 +13,7 @@ import { pluginsApi } from '@/features/plugins/api'
 import { isUuid } from '@/shared/lib/validate'
 import type { PluginVisible } from '@/shared/types/api'
 
+const { t } = useI18n()
 const route = useRoute()
 const pluginId = computed(() => String(route.params.pluginId))
 const currentPath = computed(() => route.path)
@@ -51,18 +53,21 @@ void load()
 
 <template>
   <PageContainer>
-    <PageHeader :title="visible?.name ?? 'Plugin'" :description="`Visible plugin page · ${pluginId}`" />
+    <PageHeader
+      :title="visible?.name ?? t('admin.pluginPage.pluginFallback')"
+      :description="t('admin.pluginPage.description', { id: pluginId })"
+    />
     <LoadingState v-if="loading" :rows="3" />
-    <ErrorAlert v-else-if="error" :error="error" title="Could not load plugin metadata" />
+    <ErrorAlert v-else-if="error" :error="error" :title="t('admin.pluginPage.loadFailed')" />
     <EmptyState
       v-else-if="!visible"
-      title="Plugin not visible"
-      description="This plugin is disabled, incompatible or not visible to your effective permissions."
+      :title="t('admin.pluginPage.notVisibleTitle')"
+      :description="t('admin.pluginPage.notVisibleBody')"
     />
     <EmptyState
       v-else-if="!page"
-      title="Plugin page not declared"
-      description="The requested page is not in the backend-visible page list. No arbitrary iframe URL is accepted."
+      :title="t('admin.pluginPage.notDeclaredTitle')"
+      :description="t('admin.pluginPage.notDeclaredBody')"
     />
     <TrustedPluginHost
       v-else-if="visible?.trustedJS"

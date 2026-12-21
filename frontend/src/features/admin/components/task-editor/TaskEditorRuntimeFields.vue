@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
@@ -23,6 +24,8 @@ withDefaults(
   }>(),
   { part: 'all' },
 )
+
+const { t } = useI18n()
 </script>
 
 <template>
@@ -30,29 +33,29 @@ withDefaults(
     <template v-if="part !== 'lifetime'">
       <template v-if="editor.isEdit.value">
         <p class="text-xs text-muted-foreground">
-          The instance template binding is immutable after creation. Secret values are never shown; leaving them blank keeps them.
+          {{ t('studio.runtime.bindingImmutable') }}
         </p>
       </template>
       <template v-else>
-        <ErrorAlert v-if="editor.templatesError.value" :error="editor.templatesError.value" title="Could not load approved templates">
-          <Button type="button" variant="ghost" class="mt-2" @click="editor.loadApprovedTemplates">Retry</Button>
+        <ErrorAlert v-if="editor.templatesError.value" :error="editor.templatesError.value" :title="t('studio.runtime.loadTemplatesFailed')">
+          <Button type="button" variant="ghost" class="mt-2" @click="editor.loadApprovedTemplates">{{ t('common.retry') }}</Button>
         </ErrorAlert>
-        <p v-else-if="editor.templatesLoading.value" class="text-xs text-muted-foreground">Loading approved templates…</p>
+        <p v-else-if="editor.templatesLoading.value" class="text-xs text-muted-foreground">{{ t('studio.runtime.templatesLoading') }}</p>
         <div v-else-if="editor.approvedTemplates.value.length === 0" class="space-y-2 text-sm">
-          <p class="text-muted-foreground">No approved template version is available for this module.</p>
+          <p class="text-muted-foreground">{{ t('studio.runtime.noApprovedTemplate') }}</p>
           <Button as-child variant="outline" size="sm">
-            <RouterLink to="/admin/templates">Open deployment templates</RouterLink>
+            <RouterLink to="/admin/templates">{{ t('studio.runtime.openTemplates') }}</RouterLink>
           </Button>
         </div>
         <template v-else>
-          <FormField label="Approved template" for-id="task-instance-approved">
+          <FormField :label="t('studio.runtime.approvedTemplate')" for-id="task-instance-approved">
             <select
               id="task-instance-approved"
               :value="`${editor.form.deploymentTemplateUuid}:${editor.form.templateVersion}`"
               class="h-9 w-full border border-border bg-background px-2 text-sm"
               @change="editor.selectApprovedTemplate(($event.target as HTMLSelectElement).value)"
             >
-              <option value="">Choose an approved version</option>
+              <option value="">{{ t('admin.pentest.chooseVersion') }}</option>
               <option
                 v-for="template in editor.approvedTemplates.value"
                 :key="`${template.templateUuid}:${template.version}`"
@@ -65,13 +68,11 @@ withDefaults(
 
           <div v-if="editor.unsupportedPolicy.value" class="space-y-2 border border-status-attention-border p-3">
             <p class="text-xs text-status-attention-ink">
-              This template's allowlist declares a parameter restriction that is not supported yet, so the task
-              cannot bind. Ask an operator to clear <code>parametersPolicy</code> on the allowlist: template
-              parameters are validated from the published manifest instead.
+              {{ t('studio.runtime.policyLead') }} <code>parametersPolicy</code> {{ t('studio.runtime.policyTail') }}
             </p>
           </div>
           <div v-else-if="editor.parameterFields.value.length > 0" class="space-y-3 border-t border-border pt-3">
-            <p class="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Template parameters</p>
+            <p class="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">{{ t('studio.runtime.templateParameters') }}</p>
             <FormField
               v-for="field in editor.parameterFields.value.filter((entry) => !entry.secret)"
               :key="field.key"
@@ -84,7 +85,7 @@ withDefaults(
                 v-model="editor.form.parameters[field.key]"
                 class="h-9 w-full border border-border bg-background px-2 text-sm"
               >
-                <option value="">Choose…</option>
+                <option value="">{{ t('studio.runtime.choose') }}</option>
                 <option v-for="option in field.options" :key="option" :value="option">{{ option }}</option>
               </select>
               <label v-else-if="field.type === 'boolean'" class="flex min-h-9 items-center gap-2 text-sm">
@@ -95,7 +96,7 @@ withDefaults(
                   true-value="true"
                   false-value="false"
                 />
-                {{ field.defaultValue === 'true' ? 'Enabled' : 'Toggle' }}
+                {{ field.defaultValue === 'true' ? t('studio.moduleEditor.enabled') : t('studio.runtime.toggle') }}
               </label>
               <Textarea
                 v-else-if="field.type === 'textarea'"
@@ -112,13 +113,13 @@ withDefaults(
             </FormField>
 
             <template v-if="editor.parameterFields.value.some((entry) => entry.secret)">
-              <p class="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Secret parameters</p>
+              <p class="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">{{ t('studio.runtime.secretParameters') }}</p>
               <FormField
                 v-for="field in editor.parameterFields.value.filter((entry) => entry.secret)"
                 :key="field.key"
                 :label="field.label + (field.required ? ' *' : '')"
                 :for-id="`secret-${field.key}`"
-                hint="Write-only. Never displayed again."
+                :hint="t('studio.runtime.secretHint')"
               >
                 <Input
                   :id="`secret-${field.key}`"
@@ -131,7 +132,7 @@ withDefaults(
             </template>
           </div>
           <p v-else-if="editor.templateHasNoParameters.value" class="text-xs text-muted-foreground">
-            This template declares no parameters, so the task binds with its defaults.
+            {{ t('studio.runtime.noParameters') }}
           </p>
         </template>
       </template>
@@ -139,15 +140,15 @@ withDefaults(
 
     <template v-if="part !== 'binding'">
       <p v-if="editor.problems.value.instance" class="text-xs text-status-error-ink">{{ editor.problems.value.instance }}</p>
-      <p class="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Lifetime</p>
-      <div class="flex flex-wrap gap-2" role="group" aria-label="Lifetime policy">
+      <p class="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">{{ t('studio.lifetime') }}</p>
+      <div class="flex flex-wrap gap-2" role="group" :aria-label="t('studio.runtime.lifetimePolicy')">
         <Button
           type="button"
           size="sm"
           :variant="editor.form.lifetimeMode === 'INHERIT' ? 'default' : 'outline'"
           @click="editor.form.lifetimeMode = 'INHERIT'"
         >
-          Inherit module defaults
+          {{ t('studio.runtime.inheritDefaults') }}
         </Button>
         <Button
           type="button"
@@ -155,16 +156,16 @@ withDefaults(
           :variant="editor.form.lifetimeMode === 'CUSTOM' ? 'default' : 'outline'"
           @click="editor.form.lifetimeMode = 'CUSTOM'"
         >
-          Custom
+          {{ t('studio.runtime.custom') }}
         </Button>
       </div>
       <p class="text-xs text-muted-foreground">{{ editor.inheritedSummary.value }}</p>
       <p class="text-xs text-muted-foreground">
-        Lifetime begins when the environment is requested; startup time is included.
+        {{ t('studio.runtime.lifetimeNote') }}
       </p>
 
       <template v-if="editor.form.lifetimeMode === 'CUSTOM'">
-        <FormField label="Initial lifetime" for-id="task-lifetime-initial">
+        <FormField :label="t('studio.runtime.initialLifetime')" for-id="task-lifetime-initial">
           <div class="flex gap-2">
             <Input
               id="task-lifetime-initial"
@@ -176,19 +177,19 @@ withDefaults(
             <select
               :value="editor.form.lifetimeUnit"
               class="h-9 border border-border bg-background px-2 text-sm"
-              aria-label="Lifetime unit"
+              :aria-label="t('studio.runtime.lifetimeUnit')"
               @change="editor.setLifetimeUnit(($event.target as HTMLSelectElement).value as 'minutes' | 'hours')"
             >
-              <option value="minutes">minutes</option>
-              <option value="hours">hours</option>
+              <option value="minutes">{{ t('studio.runtime.minutes') }}</option>
+              <option value="hours">{{ t('studio.runtime.hours') }}</option>
             </select>
           </div>
         </FormField>
 
         <details class="border border-border">
-          <summary class="cursor-pointer px-3 py-2 text-sm font-medium">Advanced</summary>
+          <summary class="cursor-pointer px-3 py-2 text-sm font-medium">{{ t('studio.boardEditor.advanced') }}</summary>
           <div class="space-y-3 border-t border-border p-3">
-            <FormField label="Maximum total lifetime" for-id="task-lifetime-max">
+            <FormField :label="t('studio.runtime.maxTotalLifetime')" for-id="task-lifetime-max">
               <Input
                 id="task-lifetime-max"
                 v-model.number="editor.form.lifetimeMaxTotal"
@@ -199,10 +200,10 @@ withDefaults(
             </FormField>
             <label class="flex min-h-11 items-center gap-2 text-sm">
               <Checkbox v-model="editor.form.extendEnabled" />
-              Allow student extensions
+              {{ t('studio.runtime.allowExtensions') }}
             </label>
             <div class="grid gap-3 sm:grid-cols-2">
-              <FormField label="One extension step" for-id="task-extension-step">
+              <FormField :label="t('studio.runtime.extensionStep')" for-id="task-extension-step">
                 <Input
                   id="task-extension-step"
                   v-model.number="editor.form.extendStep"
@@ -212,7 +213,7 @@ withDefaults(
                   :disabled="!editor.form.extendEnabled"
                 />
               </FormField>
-              <FormField label="Max extensions" for-id="task-extension-count">
+              <FormField :label="t('studio.runtime.maxExtensions')" for-id="task-extension-count">
                 <Input
                   id="task-extension-count"
                   v-model.number="editor.form.extendMaxCount"
@@ -225,8 +226,7 @@ withDefaults(
               </FormField>
             </div>
             <p class="text-xs text-muted-foreground">
-              Participants extend by the step you set; they never choose a duration. The maximum total
-              lifetime is a hard cap measured from the request time.
+              {{ t('studio.runtime.extensionsNote') }}
             </p>
           </div>
         </details>

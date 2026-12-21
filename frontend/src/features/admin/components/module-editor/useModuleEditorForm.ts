@@ -4,6 +4,7 @@ import { parseDateWindow, validateModuleName } from '@/features/admin/validation
 import { formatDateTimeLocal } from '@/shared/lib/format'
 import { DESCRIPTION_MAX_CHARACTERS, validateDescriptionLength } from '@/shared/lib/text'
 import { isApiError } from '@/shared/api/errors'
+import { translate } from '@/shared/i18n'
 import type { AdminModule, Audience, ModuleType, TaskType } from '@/shared/types/api'
 
 /**
@@ -28,12 +29,23 @@ export type ModuleFormatKey = 'FLAG' | 'MANUAL' | 'INSTANCE' | 'PENTEST' | 'ATTA
 // installed plugin format is not a free-form choice: it needs registered
 // capability metadata, so an existing EXTENSION module is edited in place with
 // its format read-only instead of being re-mapped to a native type.
-export const moduleFormats: Array<{ key: ModuleFormatKey; label: string; type: ModuleType; allowed: TaskType[] }> = [
-  { key: 'FLAG', label: 'Flag challenges', type: 'TASKS', allowed: ['FLAG'] },
-  { key: 'MANUAL', label: 'Manual review', type: 'TASKS', allowed: ['MANUAL'] },
-  { key: 'INSTANCE', label: 'Instance tasks', type: 'TASKS', allowed: ['INSTANCE'] },
-  { key: 'PENTEST', label: 'Pentest', type: 'PENTEST', allowed: ['PENTEST_REPORT'] },
-  { key: 'ATTACK_DEFENSE', label: 'Attack & Defense', type: 'ATTACK_DEFENSE', allowed: ['EXPLOIT', 'PATCH'] },
+export const moduleFormats: Array<{
+  key: ModuleFormatKey
+  /** Catalog key for the format label. */
+  labelKey: string
+  type: ModuleType
+  allowed: TaskType[]
+}> = [
+  { key: 'FLAG', labelKey: 'boards.moduleFormat.flagChallenges', type: 'TASKS', allowed: ['FLAG'] },
+  { key: 'MANUAL', labelKey: 'boards.moduleFormat.manualReview', type: 'TASKS', allowed: ['MANUAL'] },
+  { key: 'INSTANCE', labelKey: 'boards.moduleFormat.instanceTasks', type: 'TASKS', allowed: ['INSTANCE'] },
+  { key: 'PENTEST', labelKey: 'specialized.pentest', type: 'PENTEST', allowed: ['PENTEST_REPORT'] },
+  {
+    key: 'ATTACK_DEFENSE',
+    labelKey: 'specialized.attackDefense',
+    type: 'ATTACK_DEFENSE',
+    allowed: ['EXPLOIT', 'PATCH'],
+  },
 ]
 
 export function formatForModule(module: AdminModule | null | undefined): ModuleFormatKey {
@@ -93,8 +105,10 @@ export function useModuleEditorForm(context: ModuleEditorContext) {
   const isExtension = computed(() => form.format === 'EXTENSION')
   // Read-only identity for an installed plugin module. No new extension selector
   // is invented: the value is the actual stored type, key and task-type list.
-  const extensionLabel = computed(
-    () => `Extension: ${context.module()?.extensionKey || 'unknown'} (unavailable)`,
+  const extensionLabel = computed(() =>
+    translate('studio.moduleEditor.extensionLabel', {
+      key: context.module()?.extensionKey || translate('common.unknown'),
+    }),
   )
   const isInstance = computed(() => form.format === 'INSTANCE')
   // One live message, owned by the form and rendered outside the editor, so an
@@ -156,10 +170,10 @@ export function useModuleEditorForm(context: ModuleEditorContext) {
 
   function validateSettings(): string | undefined {
     if (form.audienceMode === 'SELECTED' && form.audienceUuids.length === 0) {
-      return 'Choose at least one audience, or select Everyone with board access.'
+      return translate('studio.moduleEditor.chooseAudience')
     }
     if (isLegacyMixed.value && !form.legacyTaskType) {
-      return 'Choose one task type to resolve this legacy mixed module.'
+      return translate('studio.moduleEditor.resolveLegacy')
     }
     if (isInstance.value) {
       if (
@@ -167,23 +181,23 @@ export function useModuleEditorForm(context: ModuleEditorContext) {
         form.instanceMaxConcurrent < 1 ||
         form.instanceMaxConcurrent > 100
       ) {
-        return 'Max concurrent per participant must be a whole number between 1 and 100.'
+        return translate('studio.moduleEditor.concurrentRange')
       }
       if (form.instanceMaxTtlHours < form.instanceDefaultTtlHours) {
-        return 'Maximum TTL must be at least the default TTL.'
+        return translate('studio.moduleEditor.maxTtlBelowDefault')
       }
       if (form.instanceDefaultTtlHours < 1 / 60 || form.instanceMaxTtlHours > 168) {
-        return 'Instance TTL must be between 1 minute and 168 hours.'
+        return translate('studio.moduleEditor.ttlRange')
       }
       if (form.instanceExtensionMinutes < 1 || form.instanceExtensionMinutes > 1440) {
-        return 'One extension step must be between 1 minute and 24 hours.'
+        return translate('studio.moduleEditor.extensionStepRange')
       }
       if (
         !Number.isInteger(form.instanceExtensionMaxCount) ||
         form.instanceExtensionMaxCount < 0 ||
         form.instanceExtensionMaxCount > 100
       ) {
-        return 'Extensions per participant must be a whole number between 0 and 100.'
+        return translate('studio.moduleEditor.extensionCountRange')
       }
     }
     return undefined
@@ -222,7 +236,10 @@ export function useModuleEditorForm(context: ModuleEditorContext) {
       name: validateModuleName(form.name.trim()),
       description: validateDescriptionLength(form.description, DESCRIPTION_MAX_CHARACTERS),
       window: window.problem ?? validateSettings(),
-      order: Number.isInteger(form.order) && form.order >= 0 ? undefined : 'Order must be a non-negative whole number.',
+      order:
+        Number.isInteger(form.order) && form.order >= 0
+          ? undefined
+          : translate('studio.moduleEditor.orderInvalid'),
     }
     if (Object.values(problems.value).some(Boolean)) {
       focusFirstInvalid()

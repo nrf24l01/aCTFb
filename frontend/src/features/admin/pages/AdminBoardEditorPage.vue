@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { ChevronLeftIcon } from '@lucide/vue'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -30,6 +31,7 @@ import type { AdminBoard, BoardPermissionsResponse } from '@/shared/types/api'
  * Nothing is auto-saved: only an explicit submit writes, and a failure keeps
  * the whole draft on screen.
  */
+const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const { state } = useSession()
@@ -132,56 +134,56 @@ onMounted(() => {
         class="inline-flex items-center gap-1 text-muted-foreground underline decoration-border underline-offset-4"
       >
         <ChevronLeftIcon aria-hidden="true" class="size-3.5 shrink-0" />
-        {{ isEdit ? (board?.name ?? 'Board Studio') : 'Admin boards' }}
+        {{ isEdit ? (board?.name ?? t('navigation.boardStudio')) : t('admin.boardsAdmin.heading') }}
       </RouterLink>
     </div>
 
     <LoadingState v-if="loading" :rows="6" />
-    <ErrorAlert v-else-if="error" :error="error" title="Could not load board settings">
-      <Button variant="ghost" class="mt-2" @click="load">Retry</Button>
+    <ErrorAlert v-else-if="error" :error="error" :title="t('studio.pages.boardEditor.loadFailed')">
+      <Button variant="ghost" class="mt-2" @click="load">{{ t('common.retry') }}</Button>
     </ErrorAlert>
     <EmptyState
       v-else-if="!isEdit && !isAdmin"
-      title="Administrator access required"
-      description="Only a global admin can create a board. Board owners use the board's own Manage link."
+      :title="t('admin.adminOnlyTitle')"
+      :description="t('studio.pages.boardEditor.adminOnlyBody')"
     />
     <EmptyState
       v-else-if="isEdit && !canEditBoard"
-      title="No board settings access"
-      :description="`Your effective scoped permissions do not include editing this board. The backend re-checks every write.`"
+      :title="t('studio.pages.boardEditor.noAccessTitle')"
+      :description="t('studio.pages.boardEditor.noAccessBody')"
     >
       <Button as-child variant="outline">
-        <RouterLink :to="backToBoard">Back to Board Studio</RouterLink>
+        <RouterLink :to="backToBoard">{{ t('studio.pages.boardEditor.backToStudio') }}</RouterLink>
       </Button>
     </EmptyState>
 
     <template v-else>
       <PageHeader
-        :title="isEdit ? 'Edit board' : 'Create board'"
-        :description="isEdit ? `${board?.name ?? 'Board'} · ${board?.slug ?? ''}` : 'The board is saved as a draft; publishing is a separate action.'"
+        :title="isEdit ? t('studio.pages.boardEditor.editTitle') : t('studio.pages.boardEditor.createTitle')"
+        :description="isEdit ? `${board?.name ?? t('studio.pages.boardEditor.boardFallback')} · ${board?.slug ?? ''}` : t('studio.pages.boardEditor.createBody')"
       >
         <template #actions>
           <Button as-child variant="outline">
-            <RouterLink :to="backToBoard">{{ isEdit ? 'Back to settings' : 'Back to boards' }}</RouterLink>
+            <RouterLink :to="backToBoard">{{ isEdit ? t('studio.pages.boardEditor.backToSettings') : t('studio.pages.boardEditor.backToBoards') }}</RouterLink>
           </Button>
         </template>
       </PageHeader>
 
       <Alert v-if="saved" class="mb-4 rounded-none border-status-success-border bg-status-success-surface">
-        <AlertTitle>Changes saved</AlertTitle>
-        <AlertDescription>Saved to the server. Publishing is a separate action in Board Studio.</AlertDescription>
+        <AlertTitle>{{ t('studio.pages.savedTitle') }}</AlertTitle>
+        <AlertDescription>{{ t('studio.pages.boardEditor.savedBody') }}</AlertDescription>
       </Alert>
-      <ErrorAlert v-if="editor.error.value" :error="editor.error.value" title="Could not save board" class="mb-4" />
+      <ErrorAlert v-if="editor.error.value" :error="editor.error.value" :title="t('studio.pages.boardEditor.saveFailed')" class="mb-4" />
 
       <form class="authoring-body" novalidate @submit.prevent="save">
         <BoardEditorFields :editor="editor" />
 
         <div class="mt-6 flex flex-wrap items-center justify-end gap-2 border-t border-border pt-4">
           <Button as-child variant="ghost">
-            <RouterLink :to="backToBoard">Cancel</RouterLink>
+            <RouterLink :to="backToBoard">{{ t('common.cancel') }}</RouterLink>
           </Button>
           <Button type="submit" :disabled="editor.pending.value">
-            {{ editor.pending.value ? 'Saving…' : isEdit ? 'Save changes' : 'Create board' }}
+            {{ editor.pending.value ? t('common.saving') : isEdit ? t('studio.saveChanges') : t('studio.pages.boardEditor.createTitle') }}
           </Button>
         </div>
       </form>
@@ -189,9 +191,9 @@ onMounted(() => {
 
     <ConfirmDialog
       :open="editor.gateChangeConfirmOpen.value"
-      title="Change board access?"
-      description="This board currently uses access groups. Switching away from Selected audiences replaces that group gate: non-members holding the join code, or anyone for Public, would be able to join. This cannot be undone by cancelling later."
-      confirm-label="Change access"
+      :title="t('studio.pages.boardEditor.gateTitle')"
+      :description="t('studio.pages.boardEditor.gateBody')"
+      :confirm-label="t('studio.pages.boardEditor.gateConfirm')"
       destructive
       :pending="editor.pending.value"
       @update:open="(value) => { if (!value) editor.gateChangeConfirmOpen.value = false }"
@@ -199,9 +201,9 @@ onMounted(() => {
     />
     <ConfirmDialog
       :open="guard.discardOpen.value"
-      title="Discard board changes?"
-      description="Your unsaved edits will be lost. This cannot be undone."
-      confirm-label="Discard changes"
+      :title="t('studio.pages.boardEditor.discardTitle')"
+      :description="t('studio.pages.discardBody')"
+      :confirm-label="t('studio.pages.discardConfirm')"
       destructive
       @update:open="(value) => { if (!value) guard.keepEditing() }"
       @confirm="guard.discardAndLeave()"

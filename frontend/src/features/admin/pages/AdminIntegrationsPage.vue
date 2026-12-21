@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, reactive, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
@@ -19,10 +20,11 @@ import AdminSection from '@/features/admin/platform/AdminSection.vue'
 import OperatorLoadFailure from '@/features/admin/platform/OperatorLoadFailure.vue'
 import { integrationsApi } from '@/features/integrations/api'
 import { useSession } from '@/features/auth/session'
-import { errorMessage, errorReference } from '@/shared/api/errors'
+import { translateApiError } from '@/shared/i18n/errors'
 import { parseJsonObject } from '@/shared/lib/json'
 import type { IntegrationCreateRequest, IntegrationSummary } from '@/shared/types/api'
 
+const { t } = useI18n()
 const { state } = useSession()
 const isAdmin = computed(() => state.user?.roles.includes('admin') ?? false)
 
@@ -173,7 +175,7 @@ function credentialsObject(): Record<string, string> {
     const trimmed = line.trim()
     if (!trimmed) continue
     const index = trimmed.indexOf('=')
-    if (index <= 0) throw new Error('Credentials must be one key=value per line.')
+    if (index <= 0) throw new Error(t('admin.integrationsPage.credentialsFormat'))
     result[trimmed.slice(0, index).trim()] = trimmed.slice(index + 1).trim()
   }
   return result
@@ -182,16 +184,16 @@ function credentialsObject(): Record<string, string> {
 async function save() {
   formError.value = null
   if (!form.name.trim()) {
-    formError.value = new Error('Enter a name.')
+    formError.value = new Error(t('admin.integrationsPage.enterName'))
     return
   }
   if (needsDriver.value && !form.driver) {
-    formError.value = new Error('CONTAINER integrations require a driver (docker, podman or kubernetes).')
+    formError.value = new Error(t('admin.integrationsPage.driverRequired'))
     return
   }
   const settings = parseJsonObject(form.settings)
   if (settings === null) {
-    formError.value = new Error('Settings must be a JSON object.')
+    formError.value = new Error(t('admin.integrationsPage.settingsJson'))
     return
   }
   let credentials: Record<string, string>
@@ -279,13 +281,9 @@ async function remove() {
 
 function providerSummary(integration: IntegrationSummary): string {
   const parts = [integration.type]
-  if (integration.kind) parts.push(`kind ${integration.kind}`)
-  if (integration.driver) parts.push(`driver ${integration.driver}`)
+  if (integration.kind) parts.push(t('admin.integrationsPage.kindValue', { value: integration.kind }))
+  if (integration.driver) parts.push(t('admin.integrationsPage.driverValue', { value: integration.driver }))
   return parts.join(' · ')
-}
-
-function testTrace(uuid: string): string | null {
-  return testErrors.value[uuid] ? errorReference(testErrors.value[uuid]) : null
 }
 
 void load()
@@ -293,16 +291,16 @@ void load()
 
 <template>
   <PageContainer>
-    <PageHeader title="Integrations">
+    <PageHeader :title="t('admin.integrations')">
       <template #actions>
-        <Button v-if="isAdmin" @click="openCreate">New integration</Button>
+        <Button v-if="isAdmin" @click="openCreate">{{ t('admin.integrationsPage.newIntegration') }}</Button>
       </template>
     </PageHeader>
 
     <EmptyState
       v-if="!isAdmin"
-      title="Administrator access required"
-      description="Integrations are global-admin managed. Credentials are write-only and never returned by the API."
+      :title="t('admin.adminOnlyTitle')"
+      :description="t('admin.integrationsPage.adminOnlyBody')"
     />
 
     <template v-else>
@@ -310,27 +308,27 @@ void load()
       <OperatorLoadFailure
         v-else-if="error"
         :error="error"
-        feature="integrations"
-        title="Could not load integrations"
-        disabled-title="Integrations are disabled"
+        :feature="t('admin.integrationsPage.feature')"
+        :title="t('admin.integrationsPage.loadFailed')"
+        :disabled-title="t('admin.integrationsPage.disabledTitle')"
       >
-        <Button variant="ghost" class="mt-2" @click="load">Retry</Button>
+        <Button variant="ghost" class="mt-2" @click="load">{{ t('common.retry') }}</Button>
       </OperatorLoadFailure>
       <EmptyState
         v-else-if="items.length === 0"
-        title="No integrations"
-        description="Create a Git or compute provider. External health is only shown from a real backend test, never inferred."
+        :title="t('admin.integrationsPage.empty')"
+        :description="t('admin.integrationsPage.emptyBody')"
       />
       <div v-else class="border border-border">
-        <ErrorAlert v-if="actionError" :error="actionError" title="Could not delete integration" class="mb-3" />
+        <ErrorAlert v-if="actionError" :error="actionError" :title="t('admin.integrationsPage.deleteFailed')" class="mb-3" />
         <Table>
           <TableHeader>
             <TableRow class="border-border hover:bg-transparent">
-              <TableHead>Provider</TableHead>
-              <TableHead>Mapping</TableHead>
-              <TableHead>Status</TableHead>
-              <TableHead>Credentials</TableHead>
-              <TableHead class="text-right">Actions</TableHead>
+              <TableHead>{{ t('admin.integrationsPage.provider') }}</TableHead>
+              <TableHead>{{ t('admin.integrationsPage.mapping') }}</TableHead>
+              <TableHead>{{ t('admin.status') }}</TableHead>
+              <TableHead>{{ t('admin.integrationsPage.credentialsHead') }}</TableHead>
+              <TableHead class="text-right">{{ t('admin.actions') }}</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -338,7 +336,7 @@ void load()
               <TableCell class="min-w-0">
                 <span class="font-medium">{{ integration.name }}</span>
                 <span class="block break-words text-xs text-muted-foreground">
-                  {{ integration.baseUrl || 'No base URL configured' }}
+                  {{ integration.baseUrl || t('admin.integrationsPage.noBaseUrl') }}
                 </span>
               </TableCell>
               <TableCell class="whitespace-normal text-xs text-muted-foreground">
@@ -346,34 +344,31 @@ void load()
               </TableCell>
               <TableCell class="text-xs">
                 <StatusBadge :status="integration.status" />
-                <span v-if="testingUuid === integration.uuid" class="mt-1 block text-muted-foreground">Testing…</span>
+                <span v-if="testingUuid === integration.uuid" class="mt-1 block text-muted-foreground">{{ t('admin.integrationsPage.testing') }}</span>
                 <span v-else-if="testResults[integration.uuid]" class="mt-1 block">
-                  Test: {{ testResults[integration.uuid]?.ok ? 'OK' : 'Failed' }}
+                  {{ testResults[integration.uuid]?.ok ? t('admin.integrationsPage.testOk') : t('admin.integrationsPage.testFailedShort') }}
                   <span v-if="testResults[integration.uuid]?.message" class="text-muted-foreground">
                     — {{ testResults[integration.uuid]?.message }}
                   </span>
                 </span>
                 <span v-else-if="testErrors[integration.uuid]" class="mt-1 block text-status-error-ink">
-                  Test failed: {{ errorMessage(testErrors[integration.uuid]) }}
-                  <span v-if="testTrace(integration.uuid)" class="block text-muted-foreground">
-                    Reference: {{ testTrace(integration.uuid) }}
-                  </span>
+                  {{ t('admin.integrationsPage.testFailed', { message: translateApiError(testErrors[integration.uuid]) }) }}
                 </span>
-                <span v-else class="mt-1 block text-muted-foreground">Not tested from this session</span>
+                <span v-else class="mt-1 block text-muted-foreground">{{ t('admin.integrationsPage.notTested') }}</span>
               </TableCell>
               <TableCell class="text-xs">
-                {{ integration.credentialsConfigured ? 'Configured (hidden)' : 'None' }}
+                {{ integration.credentialsConfigured ? t('admin.integrationsPage.configured') : t('common.none') }}
               </TableCell>
               <TableCell class="text-right">
                 <div class="flex flex-wrap justify-end gap-1">
-                  <Button variant="outline" size="sm" :aria-label="`Edit ${integration.name}`" @click="openEdit(integration)">Edit</Button>
+                  <Button variant="outline" size="sm" :aria-label="t('admin.integrationsPage.editFor', { name: integration.name })" @click="openEdit(integration)">{{ t('admin.edit') }}</Button>
                   <Button
                     variant="ghost"
                     size="sm"
-                    :aria-label="`More actions for ${integration.name}`"
+                    :aria-label="t('admin.groupsPage.moreFor', { name: integration.name })"
                     @click="actionsTarget = integration"
                   >
-                    More
+                    {{ t('admin.more') }}
                   </Button>
                 </div>
               </TableCell>
@@ -382,8 +377,7 @@ void load()
         </Table>
       </div>
       <p v-if="items.length > 0" class="mt-2 text-xs text-muted-foreground">
-        Provider health comes from the server summary. The test action calls the backend provider check and never
-        simulates a connection.
+        {{ t('admin.integrationsPage.healthNote') }}
       </p>
     </template>
 
@@ -391,8 +385,7 @@ void load()
       <DialogContent class="rounded-none border-border bg-background sm:max-w-md">
         <DialogHeader>
           <DialogTitle>{{ actionsTarget?.name }}</DialogTitle>
-          <DialogDescription>Connection tests are explicit. Deletion is refused while templates or instances use
-            the integration.</DialogDescription>
+          <DialogDescription>{{ t('admin.integrationsPage.actionsBody') }}</DialogDescription>
         </DialogHeader>
         <div class="space-y-2">
           <Button
@@ -402,10 +395,10 @@ void load()
             :disabled="testingUuid === actionsTarget.uuid"
             @click="testConnection(actionsTarget)"
           >
-            {{ testingUuid === actionsTarget.uuid ? 'Testing…' : 'Test connection' }}
+            {{ testingUuid === actionsTarget.uuid ? t('admin.integrationsPage.testing') : t('admin.integrationsPage.testConnection') }}
           </Button>
           <Button variant="ghost" class="w-full justify-start text-destructive" @click="requestDelete">
-            Delete integration…
+            {{ t('admin.integrationsPage.deleteAction') }}
           </Button>
         </div>
       </DialogContent>
@@ -414,18 +407,17 @@ void load()
     <Dialog v-model:open="dialogOpen" @update:open="(open) => { if (!open) form.credentials = '' }">
       <DialogContent class="max-h-[90dvh] overflow-y-auto rounded-none border-border bg-background sm:max-w-xl">
         <DialogHeader>
-          <DialogTitle>{{ editTarget ? 'Edit integration' : 'New integration' }}</DialogTitle>
+          <DialogTitle>{{ editTarget ? t('admin.integrationsPage.editTitle') : t('admin.integrationsPage.newTitle') }}</DialogTitle>
           <DialogDescription>
-            Credentials are write-only: leave the field blank to keep existing values. The field is cleared after
-            save and is never placed in Web Storage.
+            {{ t('admin.integrationsPage.dialogBody') }}
           </DialogDescription>
         </DialogHeader>
         <form class="space-y-5" novalidate @submit.prevent="save">
-          <ErrorAlert v-if="formError" :error="formError" title="Could not save integration" />
+          <ErrorAlert v-if="formError" :error="formError" :title="t('admin.integrationsPage.saveFailed')" />
 
-          <AdminSection title="Provider">
+          <AdminSection :title="t('admin.integrationsPage.providerSection')">
             <div class="grid gap-3 sm:grid-cols-2">
-              <FormField label="Type" for-id="integration-type">
+              <FormField :label="t('admin.integrationsPage.type')" for-id="integration-type">
                 <Select v-model="form.type" :disabled="Boolean(editTarget)" @update:model-value="syncType">
                   <SelectTrigger id="integration-type"><SelectValue /></SelectTrigger>
                   <SelectContent>
@@ -441,14 +433,14 @@ void load()
                   </SelectContent>
                 </Select>
               </FormField>
-              <FormField label="Name" for-id="integration-name">
+              <FormField :label="t('admin.integrationsPage.name')" for-id="integration-name">
                 <Input id="integration-name" v-model="form.name" />
               </FormField>
             </div>
             <FormField
-              label="Base URL"
+              :label="t('admin.integrationsPage.baseUrl')"
               for-id="integration-base-url"
-              hint="Admin-configured provider URL; never a per-request client URL."
+              :hint="t('admin.integrationsPage.baseUrlHint')"
             >
               <Input id="integration-base-url" v-model="form.baseUrl" />
             </FormField>
@@ -456,11 +448,11 @@ void load()
 
           <AdminSection
             v-if="!isGit"
-            title="Runtime mapping"
-            description="Node kind and provider driver are independent: a CONTAINER can run on Docker, Podman or Kubernetes."
+            :title="t('admin.integrationsPage.runtimeMapping')"
+            :description="t('admin.integrationsPage.runtimeMappingBody')"
           >
             <div class="grid gap-3 sm:grid-cols-2">
-              <FormField label="Kind" for-id="integration-kind" hint="VM and CONTAINER cannot mix in one template.">
+              <FormField :label="t('admin.integrationsPage.kind')" for-id="integration-kind" :hint="t('admin.integrationsPage.kindHint')">
                 <Select v-model="form.kind">
                   <SelectTrigger id="integration-kind"><SelectValue /></SelectTrigger>
                   <SelectContent>
@@ -469,8 +461,7 @@ void load()
                   </SelectContent>
                 </Select>
               </FormField>
-              <FormField label="Driver" for-id="integration-driver" hint="Separate from kind; no provider options are
-                invented.">
+              <FormField :label="t('admin.integrationsPage.driver')" for-id="integration-driver" :hint="t('admin.integrationsPage.driverHint')">
                 <Select v-model="form.driver">
                   <SelectTrigger id="integration-driver"><SelectValue /></SelectTrigger>
                   <SelectContent>
@@ -485,15 +476,14 @@ void load()
             </div>
           </AdminSection>
 
-          <AdminSection title="Credentials and settings" description="One key=value per line. Values are never
-            displayed again.">
+          <AdminSection :title="t('admin.integrationsPage.credentialsSection')" :description="t('admin.integrationsPage.credentialsSectionBody')">
             <div class="space-y-3">
               <FormField
-                label="Credentials (write-only)"
+                :label="t('admin.integrationsPage.credentialsLabel')"
                 for-id="integration-credentials"
                 :hint="editTarget
-                  ? 'Blank keeps the stored credentials. A non-blank map replaces every stored key, so re-enter all of them.'
-                  : 'Stored sealed; never returned by the API.'"
+                  ? t('admin.integrationsPage.credentialsHintEdit')
+                  : t('admin.integrationsPage.credentialsHintCreate')"
               >
                 <Textarea
                   id="integration-credentials"
@@ -503,55 +493,54 @@ void load()
                   spellcheck="false"
                 />
               </FormField>
-              <FormField label="Settings JSON" for-id="integration-settings" hint="A JSON object; provider-specific
-                options stay bounded by the backend.">
+              <FormField :label="t('admin.integrationsPage.settingsLabel')" for-id="integration-settings" :hint="t('admin.integrationsPage.settingsHint')">
                 <Textarea id="integration-settings" v-model="form.settings" rows="3" spellcheck="false" />
               </FormField>
               <p v-if="editTarget" class="text-sm text-muted-foreground" data-slot="settings-retained">
                 {{ settingsChanged
-                  ? 'Saving replaces the stored settings with this JSON object.'
-                  : 'Stored settings are kept as they are. Edit the JSON to replace them.' }}
+                  ? t('admin.integrationsPage.settingsReplaced')
+                  : t('admin.integrationsPage.settingsKept') }}
               </p>
             </div>
           </AdminSection>
 
           <AdminSection
             v-if="isCompute"
-            title="Instance publication policy"
+            :title="t('admin.integrationsPage.publicationPolicy')"
             :description="editTarget?.publicationPolicyConfigured
-              ? 'A publication policy is configured. It is kept unless you enter new values here.'
-              : 'Applied to runtime instances created through this integration.'"
+              ? t('admin.integrationsPage.policyConfigured')
+              : t('admin.integrationsPage.policyDefault')"
           >
             <div class="space-y-3">
               <p v-if="editTarget" class="text-sm text-muted-foreground" data-slot="policy-retained">
                 {{ policyChanged
-                  ? 'Saving replaces the stored publication policy with these values.'
-                  : 'The stored publication policy is kept as it is.' }}
+                  ? t('admin.integrationsPage.policyReplaced')
+                  : t('admin.integrationsPage.policyKept') }}
               </p>
               <div class="grid gap-3 sm:grid-cols-2">
-                <FormField label="Public TCP host" for-id="integration-public-host">
+                <FormField :label="t('admin.integrationsPage.publicTcpHost')" for-id="integration-public-host">
                   <Input id="integration-public-host" v-model="form.publicTcpHost" />
                 </FormField>
-                <FormField label="HTTP base domain" for-id="integration-http-domain">
+                <FormField :label="t('admin.integrationsPage.httpBaseDomain')" for-id="integration-http-domain">
                   <Input id="integration-http-domain" v-model="form.httpBaseDomain" />
                 </FormField>
-                <FormField label="Port from" for-id="integration-port-from">
+                <FormField :label="t('admin.integrationsPage.portFrom')" for-id="integration-port-from">
                   <Input id="integration-port-from" v-model="form.publicPortFrom" type="number" min="1" max="65535" />
                 </FormField>
-                <FormField label="Port to" for-id="integration-port-to">
+                <FormField :label="t('admin.integrationsPage.portTo')" for-id="integration-port-to">
                   <Input id="integration-port-to" v-model="form.publicPortTo" type="number" min="1" max="65535" />
                 </FormField>
               </div>
               <label class="flex min-h-11 items-center gap-2 text-sm">
                 <Checkbox v-model="form.forceHttps" />
-                Force HTTPS
+                {{ t('admin.integrationsPage.forceHttps') }}
               </label>
             </div>
           </AdminSection>
 
           <DialogFooter>
-            <Button type="button" variant="ghost" :disabled="pending" @click="closeDialog">Cancel</Button>
-            <Button type="submit" :disabled="pending">{{ pending ? 'Saving…' : 'Save integration' }}</Button>
+            <Button type="button" variant="ghost" :disabled="pending" @click="closeDialog">{{ t('common.cancel') }}</Button>
+            <Button type="submit" :disabled="pending">{{ pending ? t('common.saving') : t('admin.integrationsPage.saveIntegration') }}</Button>
           </DialogFooter>
         </form>
       </DialogContent>
@@ -559,9 +548,9 @@ void load()
 
     <ConfirmDialog
       :open="Boolean(deleteTarget)"
-      title="Delete integration"
-      description="The backend refuses while templates, bindings or active instances require this integration."
-      confirm-label="Delete integration"
+      :title="t('admin.integrationsPage.deleteTitle')"
+      :description="t('admin.integrationsPage.deleteBody')"
+      :confirm-label="t('admin.integrationsPage.deleteConfirm')"
       destructive
       :pending="deleting"
       @update:open="(open) => { if (!open) deleteTarget = null }"

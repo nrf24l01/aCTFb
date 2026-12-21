@@ -61,7 +61,8 @@ describe('SearchPicker', () => {
     await wrapper.get('input').setValue('x')
     await vi.advanceTimersByTimeAsync(250)
     await flushPromises()
-    expect(wrapper.text()).toContain('boom')
+    // Unknown failures use the localized generic message, never raw error text.
+    expect(wrapper.text()).toContain('Something went wrong. Try again.')
     expect(wrapper.text()).toContain('Retry')
   })
 })

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -10,9 +11,10 @@ import PageContainer from '@/components/layout/PageContainer.vue'
 import PageHeader from '@/components/layout/PageHeader.vue'
 import { projectsApi } from '@/features/projects/api'
 import { useSession } from '@/features/auth/session'
-import { formatDateTime, plural } from '@/shared/lib/format'
+import { formatDateTime } from '@/shared/lib/format'
 import type { Project, ProjectKind } from '@/shared/types/api'
 
+const { t } = useI18n()
 const { state } = useSession()
 const router = useRouter()
 const isStaff = computed(() => state.user?.roles.includes('admin') ?? false)
@@ -31,12 +33,12 @@ const draftKind = ref<ProjectKind>('TASK')
 const draftDescription = ref('')
 
 const kindLabels: Record<ProjectKind, string> = {
-  TASK: 'Task',
-  PENTEST: 'Pentest',
-  ATTACK_DEFENSE: 'Attack + defense',
-  ENVIRONMENT: 'Environment',
-  COMPONENT: 'Component',
-  TEST_SUITE: 'Test suite',
+  TASK: 'admin.library.kindTask',
+  PENTEST: 'admin.library.kindPentest',
+  ATTACK_DEFENSE: 'admin.library.kindAttackDefense',
+  ENVIRONMENT: 'admin.library.kindEnvironment',
+  COMPONENT: 'admin.library.kindComponent',
+  TEST_SUITE: 'admin.library.kindTestSuite',
 }
 
 async function load() {
@@ -89,33 +91,33 @@ void load()
 
 <template>
   <PageContainer>
-    <PageHeader title="Library">
+    <PageHeader :title="t('navigation.library')">
       <template #actions>
-        <Button v-if="isStaff" data-testid="library-new-project" @click="openCreate">New project</Button>
+        <Button v-if="isStaff" data-testid="library-new-project" @click="openCreate">{{ t('admin.library.newProject') }}</Button>
       </template>
     </PageHeader>
 
     <EmptyState
       v-if="!isStaff"
-      title="Administrator access required"
-      description="The library lists authoring projects with their drafts and immutable releases."
+      :title="t('admin.adminOnlyTitle')"
+      :description="t('admin.library.adminOnlyBody')"
     />
 
     <template v-else>
-      <ErrorAlert v-if="error && !loading" :error="error" title="Could not load the library" class="mb-4" />
+      <ErrorAlert v-if="error && !loading" :error="error" :title="t('admin.library.loadFailed')" class="mb-4" />
       <LoadingState v-if="loading && items.length === 0" />
 
       <template v-else>
         <div class="mb-4 flex items-center gap-2 text-sm text-muted-foreground">
-          <span>{{ plural(total, 'project') }}</span>
+          <span>{{ t('admin.library.count', { count: total }, total) }}</span>
         </div>
 
         <EmptyState
           v-if="items.length === 0 && !loading"
-          title="No projects yet"
-          description="Create a project to author a task, environment or course package with local Git versioning."
+          :title="t('admin.library.empty')"
+          :description="t('admin.library.emptyBody')"
         >
-          <Button variant="outline" @click="openCreate">New project</Button>
+          <Button variant="outline" @click="openCreate">{{ t('admin.library.newProject') }}</Button>
         </EmptyState>
 
         <div v-else>
@@ -123,7 +125,7 @@ void load()
             class="hidden grid-cols-[minmax(0,1.2fr)_minmax(0,6rem)_minmax(0,8rem)_minmax(0,9rem)] gap-4 border-b border-border px-3 py-2 text-sm text-muted-foreground lg:grid"
             aria-hidden="true"
           >
-            <span>Project</span><span>Kind</span><span>Draft state</span><span>Updated</span>
+            <span>{{ t('admin.library.project') }}</span><span>{{ t('admin.library.kind') }}</span><span>{{ t('admin.library.draftState') }}</span><span>{{ t('admin.templatesPage.updated') }}</span>
           </div>
           <RouterLink
             v-for="project in items"
@@ -135,10 +137,10 @@ void load()
               <h2 class="break-words text-base font-semibold">{{ project.name }}</h2>
               <p class="break-words font-mono text-xs text-muted-foreground">{{ project.slug }}</p>
             </div>
-            <p class="text-sm text-muted-foreground">{{ kindLabels[project.kind] }}</p>
-            <p class="text-sm text-muted-foreground">{{ project.archivedAt ? 'Archived' : 'Draft' }}</p>
+            <p class="text-sm text-muted-foreground">{{ t(kindLabels[project.kind]) }}</p>
+            <p class="text-sm text-muted-foreground">{{ project.archivedAt ? t('admin.library.archived') : t('admin.library.draft') }}</p>
             <p class="text-xs text-muted-foreground">
-              <span class="lg:hidden">Updated </span>{{ formatDateTime(project.updatedAt) }}
+              <span class="lg:hidden">{{ t('admin.templatesPage.updatedPrefix') }}</span>{{ formatDateTime(project.updatedAt) }}
             </p>
           </RouterLink>
         </div>
@@ -151,21 +153,21 @@ void load()
       class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
       role="dialog"
       aria-modal="true"
-      aria-label="New project"
+      :aria-label="t('admin.library.newProject')"
       @click.self="createOpen = false"
     >
       <form
         class="w-full max-w-md space-y-4 rounded-lg border border-border bg-background p-6"
         @submit.prevent="createProject"
       >
-        <h2 class="text-lg font-semibold">New project</h2>
-        <ErrorAlert v-if="createError" :error="createError" title="Could not create project" />
+        <h2 class="text-lg font-semibold">{{ t('admin.library.newProject') }}</h2>
+        <ErrorAlert v-if="createError" :error="createError" :title="t('admin.library.createFailed')" />
         <label class="block space-y-1">
-          <span class="text-sm font-medium">Name</span>
-          <Input v-model="draftName" required :maxlength="200" placeholder="Welcome lab" />
+          <span class="text-sm font-medium">{{ t('studio.boardEditor.name') }}</span>
+          <Input v-model="draftName" required :maxlength="200" :placeholder="t('admin.library.namePlaceholder')" />
         </label>
         <label class="block space-y-1">
-          <span class="text-sm font-medium">Slug</span>
+          <span class="text-sm font-medium">{{ t('admin.library.slug') }}</span>
           <Input
             v-model="draftSlug"
             required
@@ -173,27 +175,27 @@ void load()
             placeholder="welcome-lab"
             class="font-mono"
           />
-          <span class="text-xs text-muted-foreground">Lowercase letters, digits and dashes.</span>
+          <span class="text-xs text-muted-foreground">{{ t('admin.library.slugHint') }}</span>
         </label>
         <label class="block space-y-1">
-          <span class="text-sm font-medium">Kind</span>
+          <span class="text-sm font-medium">{{ t('admin.library.kind') }}</span>
           <select v-model="draftKind" class="w-full rounded-md border border-border bg-background px-3 py-2 text-sm">
-            <option value="TASK">Task</option>
-            <option value="ENVIRONMENT">Environment</option>
-            <option value="PENTEST">Pentest</option>
-            <option value="ATTACK_DEFENSE">Attack + defense</option>
-            <option value="COMPONENT">Component</option>
-            <option value="TEST_SUITE">Test suite</option>
+            <option value="TASK">{{ t('admin.library.kindTask') }}</option>
+            <option value="ENVIRONMENT">{{ t('admin.library.kindEnvironment') }}</option>
+            <option value="PENTEST">{{ t('admin.library.kindPentest') }}</option>
+            <option value="ATTACK_DEFENSE">{{ t('admin.library.kindAttackDefense') }}</option>
+            <option value="COMPONENT">{{ t('admin.library.kindComponent') }}</option>
+            <option value="TEST_SUITE">{{ t('admin.library.kindTestSuite') }}</option>
           </select>
         </label>
         <label class="block space-y-1">
-          <span class="text-sm font-medium">Description</span>
-          <Input v-model="draftDescription" :maxlength="20000" placeholder="Optional" />
+          <span class="text-sm font-medium">{{ t('studio.description') }}</span>
+          <Input v-model="draftDescription" :maxlength="20000" :placeholder="t('common.optional')" />
         </label>
         <div class="flex justify-end gap-2">
-          <Button type="button" variant="ghost" :disabled="creating" @click="createOpen = false">Cancel</Button>
+          <Button type="button" variant="ghost" :disabled="creating" @click="createOpen = false">{{ t('common.cancel') }}</Button>
           <Button type="submit" :disabled="creating || !draftSlug.trim()">
-            {{ creating ? 'Creating…' : 'Create project' }}
+            {{ creating ? t('admin.templatesPage.creating') : t('admin.library.createProject') }}
           </Button>
         </div>
       </form>

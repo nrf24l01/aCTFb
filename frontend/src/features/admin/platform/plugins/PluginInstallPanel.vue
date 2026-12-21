@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
@@ -31,42 +32,42 @@ const emit = defineEmits<{
   (event: 'toggle-permission', value: string): void
   (event: 'install'): void
 }>()
+
+const { t } = useI18n()
 </script>
 
 <template>
   <div class="space-y-4">
     <p class="text-xs text-muted-foreground">
-      Server-side package path relative to <code class="font-mono">ACTFB_PLUGINS_DIR/incoming</code>. Installation
-      validates first and leaves the plugin disabled; enabling is a separate explicit action. Nothing from the
-      package runs in this page.
+      {{ t('admin.pluginInstall.introLead') }} <code class="font-mono">ACTFB_PLUGINS_DIR/incoming</code>. {{ t('admin.pluginInstall.introTail') }}
     </p>
 
     <div class="flex flex-wrap items-end gap-2">
       <label class="min-w-0 flex-1 space-y-1">
         <span class="block text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
-          Package path
+          {{ t('admin.pluginsPage.packagePath') }}
         </span>
         <Input
           :model-value="props.packagePath"
-          placeholder="hello"
+          :placeholder="t('admin.pluginsPage.packagePathPlaceholder')"
           autocomplete="off"
           spellcheck="false"
           @update:model-value="emit('update:packagePath', String($event))"
         />
       </label>
       <Button variant="outline" :disabled="busy || !props.packagePath.trim()" @click="emit('validate')">
-        Validate
+        {{ t('admin.pluginInstall.validate') }}
       </Button>
     </div>
 
-    <ErrorAlert v-if="error" :error="error" title="Package validation or install failed" />
+    <ErrorAlert v-if="error" :error="error" :title="t('admin.pluginInstall.failedTitle')" />
 
     <template v-if="validation">
       <div>
         <p class="text-sm font-medium">
-          Validation: {{ validation.valid ? 'valid' : 'invalid' }}
+          {{ t('admin.pluginInstall.validation', { state: validation.valid ? t('admin.pluginInstall.valid') : t('admin.pluginInstall.invalid') }) }}
         </p>
-        <p v-if="validation.findings.length === 0" class="text-xs text-muted-foreground">No findings.</p>
+        <p v-if="validation.findings.length === 0" class="text-xs text-muted-foreground">{{ t('admin.pluginInstall.noFindings') }}</p>
         <ul v-else class="mt-2 space-y-1">
           <li
             v-for="(finding, index) in validation.findings"
@@ -86,7 +87,7 @@ const emit = defineEmits<{
         <div>
           <p class="text-sm font-semibold">{{ validation.name || validation.id }} {{ validation.version }}</p>
           <p class="text-xs text-status-attention-ink">
-            Installing third-party code is a trust decision. Installation alone does not enable the plugin.
+            {{ t('admin.pluginInstall.trustNote') }}
           </p>
         </div>
 
@@ -95,7 +96,7 @@ const emit = defineEmits<{
           class="grid gap-3 sm:grid-cols-2"
         >
           <div v-if="(validation.capabilities?.length ?? 0) > 0">
-            <p class="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Capabilities</p>
+            <p class="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">{{ t('admin.pluginInstall.capabilities') }}</p>
             <label
               v-for="capability in validation.capabilities ?? []"
               :key="capability"
@@ -109,7 +110,7 @@ const emit = defineEmits<{
             </label>
           </div>
           <div v-if="(validation.permissions?.length ?? 0) > 0">
-            <p class="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Permissions</p>
+            <p class="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">{{ t('admin.tokensPanel.permissions') }}</p>
             <label
               v-for="permission in validation.permissions ?? []"
               :key="permission.id"
@@ -123,10 +124,10 @@ const emit = defineEmits<{
             </label>
           </div>
         </div>
-        <p v-else class="text-xs text-muted-foreground">This package requests no capabilities or permissions.</p>
+        <p v-else class="text-xs text-muted-foreground">{{ t('admin.pluginInstall.noneRequested') }}</p>
 
         <div v-if="(validation.dependencies?.length ?? 0) > 0">
-          <p class="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Dependencies</p>
+          <p class="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">{{ t('admin.pluginInstall.dependencies') }}</p>
           <p v-for="dependency in validation.dependencies ?? []" :key="dependency.id" class="text-xs">
             {{ dependency.id }} {{ dependency.version }}
           </p>
@@ -141,23 +142,21 @@ const emit = defineEmits<{
             @update:model-value="emit('update:approveTrustedJs', $event === true)"
           />
           <span>
-            This package requests trusted-js. It is not a sandbox; it runs with platform-origin capabilities. I
-            explicitly accept that risk for this installation.
+            {{ t('admin.pluginInstall.trustedJS') }}
           </span>
         </label>
 
         <Button variant="destructive" :disabled="installing" @click="emit('install')">
-          {{ installing ? 'Installing…' : 'Install without enabling' }}
+          {{ installing ? t('admin.pluginInstall.installing') : t('admin.pluginInstall.install') }}
         </Button>
       </div>
       <p v-else-if="validation.valid" class="text-xs text-status-attention-ink">
-        The backend returned no manifest approval metadata, so install stays blocked instead of auto-approving an
-        unknown capability set.
+        {{ t('admin.pluginInstall.noApprovalMetadata') }}
       </p>
     </template>
 
     <p class="text-xs text-muted-foreground">
-      Capability approvals apply to the validated path only; changing the path requires validating again.
+      {{ t('admin.pluginInstall.approvalsNote') }}
     </p>
   </div>
 </template>

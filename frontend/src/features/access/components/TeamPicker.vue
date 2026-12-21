@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import SearchPicker, { type SearchPickerOption } from '@/features/access/components/SearchPicker.vue'
+import { useI18n } from 'vue-i18n'
 import type { TeamDirectoryEntry } from '@/shared/types/api'
 
 /** Team adapter for the shared search picker (team audience membership). */
@@ -13,6 +14,8 @@ const props = defineProps<{
 const emit = defineEmits<{
   (event: 'select', team: TeamDirectoryEntry): void
 }>()
+
+const { t } = useI18n()
 
 async function search(query: string, signal: AbortSignal): Promise<SearchPickerOption[]> {
   const teams = await props.search(query, signal)
@@ -32,7 +35,7 @@ function onSelect(option: SearchPickerOption) {
   <SearchPicker
     :search="search"
     :exclude="exclude"
-    :placeholder="placeholder ?? 'Search teams by name or UUID'"
+    :placeholder="placeholder ?? t('admin.picker.teamPlaceholder')"
     :label="label"
     @select="onSelect"
   />

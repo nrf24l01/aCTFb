@@ -5,6 +5,7 @@ import { parseDateWindow, validateBoardName, validateSlug } from '@/features/adm
 import { formatDateTimeLocal } from '@/shared/lib/format'
 import { DESCRIPTION_MAX_CHARACTERS, validateDescriptionLength } from '@/shared/lib/text'
 import { isApiError } from '@/shared/api/errors'
+import { translate } from '@/shared/i18n'
 import type {
   AccessGroup,
   AdminBoard,
@@ -42,12 +43,24 @@ export type BoardEditor = ReturnType<typeof useBoardEditorForm>
 
 export const boardAccessModes: Array<{
   value: Exclude<BoardAccessMode, 'LEGACY'>
-  label: string
-  description: string
+  labelKey: string
+  descriptionKey: string
 }> = [
-  { value: 'PUBLIC', label: 'Public', description: 'Anyone can browse the published board. Sign-in is still required to join, submit and score.' },
-  { value: 'AUDIENCE', label: 'Selected audiences', description: 'Only members of the selected access groups can join.' },
-  { value: 'INVITE', label: 'Invite code', description: 'Joining requires the board join code. The code is issued and replaced in the Join code panel; replacing it invalidates the old code.' },
+  {
+    value: 'PUBLIC',
+    labelKey: 'boards.accessMode.public',
+    descriptionKey: 'studio.boardEditor.modePublicBody',
+  },
+  {
+    value: 'AUDIENCE',
+    labelKey: 'boards.accessMode.audience',
+    descriptionKey: 'studio.boardEditor.modeAudienceBody',
+  },
+  {
+    value: 'INVITE',
+    labelKey: 'boards.accessMode.invite',
+    descriptionKey: 'studio.boardEditor.modeInviteBody',
+  },
 ]
 
 export function useBoardEditorForm(context: BoardEditorContext) {
@@ -186,11 +199,11 @@ export function useBoardEditorForm(context: BoardEditorContext) {
 
   function validateSettings(): string | undefined {
     if (showAudience.value && form.accessGroupUuids.length === 0) {
-      return 'Choose at least one access group.'
+      return translate('studio.boardEditor.chooseAccessGroup')
     }
     if (form.participationMode === 'TEAM') {
       if (form.teamMinMembers < 1 || form.teamMaxMembers > 100 || form.teamMaxMembers < form.teamMinMembers) {
-        return 'Team minimum must be 1–100 and maximum must be between minimum and 100.'
+        return translate('studio.boardEditor.teamRange')
       }
     }
     return undefined

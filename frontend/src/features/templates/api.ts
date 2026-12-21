@@ -15,6 +15,7 @@ import type {
   DeploymentTemplateVersionListResponse,
 } from '@/shared/types/api'
 import { pageQuery, withQuery } from '@/shared/api/query'
+import { translate } from '@/shared/i18n'
 
 const base = (templateUuid: string) => `/admin/deployment-templates/${templateUuid}`
 
@@ -25,7 +26,7 @@ export const templatesApi = {
       'apiVersion: actfb.dev/v1alpha1',
       'kind: DeploymentTemplate',
       'metadata:',
-      '  name: Untitled deployment template',
+      `  name: '${translate('admin.templateEditor.untitled').replaceAll("'", "''")}',`,
       `  slug: ${slug}`,
       "  description: ''",
       'nodes: []',

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import EmptyState from '@/components/layout/EmptyState.vue'
@@ -12,9 +13,10 @@ import StatusPill from '@/components/layout/StatusPill.vue'
 import { boardsApi } from '@/features/boards/api/boards'
 import { useSession } from '@/features/auth/session'
 import { accessModeLabel, participationLabel } from '@/features/boards/accessMode'
-import { formatDateTime, plural } from '@/shared/lib/format'
+import { formatDateTime } from '@/shared/lib/format'
 import type { Board } from '@/shared/types/api'
 
+const { t } = useI18n()
 const route = useRoute()
 const { state } = useSession()
 const isAdmin = computed(() => state.user?.roles.includes('admin') ?? false)
@@ -60,38 +62,38 @@ watch(() => state.user?.uuid, () => {
 
 <template>
   <PageContainer>
-    <PageHeader title="Boards">
+    <PageHeader :title="t('boards.catalog.title')">
       <template #actions>
-        <Button v-if="isAdmin" as-child><RouterLink to="/admin/boards/new">Create board</RouterLink></Button>
+        <Button v-if="isAdmin" as-child><RouterLink to="/admin/boards/new">{{ t('admin.boardsAdmin.create') }}</RouterLink></Button>
       </template>
     </PageHeader>
 
     <EmptyState
       v-if="!isAdmin"
-      title="Administrator access required"
-      description="Only a global admin can create boards or list every board. Board owners use the board's own Manage link."
+      :title="t('admin.adminOnlyTitle')"
+      :description="t('admin.boardsAdmin.adminOnlyBody')"
     />
 
     <template v-else>
       <form class="mb-5 flex flex-wrap items-center gap-2" @submit.prevent="load(true)">
-        <Input v-model="query" type="search" aria-label="Search boards" placeholder="Search boards" :maxlength="128" class="max-w-sm" />
-        <Button type="submit" variant="outline" :disabled="loading">Search</Button>
+        <Input v-model="query" type="search" :aria-label="t('admin.boardsAdmin.search')" :placeholder="t('admin.boardsAdmin.search')" :maxlength="128" class="max-w-sm" />
+        <Button type="submit" variant="outline" :disabled="loading">{{ t('common.search') }}</Button>
       </form>
       <LoadingState v-if="loading && items.length === 0" />
-      <ErrorAlert v-else-if="error" :error="error" title="Could not load admin boards">
-        <Button variant="ghost" class="mt-2" @click="load(true)">Retry</Button>
+      <ErrorAlert v-else-if="error" :error="error" :title="t('admin.boardsAdmin.loadFailed')">
+        <Button variant="ghost" class="mt-2" @click="load(true)">{{ t('common.retry') }}</Button>
       </ErrorAlert>
       <EmptyState
         v-else-if="items.length === 0"
-        title="No boards"
-        :description="query.trim() ? 'Try another board name.' : 'Create a board, add its modules and publish when the content is ready.'"
+        :title="t('admin.boardsAdmin.empty')"
+        :description="query.trim() ? t('admin.boardsAdmin.emptySearch') : t('admin.boardsAdmin.emptyBody')"
       >
-        <Button as-child><RouterLink to="/admin/boards/new">Create board</RouterLink></Button>
+        <Button as-child><RouterLink to="/admin/boards/new">{{ t('admin.boardsAdmin.create') }}</RouterLink></Button>
       </EmptyState>
 
       <div v-else>
         <div class="hidden grid-cols-[minmax(0,1fr)_8rem_9rem_8rem_5rem] gap-4 border-b border-border px-3 py-2 text-sm text-muted-foreground lg:grid" aria-hidden="true">
-          <span>Board</span><span>State</span><span>Access</span><span>Participation</span><span class="text-right">Modules</span>
+          <span>{{ t('boards.board') }}</span><span>{{ t('admin.boardsAdmin.state') }}</span><span>{{ t('admin.boardsAdmin.access') }}</span><span>{{ t('admin.boardsAdmin.participation') }}</span><span class="text-right">{{ t('admin.boardsAdmin.modules') }}</span>
         </div>
         <RouterLink
           v-for="board in items"
@@ -111,10 +113,10 @@ watch(() => state.user?.uuid, () => {
           <StatusPill :status="board.status" />
           <span class="text-sm text-muted-foreground">{{ accessModeLabel(board.accessMode) }}</span>
           <span class="text-sm text-muted-foreground">{{ participationLabel(board.participationMode) }}</span>
-          <span class="text-sm tabular-nums lg:text-right"><span class="lg:hidden">{{ plural(board.modulesCount, 'module') }}</span><span class="hidden lg:inline">{{ board.modulesCount }}</span></span>
+          <span class="text-sm tabular-nums lg:text-right"><span class="lg:hidden">{{ t('boards.modules', { count: board.modulesCount }, board.modulesCount) }}</span><span class="hidden lg:inline">{{ board.modulesCount }}</span></span>
         </RouterLink>
         <Button v-if="hasMore" variant="outline" :disabled="loading" @click="load(false)">
-          {{ loading ? 'Loading…' : 'Load more' }}
+          {{ loading ? t('common.loading') : t('boards.loadMore') }}
         </Button>
       </div>
     </template>

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { ChevronLeftIcon } from '@lucide/vue'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -45,6 +46,7 @@ import type { AdminBoard, AdminModule, BoardPermissionsResponse } from '@/shared
  * time. Every control is gated by the live scoped permission response; there is
  * no client-side admin bypass and the backend re-checks each write.
  */
+const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const boardUuid = computed(() => String(route.params.boardUuid))
@@ -188,7 +190,7 @@ async function load(mode: 'initial' | 'refresh' = 'initial') {
     const moduleWalk = await loadAllAdminModules(uuid, { resume: modulePage })
     if (token !== loadToken) return
     if (moduleWalk.items.length < moduleWalk.total) {
-      throw new Error('Could not load the remaining modules. Try again.')
+      throw new Error(t('studio.boardPage.remainingModules'))
     }
     board.value = loadedBoard
     modules.value = moduleWalk.items
@@ -324,28 +326,28 @@ void load()
         class="inline-flex items-center gap-1 text-muted-foreground underline decoration-border underline-offset-4"
       >
         <ChevronLeftIcon aria-hidden="true" class="size-3.5 shrink-0" />
-        Admin boards
+        {{ t('admin.boardsAdmin.heading') }}
       </RouterLink>
       <RouterLink :to="`/boards/${boardUuid}`" class="text-muted-foreground underline decoration-border underline-offset-4">
-        View as participant
+        {{ t('studio.boardPage.viewAsParticipant') }}
       </RouterLink>
     </div>
 
     <LoadingState v-if="loading" :rows="6" />
-    <ErrorAlert v-else-if="error" :error="error" title="Could not load board">
-      <Button variant="ghost" class="mt-2" @click="load('initial')">Retry</Button>
+    <ErrorAlert v-else-if="error" :error="error" :title="t('studio.boardPage.loadFailed')">
+      <Button variant="ghost" class="mt-2" @click="load('initial')">{{ t('common.retry') }}</Button>
     </ErrorAlert>
-    <ErrorAlert v-else-if="!hasAnyControl && permissionsError" :error="permissionsError" title="Could not load scoped permissions">
-      <Button variant="ghost" class="mt-2" @click="load('initial')">Retry</Button>
+    <ErrorAlert v-else-if="!hasAnyControl && permissionsError" :error="permissionsError" :title="t('studio.boardPage.permissionsFailed')">
+      <Button variant="ghost" class="mt-2" @click="load('initial')">{{ t('common.retry') }}</Button>
     </ErrorAlert>
     <EmptyState
       v-else-if="!hasAnyControl"
-      title="No board management access"
-      description="Your effective scoped permissions do not allow managing this board."
+      :title="t('studio.boardPage.noAccessTitle')"
+      :description="t('studio.boardPage.noAccessBody')"
     />
 
     <template v-else-if="board">
-      <PageHeader :title="board.name" :description="`${board.slug} · ${accessModeLabel(board.accessMode)} · ${participationLabel(board.participationMode)}`">
+      <PageHeader :title="board.name" :description="`${board.slug} · ${accessModeLabel(board.accessMode, t)} · ${participationLabel(board.participationMode, t)}`">
         <template #actions>
           <StatusPill :status="board.status" />
         </template>
@@ -354,21 +356,21 @@ void load()
       <ErrorAlert
         v-if="refreshError"
         :error="refreshError"
-        title="Could not refresh this board"
+        :title="t('studio.boardPage.refreshFailed')"
         class="mb-4"
       >
-        <Button variant="ghost" class="mt-2" @click="refresh">Retry</Button>
+        <Button variant="ghost" class="mt-2" @click="refresh">{{ t('common.retry') }}</Button>
       </ErrorAlert>
 
-      <ErrorAlert v-if="actionError" :error="actionError" title="Board action failed" class="mb-4" />
+      <ErrorAlert v-if="actionError" :error="actionError" :title="t('studio.boardPage.actionFailed')" class="mb-4" />
 
       <EmptyState
         v-if="sections.length === 0"
-        title="Scoped staff access"
-        description="Your effective permissions cover staff or participant duties only. Board content, review and settings need a scoped role that grants them."
+        :title="t('studio.boardPage.scopedStaffTitle')"
+        :description="t('studio.boardPage.scopedStaffBody')"
       >
         <Button as-child variant="outline" size="sm">
-          <RouterLink :to="`/boards/${boardUuid}/staff`">Open staff &amp; access</RouterLink>
+          <RouterLink :to="`/boards/${boardUuid}/staff`">{{ t('studio.boardPage.openStaffAccess') }}</RouterLink>
         </Button>
       </EmptyState>
 
@@ -376,17 +378,17 @@ void load()
       <div v-if="activeSection === 'content' && canManageContent" class="studio-content" data-slot="studio-content">
         <div class="studio-modules">
           <div class="flex items-center justify-between gap-2">
-            <h2 class="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Modules</h2>
+            <h2 class="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">{{ t('studio.boardPage.modulesHeading') }}</h2>
             <Button v-if="canCreate" as-child variant="outline" size="sm">
-              <RouterLink :to="newModulePath">Create module</RouterLink>
+              <RouterLink :to="newModulePath">{{ t('studio.pages.moduleEditor.createTitle') }}</RouterLink>
             </Button>
           </div>
           <EmptyState
             v-if="modules.length === 0"
-            title="No modules"
-            description="Create a TASKS module that allows FLAG tasks, then add a task."
+            :title="t('studio.boardPage.noModules')"
+            :description="t('studio.boardPage.noModulesBody')"
           />
-          <nav v-else aria-label="Modules">
+          <nav v-else :aria-label="t('studio.boardPage.modulesHeading')">
             <ul class="studio-module-list">
               <li v-for="module in modules" :key="module.uuid">
                 <button
@@ -398,7 +400,7 @@ void load()
                 >
                   <span class="block min-w-0 break-words text-left text-sm font-medium">{{ module.name }}</span>
                   <span class="block text-left text-xs text-muted-foreground">
-                    {{ moduleFormatLabel(module.type, module.allowedTaskTypes) }}{{ module.enabled ? '' : ' · disabled' }}
+                    {{ moduleFormatLabel(module.type, module.allowedTaskTypes, t) }}{{ module.enabled ? '' : t('studio.boardPage.disabledSuffix') }}
                   </span>
                 </button>
               </li>
@@ -408,7 +410,7 @@ void load()
 
         <div class="studio-module-select">
           <label for="studio-module-picker" class="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
-            Module
+            {{ t('boards.module') }}
           </label>
           <select
             id="studio-module-picker"
@@ -417,14 +419,14 @@ void load()
             :disabled="modules.length === 0"
             @change="selectModule(($event.target as HTMLSelectElement).value)"
           >
-            <option v-if="modules.length === 0" value="">No modules</option>
+            <option v-if="modules.length === 0" value="">{{ t('studio.boardPage.noModules') }}</option>
             <option v-for="module in modules" :key="module.uuid" :value="module.uuid">
-              {{ module.name }} — {{ moduleFormatLabel(module.type, module.allowedTaskTypes) }}
+              {{ module.name }} — {{ moduleFormatLabel(module.type, module.allowedTaskTypes, t) }}
             </option>
           </select>
           <div v-if="canCreate" class="mt-1">
             <Button as-child variant="outline" size="sm" class="w-full">
-              <RouterLink :to="newModulePath">Create module</RouterLink>
+              <RouterLink :to="newModulePath">{{ t('studio.pages.moduleEditor.createTitle') }}</RouterLink>
             </Button>
           </div>
         </div>
@@ -443,8 +445,8 @@ void load()
           />
           <EmptyState
             v-else
-            :title="requestedModuleUuid ? 'Selected module is unavailable' : 'Select a module'"
-            description="Choose an available module to see its tasks."
+            :title="requestedModuleUuid ? t('boards.selectedModuleUnavailable') : t('studio.boardPage.selectModuleTitle')"
+            :description="t('studio.boardPage.selectModuleBody')"
           />
         </div>
       </div>
@@ -462,70 +464,72 @@ void load()
       <div v-else-if="activeSection === 'access'" class="space-y-6">
         <section v-if="canEditBoard" class="space-y-3" aria-labelledby="studio-access-heading">
           <h2 id="studio-access-heading" class="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
-            Registration
+            {{ t('navigation.registration') }}
           </h2>
           <p class="max-w-3xl text-sm text-muted-foreground">
-            {{ accessModeLabel(board.accessMode) }} board. The join code is issued and replaced here; replacing it
-            invalidates the previous code immediately.
+            {{ t('studio.boardPage.registrationBody', { mode: accessModeLabel(board.accessMode, t) }) }}
           </p>
           <JoinCodePanel :board-uuid="boardUuid" />
           <div class="space-y-2">
             <Button variant="ghost" size="sm" class="legacy-invite-toggle" @click="legacyInviteOpen = !legacyInviteOpen">
-              {{ legacyInviteOpen ? 'Hide legacy invite code' : 'Legacy invite code (pre-join-code boards)' }}
+              {{ legacyInviteOpen ? t('studio.boardPage.hideLegacy') : t('studio.boardPage.showLegacy') }}
             </Button>
             <InviteCodePanel v-if="legacyInviteOpen" :board-uuid="boardUuid" />
           </div>
         </section>
         <section v-if="canOpenStaff" class="space-y-2" aria-labelledby="studio-staff-heading">
           <h2 id="studio-staff-heading" class="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
-            Staff, participants and audiences
+            {{ t('studio.boardPage.staffHeading') }}
           </h2>
           <p class="max-w-3xl text-sm text-muted-foreground">
-            Scoped roles, participant membership, audiences and the audit trail are managed on the board staff page.
+            {{ t('studio.boardPage.staffBody') }}
           </p>
           <Button as-child variant="outline" size="sm">
-            <RouterLink :to="`/boards/${boardUuid}/staff`">Open staff &amp; access</RouterLink>
+            <RouterLink :to="`/boards/${boardUuid}/staff`">{{ t('studio.boardPage.openStaffAccess') }}</RouterLink>
           </Button>
         </section>
         <EmptyState
           v-if="!canEditBoard && !canOpenStaff"
-          title="No access management"
-          description="Your effective scoped permissions do not include registration or staff management for this board."
+          :title="t('studio.boardPage.noAccessMgmtTitle')"
+          :description="t('studio.boardPage.noAccessMgmtBody')"
         />
       </div>
 
       <!-- Settings: board metadata, access mode, lifecycle and destructive actions. -->
       <div v-else-if="activeSection === 'settings'" class="space-y-6">
         <Alert v-if="board.accessMode === 'LEGACY'" class="rounded-none border-status-attention-border bg-status-attention-surface">
-          <AlertTitle>Custom access rules</AlertTitle>
+          <AlertTitle>{{ t('boards.accessMode.legacy') }}</AlertTitle>
           <AlertDescription>
-            Discovery is {{ board.visibility === 'PUBLIC' ? 'public' : 'restricted' }}.
-            Registration is {{ board.registrationMode === 'OPEN' ? 'open' : board.registrationMode === 'CLOSED' ? 'closed' : 'by invitation' }}.
-            Review the existing visibility, registration and access-group rules in <strong>Edit board</strong>
-            before choosing a new access mode.
+            {{ board.visibility === 'PUBLIC' ? t('studio.boardPage.discoveryPublic') : t('studio.boardPage.discoveryRestricted') }}
+            {{ board.registrationMode === 'OPEN' ? t('studio.boardPage.registrationOpen') : board.registrationMode === 'CLOSED' ? t('studio.boardPage.registrationClosed') : t('studio.boardPage.registrationInvite') }}
+            {{ t('studio.boardPage.legacyReviewLead') }} <strong>{{ t('studio.boardPage.editBoard') }}</strong>
+            {{ t('studio.boardPage.legacyReviewTail') }}
           </AlertDescription>
         </Alert>
         <Alert v-if="board.rating.visibility === 'HIDDEN'" class="rounded-none border-status-attention-border bg-status-attention-surface">
-          <AlertTitle>Rating hidden</AlertTitle>
-          <AlertDescription>Participants cannot view the scoreboard or their place while this setting is on.</AlertDescription>
+          <AlertTitle>{{ t('studio.boardPage.ratingHiddenTitle') }}</AlertTitle>
+          <AlertDescription>{{ t('studio.boardPage.ratingHiddenBody') }}</AlertDescription>
         </Alert>
 
         <div class="flex flex-wrap items-center gap-2 border border-border px-4 py-3" data-slot="board-info">
           <StatusPill :status="board.status" />
           <span class="text-xs text-muted-foreground">
-            {{ accessModeLabel(board.accessMode) }} · rating {{ board.rating.visibility === 'HIDDEN' ? 'hidden' : 'public' }}
+            {{ t('studio.boardPage.ratingSummary', {
+              mode: accessModeLabel(board.accessMode, t),
+              rating: board.rating.visibility === 'HIDDEN' ? t('studio.boardPage.ratingHiddenShort') : t('studio.boardPage.ratingPublicShort'),
+            }) }}
           </span>
         </div>
 
         <section v-if="canEditBoard" class="space-y-2" aria-labelledby="studio-board-settings-heading">
           <h2 id="studio-board-settings-heading" class="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
-            Board details
+            {{ t('studio.boardPage.boardDetails') }}
           </h2>
           <p class="max-w-3xl text-sm text-muted-foreground">
-            Name, description, access mode, participation, schedule and rating. Saving the board never publishes it.
+            {{ t('studio.boardPage.boardDetailsBody') }}
           </p>
           <Button as-child variant="outline" size="sm">
-            <RouterLink :to="boardSettingsPath">Edit board</RouterLink>
+            <RouterLink :to="boardSettingsPath">{{ t('studio.boardPage.editBoard') }}</RouterLink>
           </Button>
         </section>
 
@@ -537,17 +541,17 @@ void load()
         >
           <div class="flex items-center justify-between gap-2 border-b border-border px-4 py-3">
             <h2 id="lifecycle-heading" class="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
-              Lifecycle
+              {{ t('navigation.lifecycle') }}
             </h2>
             <Button
               variant="ghost"
               size="sm"
               :aria-expanded="lifecycleOpen"
               :aria-controls="lifecycleOpen ? 'lifecycle-body' : undefined"
-              :aria-label="lifecycleOpen ? 'Hide lifecycle actions' : 'Show lifecycle actions'"
+              :aria-label="lifecycleOpen ? t('studio.boardPage.hideLifecycleAria') : t('studio.boardPage.showLifecycleAria')"
               @click="lifecycleOpen = !lifecycleOpen"
             >
-              {{ lifecycleOpen ? 'Hide' : 'Show' }}
+              {{ lifecycleOpen ? t('studio.boardPage.hide') : t('studio.boardPage.show') }}
             </Button>
           </div>
           <div v-if="lifecycleOpen" id="lifecycle-body" class="flex flex-wrap items-center gap-2 px-4 py-4">
@@ -556,7 +560,7 @@ void load()
               :disabled="actionPending || modules.length === 0"
               @click="summarizeForPublish"
             >
-              {{ actionPending ? 'Working…' : 'Publish' }}
+              {{ actionPending ? t('common.working') : t('studio.boardPage.publishAction') }}
             </Button>
             <Button
               v-if="canPublish && board.status === 'SCHEDULED'"
@@ -564,7 +568,7 @@ void load()
               :disabled="actionPending"
               @click="runAction('UNPUBLISH')"
             >
-              Unpublish
+              {{ t('studio.boardPage.unpublishAction') }}
             </Button>
             <Button
               v-if="canDeleteBoard && board.status !== 'ARCHIVED'"
@@ -572,7 +576,7 @@ void load()
               :disabled="actionPending"
               @click="archiveOpen = true"
             >
-              Archive board
+              {{ t('studio.boardPage.archive') }}
             </Button>
             <Button
               v-if="canDeleteBoard"
@@ -580,13 +584,13 @@ void load()
               :disabled="actionPending"
               @click="deleteBoardOpen = true"
             >
-              Delete board
+              {{ t('studio.boardPage.deleteBoard') }}
             </Button>
             <p v-if="modules.length === 0" class="text-xs text-muted-foreground">
-              Publishing requires at least one enabled TASKS module.
+              {{ t('studio.boardPage.publishNeedsModule') }}
             </p>
             <p class="text-xs text-muted-foreground">
-              Only a global admin holds board.delete. Owners cannot create boards or grant owner.
+              {{ t('studio.boardPage.deleteOwnerNote') }}
             </p>
           </div>
         </section>
@@ -594,55 +598,55 @@ void load()
 
       <ConfirmDialog
         :open="publishOpen"
-        title="Publish this board?"
-        :description="publishSummary.length === 0 ? 'The board has no modules yet.' : 'Participants will see the modules and tasks below. Publishing is reversible: you can unpublish while the board stays in Draft.'"
-        :confirm-label="actionPending ? 'Publishing…' : 'Publish board'"
+        :title="t('studio.boardPage.publishTitle')"
+        :description="publishSummary.length === 0 ? t('studio.boardPage.publishBodyEmpty') : t('studio.boardPage.publishBody')"
+        :confirm-label="actionPending ? t('studio.boardPage.publishing') : t('studio.boardPage.publishConfirm')"
         :pending="actionPending || publishLoading"
         @update:open="(open) => (publishOpen = open)"
         @confirm="confirmPublish"
       >
         <div class="space-y-2 text-sm">
-          <p v-if="publishLoading" class="text-muted-foreground">Collecting modules and task counts…</p>
-          <ErrorAlert v-else-if="publishError" :error="publishError" title="Could not summarize the board" />
+          <p v-if="publishLoading" class="text-muted-foreground">{{ t('studio.boardPage.collecting') }}</p>
+          <ErrorAlert v-else-if="publishError" :error="publishError" :title="t('studio.boardPage.summarizeFailed')" />
           <ul v-else class="space-y-1">
             <li v-for="row in publishSummary" :key="row.uuid" class="flex flex-wrap items-baseline gap-x-3 border-b border-border pb-1">
               <span class="font-medium">{{ row.name }}</span>
               <span class="text-xs text-muted-foreground">{{ row.types }}</span>
-              <span class="text-xs text-muted-foreground">{{ row.tasks }} task(s)</span>
-              <span v-if="!row.enabled" class="text-xs text-status-warning-ink">disabled</span>
+              <span class="text-xs text-muted-foreground">{{ t('studio.taskList.totalTasks', { count: row.tasks }, row.tasks) }}</span>
+              <span v-if="!row.enabled" class="text-xs text-status-warning-ink">{{ t('studio.boardPage.disabled') }}</span>
             </li>
           </ul>
           <p class="text-xs text-muted-foreground">
-            Staff reads of published tasks show the organizer preview; participants see the live workflow.
+            {{ t('studio.boardPage.staffPreviewNote') }}
           </p>
         </div>
       </ConfirmDialog>
       <ConfirmDialog
         :open="Boolean(deleteModule)"
-        title="Delete module"
-        :description="`Delete ${deleteModule?.name ?? 'this module'} and its tasks? The backend refuses while submissions or resources require it.`"
-        confirm-label="Delete module"
+        :title="t('studio.boardPage.deleteModuleTitle')"
+        :description="t('studio.boardPage.deleteModuleBody', { name: deleteModule?.name ?? t('studio.boardPage.thisModule') })"
+        :confirm-label="t('studio.boardPage.deleteModuleConfirm')"
         destructive
         :pending="deleteModulePending"
         @update:open="(open) => { if (!open) deleteModule = null }"
         @confirm="removeModule"
       />
-      <ErrorAlert v-if="deleteModuleError" :error="deleteModuleError" title="Could not delete module" class="mt-4" />
+      <ErrorAlert v-if="deleteModuleError" :error="deleteModuleError" :title="t('studio.boardPage.deleteModuleFailed')" class="mt-4" />
 
       <ConfirmDialog
         v-model:open="archiveOpen"
-        title="Archive board"
-        description="Archiving hides the board from participants. It is not the same as deleting data."
-        confirm-label="Archive board"
+        :title="t('studio.boardPage.archiveTitle')"
+        :description="t('studio.boardPage.archiveBody')"
+        :confirm-label="t('studio.boardPage.archiveConfirm')"
         destructive
         :pending="actionPending"
         @confirm="runAction('ARCHIVE')"
       />
       <ConfirmDialog
         v-model:open="deleteBoardOpen"
-        title="Delete board"
-        description="Deleting a board is irreversible. The backend may refuse if retained data exists."
-        confirm-label="Delete board"
+        :title="t('studio.boardPage.deleteBoardTitle')"
+        :description="t('studio.boardPage.deleteBoardBody')"
+        :confirm-label="t('studio.boardPage.deleteBoardConfirm')"
         destructive
         :pending="actionPending"
         :typed-name="board.slug"

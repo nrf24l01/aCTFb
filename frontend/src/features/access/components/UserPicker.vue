@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import SearchPicker, { type SearchPickerOption } from '@/features/access/components/SearchPicker.vue'
+import { useI18n } from 'vue-i18n'
 import type { UserDirectoryEntry } from '@/shared/types/api'
 
 /**
@@ -17,6 +18,8 @@ const props = defineProps<{
 const emit = defineEmits<{
   (event: 'select', user: UserDirectoryEntry): void
 }>()
+
+const { t } = useI18n()
 
 async function search(query: string, signal: AbortSignal): Promise<SearchPickerOption[]> {
   const users = await props.search(query, signal)
@@ -41,7 +44,7 @@ function onSelect(option: SearchPickerOption) {
   <SearchPicker
     :search="search"
     :exclude="exclude"
-    :placeholder="placeholder ?? 'Search by username, email or UUID'"
+    :placeholder="placeholder ?? t('admin.picker.userPlaceholder')"
     :label="label"
     @select="onSelect"
   />

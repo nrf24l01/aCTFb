@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, onBeforeUnmount, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -19,6 +20,7 @@ import type { Project, ProjectCommit, ProjectDraft, ProjectDraftPath, ProjectRel
 // CodeMirror is loaded only on this route (spec: dynamic editor load).
 const CodeEditor = defineAsyncComponent(() => import('@/features/projects/components/CodeEditor.vue'))
 
+const { t } = useI18n()
 const route = useRoute()
 const { state } = useSession()
 const isStaff = computed(() => state.user?.roles.includes('admin') ?? false)
@@ -50,6 +52,14 @@ const tabLoading = ref(false)
 const guard = useEditorPageGuard(() => activeDirty.value, { identityParams: ['projectUuid'] })
 
 const files = computed<ProjectDraftPath[]>(() => draft.value?.paths ?? [])
+const kindLabelKeys: Record<Project['kind'], string> = {
+  TASK: 'admin.library.kindTask',
+  PENTEST: 'admin.library.kindPentest',
+  ATTACK_DEFENSE: 'admin.library.kindAttackDefense',
+  ENVIRONMENT: 'admin.library.kindEnvironment',
+  COMPONENT: 'admin.library.kindComponent',
+  TEST_SUITE: 'admin.library.kindTestSuite',
+}
 const binaryHints = /\.(png|jpe?g|gif|webp|ico|zip|tar|gz|tgz|pdf|woff2?|ttf|otf|so|dll|bin)$/i
 
 function decodeContent(encoded?: string): string {
@@ -137,7 +147,7 @@ async function commitDraft() {
   committing.value = true
   saveError.value = null
   try {
-    const record = await projectsApi.commit(projectId.value, commitNote.value.trim() || '(no note)')
+    const record = await projectsApi.commit(projectId.value, commitNote.value.trim() || t('admin.project.noNote'))
     headSha.value = record.sha
     commitNote.value = ''
     activeDirty.value = false
@@ -201,9 +211,9 @@ void load()
   <PageContainer>
     <ConfirmDialog
       :open="guard.discardOpen.value"
-      title="Discard unsaved changes?"
-      description="Your unsaved draft edits will be lost."
-      confirm-label="Discard changes"
+      :title="t('admin.project.discardTitle')"
+      :description="t('admin.project.discardBody')"
+      :confirm-label="t('studio.pages.discardConfirm')"
       destructive
       @update:open="(open) => { if (!open) guard.keepEditing() }"
       @confirm="guard.discardAndLeave"
@@ -211,34 +221,34 @@ void load()
     <LoadingState v-if="loading && !project" />
     <EmptyState
       v-else-if="!isStaff"
-      title="Administrator access required"
-      description="The project workspace edits drafts, commits them into the project Git repository and publishes releases."
+      :title="t('admin.adminOnlyTitle')"
+      :description="t('admin.project.adminOnlyBody')"
     />
-    <ErrorAlert v-else-if="loadError" :error="loadError" title="Could not load project" />
+    <ErrorAlert v-else-if="loadError" :error="loadError" :title="t('admin.project.loadFailed')" />
     <template v-else-if="project">
       <PageHeader :title="project.name">
         <template #actions>
-          <Button data-testid="project-import" variant="outline" @click="importOpen = true">Import archive</Button>
+          <Button data-testid="project-import" variant="outline" @click="importOpen = true">{{ t('admin.import.title') }}</Button>
           <Button
             data-testid="project-save"
             :disabled="!activePath || !activeDirty || saveState === 'saving'"
             @click="saveActiveFile"
           >
-            {{ saveState === 'saving' ? 'Saving…' : 'Save changes' }}
+            {{ saveState === 'saving' ? t('common.saving') : t('studio.saveChanges') }}
           </Button>
         </template>
       </PageHeader>
 
       <div class="mb-4 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
-        <span>{{ project.kind }}</span>
-        <span v-if="headSha" class="font-mono">head {{ shortSha(headSha) }}</span>
-        <span>draft rev {{ revision }}</span>
-        <span v-if="activeDirty" class="text-warning">unsaved changes</span>
-        <span v-else-if="saveState === 'saved'">saved</span>
+        <span>{{ t(kindLabelKeys[project.kind]) }}</span>
+        <span v-if="headSha" class="font-mono">{{ t('admin.project.head', { sha: shortSha(headSha) }) }}</span>
+        <span>{{ t('admin.project.draftRev', { revision }) }}</span>
+        <span v-if="activeDirty" class="text-warning">{{ t('admin.project.unsaved') }}</span>
+        <span v-else-if="saveState === 'saved'">{{ t('admin.project.saved') }}</span>
       </div>
-      <ErrorAlert v-if="saveError" :error="saveError" title="Could not save" class="mb-4" />
+      <ErrorAlert v-if="saveError" :error="saveError" :title="t('admin.project.saveFailed')" class="mb-4" />
 
-      <div class="mb-4 flex gap-1 border-b border-border" role="tablist" aria-label="Project sections">
+      <div class="mb-4 flex gap-1 border-b border-border" role="tablist" :aria-label="t('admin.project.sectionsLabel')">
         <button
           v-for="name in ['files', 'history', 'releases'] as const"
           :key="name"
@@ -248,13 +258,13 @@ void load()
           :class="tab === name ? 'border-b-2 border-primary text-foreground' : 'text-muted-foreground hover:text-foreground'"
           @click="tab = name"
         >
-          {{ name }}
+          {{ name === 'files' ? t('admin.project.tabFiles') : name === 'history' ? t('admin.project.tabHistory') : t('admin.project.tabReleases') }}
         </button>
       </div>
 
       <!-- Files tab: tree + editor -->
       <div v-if="tab === 'files'" class="grid gap-4 lg:grid-cols-[minmax(0,16rem)_minmax(0,1fr)]">
-        <nav aria-label="Draft files" class="space-y-1">
+        <nav :aria-label="t('admin.project.draftFilesLabel')" class="space-y-1">
           <button
             v-for="entry in files"
             :key="entry.path"
@@ -266,11 +276,11 @@ void load()
           </button>
         </nav>
         <div class="min-w-0 space-y-3">
-          <div v-if="!activePath" class="text-sm text-muted-foreground">Select a file to edit.</div>
+          <div v-if="!activePath" class="text-sm text-muted-foreground">{{ t('admin.project.selectFile') }}</div>
           <template v-else>
             <div class="flex items-center justify-between gap-2">
               <p class="min-w-0 truncate font-mono text-sm">{{ activePath }}</p>
-              <span v-if="!isEditable(activePath)" class="text-xs text-muted-foreground">binary — download only</span>
+              <span v-if="!isEditable(activePath)" class="text-xs text-muted-foreground">{{ t('admin.project.binary') }}</span>
             </div>
             <CodeEditor
               v-if="isEditable(activePath)"
@@ -283,7 +293,7 @@ void load()
               :value="activeContent"
               readonly
               class="h-64 w-full rounded-md border border-border bg-muted/40 p-3 font-mono text-xs"
-              aria-label="Binary file preview"
+              :aria-label="t('admin.project.binaryPreviewLabel')"
             ></textarea>
           </template>
         </div>
@@ -293,15 +303,15 @@ void load()
       <div v-else-if="tab === 'history'" class="space-y-4">
         <form class="flex flex-wrap items-end gap-2" @submit.prevent="commitDraft">
           <label class="block space-y-1">
-            <span class="text-sm font-medium">Commit note</span>
-            <Input v-model="commitNote" placeholder="Describe the change" :maxlength="2000" class="min-w-64" />
+            <span class="text-sm font-medium">{{ t('admin.project.commitNote') }}</span>
+            <Input v-model="commitNote" :placeholder="t('admin.project.commitPlaceholder')" :maxlength="2000" class="min-w-64" />
           </label>
           <Button type="submit" data-testid="project-commit" :disabled="committing || files.length === 0">
-            {{ committing ? 'Committing…' : 'Commit draft' }}
+            {{ committing ? t('admin.project.committing') : t('admin.project.commitDraft') }}
           </Button>
         </form>
         <LoadingState v-if="tabLoading" />
-        <EmptyState v-else-if="history.length === 0" title="No commits yet" description="Commit the draft to create the first repository revision." />
+        <EmptyState v-else-if="history.length === 0" :title="t('admin.project.noCommits')" :description="t('admin.project.noCommitsBody')" />
         <ul v-else class="space-y-2">
           <li v-for="record in history" :key="record.sha" class="flex flex-wrap items-baseline gap-x-3 border-b border-border pb-2">
             <span class="font-mono text-sm font-semibold">{{ shortSha(record.sha) }}</span>
@@ -314,7 +324,7 @@ void load()
       <!-- Releases tab -->
       <div v-else class="space-y-4">
         <LoadingState v-if="tabLoading" />
-        <EmptyState v-else-if="releases.length === 0" title="No releases yet" description="Publish a tested commit to create an immutable release." />
+        <EmptyState v-else-if="releases.length === 0" :title="t('admin.project.noReleases')" :description="t('admin.project.noReleasesBody')" />
         <ul v-else class="space-y-2">
           <li v-for="release in releases" :key="release.id" class="flex flex-wrap items-baseline gap-x-3 border-b border-border pb-2">
             <span class="font-semibold">v{{ release.version }}</span>
@@ -327,7 +337,7 @@ void load()
           class="flex flex-wrap items-end gap-2"
           @submit.prevent="projectsApi.publish(projectId, headSha, '').then(() => loadTab('releases'))"
         >
-          <Button type="submit" variant="outline" data-testid="project-publish">Publish head commit</Button>
+          <Button type="submit" variant="outline" data-testid="project-publish">{{ t('admin.project.publishHead') }}</Button>
         </form>
       </div>
 

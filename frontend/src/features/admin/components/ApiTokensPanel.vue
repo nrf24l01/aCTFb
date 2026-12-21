@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
@@ -23,7 +24,7 @@ import { API_TOKEN_PRESETS } from '@/features/admin/apiTokensPresets'
 import type { ApiTokenPreset } from '@/features/admin/apiTokensPresets'
 import { accessApi } from '@/features/access/api'
 import { isApiError } from '@/shared/api/errors'
-import { formatDateTime, plural, toIsoOrNull } from '@/shared/lib/format'
+import { formatDateTime, toIsoOrNull } from '@/shared/lib/format'
 import type {
   ApiToken,
   ApiTokenCreated,
@@ -33,6 +34,8 @@ import type {
 } from '@/shared/types/api'
 
 const props = defineProps<{ userId: string }>()
+
+const { t } = useI18n()
 
 const tokens = ref<ApiToken[]>([])
 const loading = ref(true)
@@ -65,9 +68,9 @@ const revoking = ref(false)
 
 const SCOPE_ORDER: PermissionScope[] = ['global', 'board', 'module']
 const SCOPE_LABELS: Record<PermissionScope, string> = {
-  global: 'Global',
-  board: 'Board',
-  module: 'Module',
+  global: 'admin.tokensPanel.scopeGlobal',
+  board: 'admin.tokensPanel.scopeBoard',
+  module: 'admin.tokensPanel.scopeModule',
 }
 
 const groupedCatalog = computed(() => {
@@ -79,7 +82,7 @@ const groupedCatalog = computed(() => {
     groups.set(primary, bucket)
   }
   return SCOPE_ORDER
-    .map((scope) => ({ scope, label: SCOPE_LABELS[scope], entries: groups.get(scope) ?? [] }))
+    .map((scope) => ({ scope, label: t(SCOPE_LABELS[scope]), entries: groups.get(scope) ?? [] }))
     .filter((group) => group.entries.length > 0)
 })
 
@@ -171,13 +174,13 @@ function buildGrants(): { grants: ApiTokenGrant[]; problem?: string } {
       continue
     }
     if (!boardUuid) {
-      return { grants: [], problem: 'Enter a board UUID for board- and module-scoped permissions.' }
+      return { grants: [], problem: t('admin.tokensPanel.boardRequired') }
     }
     if (moduleUuid && !allowsModule) {
-      return { grants: [], problem: `${permission} cannot be narrowed to a module.` }
+      return { grants: [], problem: t('admin.tokensPanel.narrowModule', { permission }) }
     }
     if (!moduleUuid && !allowsBoard && !allowsModule) {
-      return { grants: [], problem: `${permission} cannot be scoped to a board.` }
+      return { grants: [], problem: t('admin.tokensPanel.narrowBoard', { permission }) }
     }
     const grant: ApiTokenGrant = { permission, boardUuid }
     if (moduleUuid) grant.moduleUuid = moduleUuid
@@ -188,8 +191,8 @@ function buildGrants(): { grants: ApiTokenGrant[]; problem?: string } {
 
 async function submitCreate() {
   formError.value = null
-  problems.name = form.name.trim() ? undefined : 'Enter a token name.'
-  problems.permissions = form.selected.length > 0 ? undefined : 'Select at least one permission.'
+  problems.name = form.name.trim() ? undefined : t('admin.tokensPanel.tokenNameRequired')
+  problems.permissions = form.selected.length > 0 ? undefined : t('admin.tokensPanel.selectAtLeastOne')
   const built = buildGrants()
   problems.scope = built.problem
   if (problems.name || problems.permissions || problems.scope) return
@@ -266,15 +269,15 @@ async function confirmRevoke() {
 }
 
 function tokenStatus(token: ApiToken): { label: string; tone: 'success' | 'muted' } {
-  if (token.revokedAt) return { label: 'Revoked', tone: 'muted' }
+  if (token.revokedAt) return { label: t('admin.tokensPanel.statusRevoked'), tone: 'muted' }
   if (token.expiresAt && new Date(token.expiresAt).getTime() <= Date.now()) {
-    return { label: 'Expired', tone: 'muted' }
+    return { label: t('admin.tokensPanel.statusExpired'), tone: 'muted' }
   }
-  return { label: 'Active', tone: 'success' }
+  return { label: t('admin.tokensPanel.statusActive'), tone: 'success' }
 }
 
 function grantSummary(token: ApiToken): string {
-  return token.grants.map((grant) => grant.permission).join(', ') || 'No grants'
+  return token.grants.map((grant) => grant.permission).join(', ') || t('admin.tokensPanel.noGrants')
 }
 
 watch(
@@ -301,29 +304,28 @@ onBeforeUnmount(() => {
     <div class="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3">
       <div class="min-w-0">
         <h2 id="api-tokens-heading" class="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
-          API tokens
+          {{ t('admin.apiTokens') }}
         </h2>
         <p class="mt-1 max-w-2xl text-xs text-muted-foreground">
-          Agent credentials for this user. Each token only grants the listed permissions, never more than the holder
-          already has. Secrets are shown once and only hashes are stored.
+          {{ t('admin.tokensPanel.intro') }}
         </p>
       </div>
       <div class="flex flex-wrap gap-2">
-        <Button variant="outline" size="sm" :disabled="loading" @click="loadTokens">Refresh</Button>
-        <Button size="sm" @click="openCreate">New API token</Button>
+        <Button variant="outline" size="sm" :disabled="loading" @click="loadTokens">{{ t('common.refresh') }}</Button>
+        <Button size="sm" @click="openCreate">{{ t('admin.tokensPanel.newToken') }}</Button>
       </div>
     </div>
 
     <div class="space-y-3 px-4 py-4">
-      <ErrorAlert v-if="actionError" :error="actionError" title="API token action failed" />
+      <ErrorAlert v-if="actionError" :error="actionError" :title="t('admin.tokensPanel.actionFailed')" />
       <LoadingState v-if="loading && tokens.length === 0" :rows="2" />
-      <ErrorAlert v-else-if="loadError" :error="loadError" title="Could not load API tokens">
-        <Button variant="ghost" class="mt-2" @click="loadTokens">Retry</Button>
+      <ErrorAlert v-else-if="loadError" :error="loadError" :title="t('admin.tokensPanel.loadFailed')">
+        <Button variant="ghost" class="mt-2" @click="loadTokens">{{ t('common.retry') }}</Button>
       </ErrorAlert>
       <EmptyState
         v-else-if="tokens.length === 0"
-        title="No API tokens"
-        description="Create a token when an agent or script needs scoped access for this user."
+        :title="t('admin.tokensPanel.empty')"
+        :description="t('admin.tokensPanel.emptyBody')"
         :heading-level="3"
       />
 
@@ -331,20 +333,20 @@ onBeforeUnmount(() => {
         <Table>
           <TableHeader>
             <TableRow class="border-border hover:bg-transparent">
-              <TableHead>Token</TableHead>
-              <TableHead>Prefix</TableHead>
-              <TableHead>Grants</TableHead>
-              <TableHead>Status</TableHead>
-              <TableHead>Last used</TableHead>
-              <TableHead>Expires</TableHead>
-              <TableHead class="text-right">Actions</TableHead>
+              <TableHead>{{ t('admin.tokensPanel.token') }}</TableHead>
+              <TableHead>{{ t('admin.tokensPanel.prefix') }}</TableHead>
+              <TableHead>{{ t('admin.tokensPanel.grants') }}</TableHead>
+              <TableHead>{{ t('admin.status') }}</TableHead>
+              <TableHead>{{ t('admin.tokensPanel.lastUsed') }}</TableHead>
+              <TableHead>{{ t('admin.tokensPanel.expires') }}</TableHead>
+              <TableHead class="text-right">{{ t('admin.actions') }}</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             <TableRow v-for="token in tokens" :key="token.uuid" class="border-border">
               <TableCell class="min-w-0">
                 <span class="break-words font-medium">{{ token.name }}</span>
-                <span class="block text-xs text-muted-foreground">Created {{ formatDateTime(token.createdAt) }}</span>
+                <span class="block text-xs text-muted-foreground">{{ t('admin.tokensPanel.created', { date: formatDateTime(token.createdAt) }) }}</span>
               </TableCell>
               <TableCell class="whitespace-nowrap font-mono text-xs">{{ token.prefix }}</TableCell>
               <TableCell class="min-w-0 text-xs">
@@ -367,9 +369,9 @@ onBeforeUnmount(() => {
                   :disabled="revoking"
                   @click="askRevoke(token)"
                 >
-                  Revoke
+                  {{ t('admin.tokensPanel.revoke') }}
                 </Button>
-                <span v-else class="text-xs text-muted-foreground">Revoked</span>
+                <span v-else class="text-xs text-muted-foreground">{{ t('admin.tokensPanel.statusRevoked') }}</span>
               </TableCell>
             </TableRow>
           </TableBody>
@@ -380,24 +382,23 @@ onBeforeUnmount(() => {
     <Dialog :open="createOpen" @update:open="(open) => { if (open) createOpen = true; else closeCreate() }">
       <DialogContent class="max-h-[90dvh] overflow-y-auto rounded-none border-border bg-background sm:max-w-xl">
         <DialogHeader>
-          <DialogTitle>New API token</DialogTitle>
+          <DialogTitle>{{ t('admin.tokensPanel.createTitle') }}</DialogTitle>
           <DialogDescription>
-            The token authenticates as this user and is intersected with their live permissions. Pick a preset or
-            choose individual permissions.
+            {{ t('admin.tokensPanel.createBody') }}
           </DialogDescription>
         </DialogHeader>
         <form class="space-y-5" novalidate @submit.prevent="submitCreate">
-          <ErrorAlert v-if="formError" :error="formError" title="Could not create API token" />
+          <ErrorAlert v-if="formError" :error="formError" :title="t('admin.tokensPanel.createFailed')" />
 
-          <AdminSection title="Token identity">
+          <AdminSection :title="t('admin.tokensPanel.tokenIdentity')">
             <div class="space-y-3">
-              <FormField label="Token name" for-id="api-token-name" :error="problems.name">
+              <FormField :label="t('admin.tokensPanel.tokenName')" for-id="api-token-name" :error="problems.name">
                 <Input id="api-token-name" v-model="form.name" autocomplete="off" :maxlength="128" />
               </FormField>
               <FormField
-                label="Expires at (optional)"
+                :label="t('admin.tokensPanel.expiresLabel')"
                 for-id="api-token-expires"
-                hint="Leave empty for a token without an expiry."
+                :hint="t('admin.tokensPanel.expiresHint')"
               >
                 <Input id="api-token-expires" v-model="form.expiresAt" type="datetime-local" />
               </FormField>
@@ -405,34 +406,34 @@ onBeforeUnmount(() => {
           </AdminSection>
 
           <AdminSection
-            title="Scope"
-            description="Board- and module-scoped permissions apply to one board. Leave module empty to cover the whole board."
+            :title="t('admin.tokensPanel.scopeSection')"
+            :description="t('admin.tokensPanel.scopeBody')"
           >
             <div class="space-y-3">
               <FormField
-                label="Board scope UUID"
+                :label="t('admin.tokensPanel.boardScopeLabel')"
                 for-id="api-token-board-uuid"
-                hint="Required when any selected permission is board- or module-scoped."
+                :hint="t('admin.tokensPanel.boardScopeHint')"
                 :error="problems.scope"
               >
-                <Input id="api-token-board-uuid" v-model="form.boardUuid" autocomplete="off" placeholder="Board UUID" />
+                <Input id="api-token-board-uuid" v-model="form.boardUuid" autocomplete="off" :placeholder="t('admin.tokensPanel.boardUuidPlaceholder')" />
               </FormField>
               <FormField
-                label="Module scope UUID (optional)"
+                :label="t('admin.tokensPanel.moduleScopeLabel')"
                 for-id="api-token-module-uuid"
-                hint="Narrows module-capable permissions to one module on that board."
+                :hint="t('admin.tokensPanel.moduleScopeHint')"
               >
                 <Input
                   id="api-token-module-uuid"
                   v-model="form.moduleUuid"
                   autocomplete="off"
-                  placeholder="Module UUID"
+                  :placeholder="t('admin.tokensPanel.moduleUuidPlaceholder')"
                 />
               </FormField>
             </div>
           </AdminSection>
 
-          <AdminSection title="Presets" description="One-click permission sets for common agent profiles.">
+          <AdminSection :title="t('admin.tokensPanel.presets')" :description="t('admin.tokensPanel.presetsBody')">
             <div class="flex flex-wrap gap-2">
               <Button
                 v-for="preset in API_TOKEN_PRESETS"
@@ -443,18 +444,18 @@ onBeforeUnmount(() => {
                 :disabled="catalogLoading || pending"
                 @click="applyPreset(preset)"
               >
-                {{ preset.label }}
+                {{ t(preset.labelKey) }}
               </Button>
             </div>
           </AdminSection>
 
           <AdminSection
-            title="Permissions"
-            :description="`${plural(form.selected.length, 'permission')} selected from the server catalog.`"
+            :title="t('admin.tokensPanel.permissions')"
+            :description="t('admin.tokensPanel.permissionsSelected', { count: form.selected.length }, form.selected.length)"
           >
             <LoadingState v-if="catalogLoading" :rows="3" />
-            <ErrorAlert v-else-if="catalogError" :error="catalogError" title="Could not load permissions">
-              <Button type="button" variant="ghost" class="mt-2" @click="loadCatalog">Retry</Button>
+            <ErrorAlert v-else-if="catalogError" :error="catalogError" :title="t('admin.tokensPanel.loadPermissionsFailed')">
+              <Button type="button" variant="ghost" class="mt-2" @click="loadCatalog">{{ t('common.retry') }}</Button>
             </ErrorAlert>
             <div v-else class="space-y-4">
               <p v-if="problems.permissions" class="text-xs text-status-error-ink">{{ problems.permissions }}</p>
@@ -485,14 +486,14 @@ onBeforeUnmount(() => {
                 </div>
               </fieldset>
               <p v-if="!catalogLoading && !catalogError && catalog.length === 0" class="text-xs text-muted-foreground">
-                The server returned no grantable permissions.
+                {{ t('admin.tokensPanel.noPermissions') }}
               </p>
             </div>
           </AdminSection>
 
           <DialogFooter>
-            <Button type="button" variant="ghost" :disabled="pending" @click="closeCreate">Cancel</Button>
-            <Button type="submit" :disabled="pending || catalogLoading">{{ pending ? 'Creating…' : 'Create token' }}</Button>
+            <Button type="button" variant="ghost" :disabled="pending" @click="closeCreate">{{ t('common.cancel') }}</Button>
+            <Button type="submit" :disabled="pending || catalogLoading">{{ pending ? t('admin.tokensPanel.creating') : t('admin.tokensPanel.createToken') }}</Button>
           </DialogFooter>
         </form>
       </DialogContent>
@@ -501,37 +502,37 @@ onBeforeUnmount(() => {
     <Dialog :open="Boolean(created)" @update:open="(open) => { if (!open) closeSecret() }">
       <DialogContent class="rounded-none border-border bg-background sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>API token created</DialogTitle>
+          <DialogTitle>{{ t('admin.tokensPanel.secretTitle') }}</DialogTitle>
           <DialogDescription>
-            Copy this secret now. It is shown only once and cannot be retrieved again from the token list.
+            {{ t('admin.tokensPanel.secretBody') }}
           </DialogDescription>
         </DialogHeader>
         <div v-if="created" class="space-y-3">
           <p class="text-sm font-medium">{{ created.name }}</p>
           <code
             data-slot="api-token-secret"
-            aria-label="API token secret"
+            :aria-label="t('admin.tokensPanel.secretLabel')"
             class="block select-all break-all border border-border bg-field px-2.5 py-2 font-mono text-xs"
           >{{ created.secret }}</code>
           <div class="flex flex-wrap items-center gap-2">
-            <Button type="button" variant="outline" size="sm" @click="copySecret">Copy secret</Button>
-            <span v-if="copyStatus === 'copied'" class="text-xs text-muted-foreground">Copied to clipboard.</span>
+            <Button type="button" variant="outline" size="sm" @click="copySecret">{{ t('admin.tokensPanel.copySecret') }}</Button>
+            <span v-if="copyStatus === 'copied'" class="text-xs text-muted-foreground">{{ t('admin.tokensPanel.copied') }}</span>
             <span v-else-if="copyStatus === 'unavailable'" class="text-xs text-muted-foreground">
-              Clipboard unavailable — select and copy the value manually.
+              {{ t('admin.tokensPanel.clipboardUnavailable') }}
             </span>
           </div>
         </div>
         <DialogFooter>
-          <Button type="button" @click="closeSecret">Done</Button>
+          <Button type="button" @click="closeSecret">{{ t('common.done') }}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
 
     <ConfirmDialog
       :open="Boolean(revokeTarget)"
-      title="Revoke API token"
-      :description="`Revoking ${revokeTarget?.name ?? 'this token'} immediately invalidates it for agents and scripts.`"
-      confirm-label="Revoke token"
+      :title="t('admin.tokensPanel.revokeTitle')"
+      :description="t('admin.tokensPanel.revokeBody', { name: revokeTarget?.name ?? t('admin.tokensPanel.thisToken') })"
+      :confirm-label="t('admin.tokensPanel.revokeConfirm')"
       destructive
       :pending="revoking"
       @update:open="(open) => { if (!open) revokeTarget = null }"

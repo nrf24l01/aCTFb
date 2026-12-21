@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import StudioTaskMenu from '@/features/admin/studio/StudioTaskMenu.vue'
+import { useI18n } from 'vue-i18n'
 import { studioTaskEditPath, studioTaskMeta } from '@/features/admin/studio/task-list'
 import type { AdminTask } from '@/shared/types/api'
 
@@ -23,6 +24,8 @@ const emit = defineEmits<{
   (event: 'delete', task: AdminTask): void
 }>()
 
+const { t } = useI18n()
+
 function editPath(task: AdminTask): string {
   return studioTaskEditPath(props.boardUuid, props.moduleUuid, task.uuid)
 }
@@ -43,7 +46,7 @@ function editPath(task: AdminTask): string {
         >
           {{ task.title }}
         </RouterLink>
-        <p class="mt-1 break-words text-xs leading-4 text-muted-foreground">{{ studioTaskMeta(task) }}</p>
+        <p class="mt-1 break-words text-xs leading-4 text-muted-foreground">{{ studioTaskMeta(task, t) }}</p>
       </div>
       <StudioTaskMenu
         v-if="canManageTasks"

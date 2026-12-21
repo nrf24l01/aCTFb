@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { MoreHorizontalIcon, SearchIcon } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -57,6 +58,8 @@ const emit = defineEmits<{
   (event: 'delete-module'): void
   (event: 'changed'): void
 }>()
+
+const { t } = useI18n()
 
 const isTasks = computed(() => props.module.type === 'TASKS')
 const isAttackDefense = computed(() => props.module.type === 'ATTACK_DEFENSE')
@@ -119,7 +122,7 @@ const showTaskType = computed(() => isTasks.value && props.module.allowedTaskTyp
 // search narrows the set; a filtered set reports its own count in the toolbar.
 const taskCountLabel = computed(() => {
   if (tasksLoading.value || filters.value.query !== '') return null
-  return taskTotal.value === 1 ? '1 task' : `${taskTotal.value} tasks`
+  return t('studio.moduleSection.taskCount', { count: taskTotal.value }, taskTotal.value)
 })
 
 const sectionRef = ref<HTMLElement | null>(null)
@@ -136,21 +139,21 @@ const pendingDescription = computed(() => {
   const title = target.task.title
   switch (target.action) {
     case 'publish':
-      return `“${title}” becomes visible to participants as soon as its module is available. Its content and points do not change.`
+      return t('studio.moduleSection.publishBody', { title })
     case 'unpublish':
-      return `“${title}” is hidden from participants. Existing submissions and scores are kept.`
+      return t('studio.moduleSection.unpublishBody', { title })
     default:
-      return `Delete “${title}”? This cannot be undone. The backend may refuse if submissions or resources retain it.`
+      return t('studio.moduleSection.deleteBody', { title })
   }
 })
 const pendingConfirmLabel = computed(() => {
   switch (pending.value?.action) {
     case 'publish':
-      return 'Publish task'
+      return t('studio.moduleSection.publishConfirm')
     case 'unpublish':
-      return 'Unpublish task'
+      return t('studio.moduleSection.unpublishConfirm')
     default:
-      return 'Delete task'
+      return t('studio.moduleSection.deleteConfirm')
   }
 })
 
@@ -190,7 +193,7 @@ async function runPending() {
       await boardsApi.deleteTask(props.boardUuid, props.module.uuid, target.task.uuid)
       removeTask(target.task.uuid)
       pending.value = null
-      actionNotice.value = `Deleted “${target.task.title}”.`
+      actionNotice.value = t('studio.moduleSection.deletedNotice', { title: target.task.title })
       emit('changed')
       await nextTick()
       headingRef.value?.focus()
@@ -201,7 +204,9 @@ async function runPending() {
     })
     applyTask(updated)
     pending.value = null
-    actionNotice.value = `${updated.visible ? 'Published' : 'Unpublished'} “${updated.title}”.`
+    actionNotice.value = updated.visible
+      ? t('studio.moduleSection.publishedNotice', { title: updated.title })
+      : t('studio.moduleSection.unpublishedNotice', { title: updated.title })
     emit('changed')
     await nextTick()
     focusRowMenu(updated.uuid)
@@ -240,7 +245,7 @@ async function onAttachmentsChanged() {
           <span v-else class="break-words">{{ module.name }}</span>
         </h2>
         <p class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs leading-4 text-muted-foreground">
-          <span>{{ moduleFormatLabel(module.type, module.allowedTaskTypes) }}</span>
+          <span>{{ moduleFormatLabel(module.type, module.allowedTaskTypes, t) }}</span>
           <span aria-hidden="true">·</span>
           <span>{{ statusLabel(module.status) }}</span>
           <template v-if="isTasks && taskCountLabel">
@@ -255,19 +260,19 @@ async function onAttachmentsChanged() {
       </div>
       <div class="flex flex-wrap items-center gap-1">
         <Button v-if="canManageTasks && canCreateNativeTask" as-child size="sm">
-          <RouterLink :to="newTaskPath">New task</RouterLink>
+          <RouterLink :to="newTaskPath">{{ t('studio.moduleSection.newTask') }}</RouterLink>
         </Button>
         <DropdownMenu v-if="canDeleteModule">
           <DropdownMenuTrigger as-child>
-            <Button variant="ghost" size="icon" class="size-11 shrink-0 md:size-8" aria-label="Module actions">
+            <Button variant="ghost" size="icon" class="size-11 shrink-0 md:size-8" :aria-label="t('studio.moduleSection.moduleActions')">
               <MoreHorizontalIcon aria-hidden="true" />
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" class="w-56">
-            <p class="px-2 py-1.5 text-xs text-muted-foreground">Module settings live on their own page.</p>
+            <p class="px-2 py-1.5 text-xs text-muted-foreground">{{ t('studio.moduleSection.settingsHint') }}</p>
             <DropdownMenuSeparator />
             <DropdownMenuItem variant="destructive" @select="emit('delete-module')">
-              Delete module…
+              {{ t('studio.moduleSection.deleteModule') }}
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
@@ -289,7 +294,7 @@ async function onAttachmentsChanged() {
       <ErrorAlert
         v-if="actionError"
         :error="actionError"
-        title="Could not change task"
+        :title="t('studio.moduleSection.actionFailed')"
         class="m-3"
       />
 
@@ -299,7 +304,7 @@ async function onAttachmentsChanged() {
         data-slot="studio-task-toolbar"
       >
         <div class="relative w-full sm:max-w-xs">
-          <label for="studio-task-search" class="sr-only">Search tasks in this module</label>
+          <label for="studio-task-search" class="sr-only">{{ t('studio.moduleSection.searchLabel') }}</label>
           <SearchIcon
             aria-hidden="true"
             class="pointer-events-none absolute left-2 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
@@ -309,27 +314,27 @@ async function onAttachmentsChanged() {
             v-model="searchInput"
             type="search"
             autocomplete="off"
-            placeholder="Search tasks"
+            :placeholder="t('admin.picker.searchTasks')"
             class="h-9 pl-8"
           />
         </div>
         <div class="flex flex-wrap items-center gap-2">
           <div>
-            <label for="studio-task-category" class="sr-only">Category</label>
+            <label for="studio-task-category" class="sr-only">{{ t('studio.category') }}</label>
             <select
               id="studio-task-category"
               :value="filters.category"
               class="h-9 max-w-[12rem] border border-border bg-background px-2 text-sm"
               @change="setCategory(($event.target as HTMLSelectElement).value)"
             >
-              <option value="">All categories</option>
+              <option value="">{{ t('studio.moduleSection.allCategories') }}</option>
               <option v-for="category in categories" :key="category" :value="category">
                 {{ category }}
               </option>
             </select>
           </div>
           <div>
-            <label for="studio-task-state" class="sr-only">Publication state</label>
+            <label for="studio-task-state" class="sr-only">{{ t('studio.moduleSection.stateLabel') }}</label>
             <select
               id="studio-task-state"
               :value="filters.publication"
@@ -337,12 +342,12 @@ async function onAttachmentsChanged() {
               @change="setPublication(($event.target as HTMLSelectElement).value as StudioTaskPublicationFilter)"
             >
               <option v-for="value in publicationOptions" :key="value" :value="value">
-                {{ studioTaskPublicationFilterLabel(value) }}
+                {{ studioTaskPublicationFilterLabel(value, t) }}
               </option>
             </select>
           </div>
           <Button v-if="hasFilters" variant="ghost" size="sm" @click="clearFilters()">
-            Clear filters
+            {{ t('studio.moduleSection.clearFilters') }}
           </Button>
           <p
             v-if="hasFilters"
@@ -352,7 +357,7 @@ async function onAttachmentsChanged() {
           >
             {{ resultLabel }}
           </p>
-          <p v-else-if="tasksRefreshing" class="text-xs text-muted-foreground" role="status">Refreshing…</p>
+          <p v-else-if="tasksRefreshing" class="text-xs text-muted-foreground" role="status">{{ t('studio.moduleSection.refreshing') }}</p>
         </div>
       </div>
 
@@ -362,38 +367,38 @@ async function onAttachmentsChanged() {
       <ErrorAlert
         v-else-if="tasksError && taskTotal === 0"
         :error="tasksError"
-        title="Could not load tasks"
+        :title="t('studio.moduleSection.loadTasksFailed')"
         class="m-3"
       >
-        <Button variant="ghost" class="mt-2" @click="reload">Retry</Button>
+        <Button variant="ghost" class="mt-2" @click="reload">{{ t('common.retry') }}</Button>
       </ErrorAlert>
       <EmptyState
         v-else-if="taskTotal === 0"
-        title="No tasks in this module"
-        description="Add a task to this module. Participants only see it once the task and module are available."
+        :title="t('studio.moduleSection.emptyTitle')"
+        :description="t('studio.moduleSection.emptyBody')"
         class="m-3"
       >
         <Button v-if="canManageTasks && canCreateNativeTask" as-child variant="outline" size="sm">
-          <RouterLink :to="newTaskPath">New task</RouterLink>
+          <RouterLink :to="newTaskPath">{{ t('studio.moduleSection.newTask') }}</RouterLink>
         </Button>
       </EmptyState>
       <EmptyState
         v-else-if="filteredTotal === 0"
-        title="No tasks match these filters"
-        description="Clear the search and filters to see every task in this module."
+        :title="t('studio.moduleSection.noMatchTitle')"
+        :description="t('studio.moduleSection.noMatchBody')"
         class="m-3"
       >
-        <Button variant="outline" size="sm" @click="clearFilters()">Clear filters</Button>
+        <Button variant="outline" size="sm" @click="clearFilters()">{{ t('studio.moduleSection.clearFilters') }}</Button>
       </EmptyState>
       <template v-else>
         <ErrorAlert
           v-if="tasksError"
           :error="tasksError"
-          title="Could not refresh tasks"
+          :title="t('studio.moduleSection.refreshFailed')"
           class="m-3"
         />
         <p v-if="truncated" class="px-3 pt-3 text-xs text-muted-foreground">
-          This module holds more tasks than Studio loads at once. Narrow the search to see the rest.
+          {{ t('studio.moduleSection.truncated') }}
         </p>
         <TaskListTable
           :tasks="pageItems"
@@ -421,7 +426,7 @@ async function onAttachmentsChanged() {
           class="flex flex-wrap items-center justify-between gap-2 border-t border-border px-3 py-2"
         >
           <p class="text-xs text-muted-foreground">
-            {{ firstRow }}–{{ lastRow }} of {{ filteredTotal }} tasks
+            {{ t('studio.moduleSection.range', { first: firstRow, last: lastRow, count: filteredTotal }, filteredTotal) }}
           </p>
           <div class="flex gap-1">
             <Button
@@ -430,7 +435,7 @@ async function onAttachmentsChanged() {
               :disabled="currentPage <= 1"
               @click="setPage(currentPage - 1)"
             >
-              Previous
+              {{ t('studio.moduleSection.previous') }}
             </Button>
             <Button
               variant="outline"
@@ -438,7 +443,7 @@ async function onAttachmentsChanged() {
               :disabled="currentPage >= pageCount"
               @click="setPage(currentPage + 1)"
             >
-              Next
+              {{ t('studio.moduleSection.next') }}
             </Button>
           </div>
         </div>
@@ -448,7 +453,7 @@ async function onAttachmentsChanged() {
     <Dialog :open="Boolean(filesTarget)" @update:open="(open) => { if (!open) filesTarget = null }">
       <DialogContent class="max-h-[90dvh] overflow-y-auto rounded-none border-border bg-background sm:max-w-xl">
         <DialogHeader>
-          <DialogTitle class="break-words">{{ filesTarget?.title }} attachments</DialogTitle>
+          <DialogTitle class="break-words">{{ t('studio.moduleSection.attachmentsTitle', { title: filesTarget?.title }) }}</DialogTitle>
         </DialogHeader>
         <TaskAttachmentsPanel
           v-if="filesTarget"

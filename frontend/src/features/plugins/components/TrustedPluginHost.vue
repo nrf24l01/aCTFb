@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { createApp, h, onUnmounted, ref, type App, type Component } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import type { PluginContext } from '@/features/plugins/bridge'
@@ -12,6 +13,7 @@ const props = defineProps<{
   context: PluginContext
 }>()
 
+const { t } = useI18n()
 const container = ref<HTMLDivElement | null>(null)
 const error = ref<string | null>(null)
 const loading = ref(true)
@@ -39,13 +41,13 @@ async function load() {
       await refreshAccessToken()
       response = await request()
     }
-    if (!response.ok) throw new Error(`Bundle request failed (${response.status}).`)
+    if (!response.ok) throw new Error(t('admin.pluginHost.bundleRequestFailed', { status: response.status }))
     const contentType = response.headers.get('content-type') ?? ''
-    if (!contentType.startsWith('application/javascript')) throw new Error('Bundle content type is not JavaScript.')
+    if (!contentType.startsWith('application/javascript')) throw new Error(t('admin.pluginHost.bundleContentType'))
     const raw = await response.arrayBuffer()
     const digest = `sha256:${hex(await crypto.subtle.digest('SHA-256', raw))}`
     if (!props.integrity || digest.toLowerCase() !== props.integrity.toLowerCase()) {
-      throw new Error('Bundle integrity does not match the approved digest.')
+      throw new Error(t('admin.pluginHost.bundleIntegrity'))
     }
     const source = new TextDecoder('utf-8', { fatal: true }).decode(raw)
     const blobURL = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }))
@@ -60,7 +62,7 @@ async function load() {
         await module.mount(container.value, mountProps)
       } else {
         const entry = module.default
-        if (!entry) throw new Error('Trusted bundle has no default export or mount function.')
+        if (!entry) throw new Error(t('admin.pluginHost.bundleNoExport'))
         if (typeof entry === 'function' && !('render' in entry) && !('setup' in entry)) {
           await (entry as (element: HTMLElement, props: Record<string, unknown>) => void)(container.value, mountProps)
         } else {
@@ -72,7 +74,7 @@ async function load() {
       URL.revokeObjectURL(blobURL)
     }
   } catch (caught) {
-    error.value = caught instanceof Error ? caught.message : 'Trusted bundle failed to load.'
+    error.value = caught instanceof Error ? caught.message : t('admin.pluginHost.bundleFailed')
   } finally {
     loading.value = false
   }
@@ -89,20 +91,19 @@ void load()
 <template>
   <div class="space-y-3">
     <Alert class="rounded-none border-love/70 bg-black">
-      <AlertTitle>Trusted plugin JavaScript — full platform trust</AlertTitle>
+      <AlertTitle>{{ t('admin.pluginHost.title') }}</AlertTitle>
       <AlertDescription>
         <span class="block">
-          This bundle is explicitly approved by the operator and executes in the platform origin. It is not a sandbox:
-          it has the same browser capabilities as the aCTFb frontend and must be reviewed as trusted code.
+          {{ t('admin.pluginHost.body') }}
         </span>
-        <span class="mt-1 block">No JWT, refresh cookie, service token or provider secret is passed as props.</span>
+        <span class="mt-1 block">{{ t('admin.pluginHost.noSecrets') }}</span>
       </AlertDescription>
     </Alert>
     <div class="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
       <Badge variant="outline" class="rounded-none">{{ pluginId }}</Badge>
-      <span class="break-all">integrity {{ integrity }}</span>
+      <span class="break-all">{{ t('admin.pluginHost.integrity', { value: integrity }) }}</span>
     </div>
-    <div v-if="loading" class="border border-border px-4 py-6 text-sm text-muted-foreground">Verifying and loading trusted bundle…</div>
+    <div v-if="loading" class="border border-border px-4 py-6 text-sm text-muted-foreground">{{ t('admin.pluginHost.loading') }}</div>
     <div v-else-if="error" class="border border-love/60 bg-black px-4 py-6 text-sm text-love">{{ error }}</div>
     <div ref="container" v-show="!loading && !error" />
   </div>

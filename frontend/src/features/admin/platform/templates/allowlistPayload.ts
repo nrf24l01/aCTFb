@@ -1,3 +1,4 @@
+import { translate } from '@/shared/i18n'
 import type {
   DeploymentTemplateAllowlistCreateRequest,
   DeploymentTemplateVersion,
@@ -24,11 +25,11 @@ export function buildAllowlistRequest(
   versions: DeploymentTemplateVersion[],
 ): AllowlistPayloadResult {
   const version = versions.find((item) => item.uuid === form.version)
-  if (!version) return { ok: false, message: 'Choose a published version.' }
-  if (!form.integration) return { ok: false, message: 'Choose an integration target.' }
-  if (!form.board.trim()) return { ok: false, message: 'Enter the board UUID this allowlist applies to.' }
+  if (!version) return { ok: false, message: translate('admin.templateAllowlist.chooseVersion') }
+  if (!form.integration) return { ok: false, message: translate('admin.templateAllowlist.chooseIntegration') }
+  if (!form.board.trim()) return { ok: false, message: translate('admin.templateAllowlist.enterBoard') }
   if (form.module.trim() && !form.board.trim()) {
-    return { ok: false, message: 'A module UUID requires a board UUID.' }
+    return { ok: false, message: translate('admin.templateAllowlist.moduleNeedsBoard') }
   }
   return {
     ok: true,
