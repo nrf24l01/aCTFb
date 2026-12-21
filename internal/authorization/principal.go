@@ -14,6 +14,9 @@ import (
 type Principal struct {
 	UserID      uuid.UUID
 	GlobalRoles []string
+	// TokenID is zero for password-session JWTs; set when the bearer was an
+	// API token — authorization intersects token grants.
+	TokenID uuid.UUID
 }
 
 // PrincipalFromUser converts an authenticated users.User into a Principal.

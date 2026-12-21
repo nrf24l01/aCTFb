@@ -36,6 +36,7 @@ type delegationPayload struct {
 	Version   int    `json:"v"`
 	PluginID  string `json:"p"`
 	UserID    string `json:"u"`
+	TokenID   string `json:"tid,omitempty"`
 	BoardID   string `json:"b,omitempty"`
 	ModuleID  string `json:"m,omitempty"`
 	Nonce     string `json:"n"`
@@ -98,6 +99,20 @@ func (s *DelegationSigner) Issue(
 	scope authorization.Scope,
 	ttl time.Duration,
 ) (Delegation, error) {
+	return s.IssueForPrincipal(ctx, identity, authorization.Principal{UserID: userID}, scope, ttl)
+}
+
+// IssueForPrincipal mints and persists one short-lived delegation carrying the
+// principal's API token id (zero for password-session JWTs) in the signed
+// payload so the plugin proxy preserves the token grant intersection.
+func (s *DelegationSigner) IssueForPrincipal(
+	ctx context.Context,
+	identity Identity,
+	principal authorization.Principal,
+	scope authorization.Scope,
+	ttl time.Duration,
+) (Delegation, error) {
+	userID := principal.UserID
 	if s == nil || s.db == nil || s.db.Pool == nil {
 		return Delegation{}, errors.New("plugins: delegation issuer is not configured")
 	}
@@ -122,6 +137,9 @@ func (s *DelegationSigner) Issue(
 		Nonce:     nonce.String(),
 		IssuedAt:  now.Unix(),
 		ExpiresAt: now.Add(ttl).Unix(),
+	}
+	if principal.TokenID != uuid.Nil {
+		payload.TokenID = principal.TokenID.String()
 	}
 	if scope.BoardID != uuid.Nil {
 		payload.BoardID = scope.BoardID.String()
@@ -154,6 +172,7 @@ func (s *DelegationSigner) Issue(
 		Token:     token,
 		PluginID:  identity.PluginID,
 		UserID:    userID,
+		TokenID:   principal.TokenID,
 		Scope:     scope,
 		Nonce:     nonce,
 		IssuedAt:  now,
@@ -189,6 +208,13 @@ func (s *DelegationSigner) Verify(ctx context.Context, token string) (Delegation
 	userID, err := uuid.Parse(payload.UserID)
 	if err != nil {
 		return Delegation{}, ErrDelegationTampered
+	}
+	var tokenID uuid.UUID
+	if payload.TokenID != "" {
+		tokenID, err = uuid.Parse(payload.TokenID)
+		if err != nil || tokenID == uuid.Nil {
+			return Delegation{}, ErrDelegationTampered
+		}
 	}
 	nonce, err := uuid.Parse(payload.Nonce)
 	if err != nil {
@@ -258,6 +284,7 @@ func (s *DelegationSigner) Verify(ctx context.Context, token string) (Delegation
 		Token:     token,
 		PluginID:  ID(storedPlugin),
 		UserID:    userID,
+		TokenID:   tokenID,
 		Scope:     moduleScope,
 		Nonce:     nonce,
 		IssuedAt:  issuedAt,

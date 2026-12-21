@@ -5,24 +5,40 @@ package http
 import (
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/labstack/echo/v5"
 
 	"github.com/nrf24l01/actfb/internal/access"
+	"github.com/nrf24l01/actfb/internal/authorization"
+	"github.com/nrf24l01/actfb/internal/authtokens"
 	"github.com/nrf24l01/actfb/internal/httpapi"
 )
 
 // Handler maps the global admin access-group and user contracts.
 type Handler struct {
 	service       *access.AccessService
+	apiTokens     *access.ApiTokenService
+	permissions   authorization.PermissionRegistry
 	authenticator httpapi.AccessTokenAuthenticator
 }
 
 // NewHandler constructs the access HTTP adapter using the shared bearer
-// authenticator.
-func NewHandler(service *access.AccessService, authenticator httpapi.AccessTokenAuthenticator) *Handler {
-	return &Handler{service: service, authenticator: authenticator}
+// authenticator. apiTokens and permissions back the admin API-token routes and
+// the core-only permission catalog.
+func NewHandler(
+	service *access.AccessService,
+	apiTokens *access.ApiTokenService,
+	permissions authorization.PermissionRegistry,
+	authenticator httpapi.AccessTokenAuthenticator,
+) *Handler {
+	return &Handler{
+		service:       service,
+		apiTokens:     apiTokens,
+		permissions:   permissions,
+		authenticator: authenticator,
+	}
 }
 
 // RegisterRoutes wires the global access-group and admin-user routes.
@@ -43,6 +59,11 @@ func (h *Handler) RegisterRoutes(e *echo.Echo) {
 	e.POST("/api/v2/admin/users", h.CreateUser, auth)
 	e.GET("/api/v2/admin/users/:userUuid", h.GetUser, auth)
 	e.PATCH("/api/v2/admin/users/:userUuid", h.UpdateUser, auth)
+
+	e.POST("/api/v2/admin/users/:userUuid/api-tokens", h.CreateApiToken, auth)
+	e.GET("/api/v2/admin/users/:userUuid/api-tokens", h.ListApiTokens, auth)
+	e.DELETE("/api/v2/admin/api-tokens/:tokenUuid", h.RevokeApiToken, auth)
+	e.GET("/api/v2/admin/permissions", h.ListPermissions, auth)
 
 	e.GET("/api/v2/admin/user-search", h.SearchUsers, auth)
 	e.GET("/api/v2/admin/boards/:boardUuid/user-search", h.SearchBoardUsers, auth)
@@ -428,4 +449,268 @@ func (h *Handler) SearchCaptainRoster(c *echo.Context) error {
 		return h.writeServiceError(c, err)
 	}
 	return c.JSON(http.StatusOK, captainRosterResponseFrom(page, limit, offset))
+}
+
+type adminApiTokenGrantRequest struct {
+	Permission string  `json:"permission"`
+	BoardUUID  *string `json:"boardUuid"`
+	ModuleUUID *string `json:"moduleUuid"`
+}
+
+type adminApiTokenCreateRequest struct {
+	Name      string                      `json:"name"`
+	Grants    []adminApiTokenGrantRequest `json:"grants"`
+	ExpiresAt *string                     `json:"expiresAt"`
+}
+
+type adminApiTokenGrantResponse struct {
+	Permission string  `json:"permission"`
+	BoardUUID  *string `json:"boardUuid"`
+	ModuleUUID *string `json:"moduleUuid"`
+}
+
+type adminApiTokenResponse struct {
+	UUID       string                       `json:"uuid"`
+	Name       string                       `json:"name"`
+	Prefix     string                       `json:"prefix"`
+	Grants     []adminApiTokenGrantResponse `json:"grants"`
+	CreatedAt  time.Time                    `json:"createdAt"`
+	ExpiresAt  *time.Time                   `json:"expiresAt"`
+	LastUsedAt *time.Time                   `json:"lastUsedAt"`
+	RevokedAt  *time.Time                   `json:"revokedAt"`
+}
+
+type adminApiTokensResponse struct {
+	Items []adminApiTokenResponse `json:"items"`
+}
+
+type adminApiTokenCreatedResponse struct {
+	UUID      string                       `json:"uuid"`
+	Name      string                       `json:"name"`
+	Secret    string                       `json:"secret"`
+	Grants    []adminApiTokenGrantResponse `json:"grants"`
+	ExpiresAt *time.Time                   `json:"expiresAt"`
+}
+
+type permissionCatalogEntryResponse struct {
+	Permission  string   `json:"permission"`
+	Scopes      []string `json:"scopes"`
+	Source      string   `json:"source"`
+	Description string   `json:"description"`
+}
+
+type permissionCatalogResponse struct {
+	Items []permissionCatalogEntryResponse `json:"items"`
+}
+
+func (r adminApiTokenCreateRequest) toInput(holderID uuid.UUID) (access.CreateApiTokenInput, *apiProblem) {
+	input := access.CreateApiTokenInput{HolderUserID: holderID}
+	name := strings.TrimSpace(r.Name)
+	if name == "" {
+		return input, validationProblem("name", "name is required", "INVALID_VALUE")
+	}
+	if len(name) > 128 {
+		return input, validationProblem("name", "name must be at most 128 characters", "INVALID_VALUE")
+	}
+	if len(r.Grants) < 1 || len(r.Grants) > 64 {
+		return input, validationProblem("grants", "grants must contain between 1 and 64 entries", "INVALID_VALUE")
+	}
+	grants := make([]authtokens.TokenGrant, 0, len(r.Grants))
+	for _, raw := range r.Grants {
+		permission := strings.TrimSpace(raw.Permission)
+		if permission == "" {
+			return input, validationProblem("grants", "permission is required", "INVALID_VALUE")
+		}
+		grant := authtokens.TokenGrant{Permission: permission}
+		if raw.BoardUUID != nil {
+			value := strings.TrimSpace(*raw.BoardUUID)
+			if value != "" {
+				boardID, err := uuid.Parse(value)
+				if err != nil {
+					return input, validationProblem("grants", "Invalid boardUuid", "INVALID_FORMAT")
+				}
+				grant.BoardID = &boardID
+			}
+		}
+		if raw.ModuleUUID != nil {
+			value := strings.TrimSpace(*raw.ModuleUUID)
+			if value != "" {
+				moduleID, err := uuid.Parse(value)
+				if err != nil {
+					return input, validationProblem("grants", "Invalid moduleUuid", "INVALID_FORMAT")
+				}
+				grant.ModuleID = &moduleID
+			}
+		}
+		grants = append(grants, grant)
+	}
+	if r.ExpiresAt != nil {
+		value := strings.TrimSpace(*r.ExpiresAt)
+		if value != "" {
+			parsed, err := time.Parse(time.RFC3339, value)
+			if err != nil {
+				return input, validationProblem("expiresAt", "expiresAt must be an RFC3339 date-time", "INVALID_FORMAT")
+			}
+			utc := parsed.UTC()
+			input.ExpiresAt = &utc
+		}
+	}
+	input.Name = name
+	input.Grants = grants
+	return input, nil
+}
+
+func apiTokenPrefix(tokenID uuid.UUID) string {
+	runes := []rune("actfb_" + tokenID.String() + "_")
+	if len(runes) > 12 {
+		runes = runes[:12]
+	}
+	return string(runes)
+}
+
+func apiTokenGrantResponsesFrom(grants []authtokens.TokenGrant) []adminApiTokenGrantResponse {
+	out := make([]adminApiTokenGrantResponse, 0, len(grants))
+	for _, grant := range grants {
+		item := adminApiTokenGrantResponse{Permission: grant.Permission}
+		if grant.BoardID != nil {
+			value := grant.BoardID.String()
+			item.BoardUUID = &value
+		}
+		if grant.ModuleID != nil {
+			value := grant.ModuleID.String()
+			item.ModuleUUID = &value
+		}
+		out = append(out, item)
+	}
+	return out
+}
+
+func apiTokenTimePtr(value *time.Time) *time.Time {
+	if value == nil {
+		return nil
+	}
+	utc := value.UTC()
+	return &utc
+}
+
+func adminApiTokenResponseFrom(token authtokens.Token) adminApiTokenResponse {
+	return adminApiTokenResponse{
+		UUID:       token.ID.String(),
+		Name:       token.Name,
+		Prefix:     apiTokenPrefix(token.ID),
+		Grants:     apiTokenGrantResponsesFrom(token.Grants),
+		CreatedAt:  token.CreatedAt.UTC(),
+		ExpiresAt:  apiTokenTimePtr(token.ExpiresAt),
+		LastUsedAt: apiTokenTimePtr(token.LastUsedAt),
+		RevokedAt:  apiTokenTimePtr(token.RevokedAt),
+	}
+}
+
+func adminApiTokenCreatedResponseFrom(created access.CreatedApiToken) adminApiTokenCreatedResponse {
+	return adminApiTokenCreatedResponse{
+		UUID:      created.ID.String(),
+		Name:      created.Name,
+		Secret:    created.Secret,
+		Grants:    apiTokenGrantResponsesFrom(created.Grants),
+		ExpiresAt: apiTokenTimePtr(created.ExpiresAt),
+	}
+}
+
+// CreateApiToken mints an API token for the holder user and returns the
+// plaintext secret exactly once.
+func (h *Handler) CreateApiToken(c *echo.Context) error {
+	noStore(c)
+	principal, ok := httpapi.CurrentPrincipal(c)
+	if !ok {
+		return writeProblem(c, http.StatusUnauthorized, errorCodeUnauthorized, "Authentication required")
+	}
+	holderID, problem := pathUUID(c, "userUuid")
+	if problem != nil {
+		return problem.write(c)
+	}
+	var req adminApiTokenCreateRequest
+	if problem := bindJSON(c, &req); problem != nil {
+		return problem.write(c)
+	}
+	input, problem := req.toInput(holderID)
+	if problem != nil {
+		return problem.write(c)
+	}
+	created, err := h.apiTokens.CreateApiToken(c.Request().Context(), principal, input)
+	if err != nil {
+		return h.writeServiceError(c, err)
+	}
+	return c.JSON(http.StatusCreated, adminApiTokenCreatedResponseFrom(*created))
+}
+
+// ListApiTokens returns every token for the holder without any secret material.
+func (h *Handler) ListApiTokens(c *echo.Context) error {
+	noStore(c)
+	principal, ok := httpapi.CurrentPrincipal(c)
+	if !ok {
+		return writeProblem(c, http.StatusUnauthorized, errorCodeUnauthorized, "Authentication required")
+	}
+	holderID, problem := pathUUID(c, "userUuid")
+	if problem != nil {
+		return problem.write(c)
+	}
+	tokens, err := h.apiTokens.ListApiTokens(c.Request().Context(), principal, holderID)
+	if err != nil {
+		return h.writeServiceError(c, err)
+	}
+	response := adminApiTokensResponse{Items: make([]adminApiTokenResponse, 0, len(tokens))}
+	for _, token := range tokens {
+		response.Items = append(response.Items, adminApiTokenResponseFrom(token))
+	}
+	return c.JSON(http.StatusOK, response)
+}
+
+// RevokeApiToken revokes a token idempotently.
+func (h *Handler) RevokeApiToken(c *echo.Context) error {
+	noStore(c)
+	principal, ok := httpapi.CurrentPrincipal(c)
+	if !ok {
+		return writeProblem(c, http.StatusUnauthorized, errorCodeUnauthorized, "Authentication required")
+	}
+	tokenID, problem := pathUUID(c, "tokenUuid")
+	if problem != nil {
+		return problem.write(c)
+	}
+	if err := h.apiTokens.RevokeApiToken(c.Request().Context(), principal, tokenID); err != nil {
+		return h.writeServiceError(c, err)
+	}
+	return c.NoContent(http.StatusNoContent)
+}
+
+// ListPermissions returns the grantable core permission catalog for the token
+// picker. Plugin permissions are excluded from API-token grants.
+func (h *Handler) ListPermissions(c *echo.Context) error {
+	noStore(c)
+	principal, ok := httpapi.CurrentPrincipal(c)
+	if !ok {
+		return writeProblem(c, http.StatusUnauthorized, errorCodeUnauthorized, "Authentication required")
+	}
+	if err := h.apiTokens.RequireManage(c.Request().Context(), principal); err != nil {
+		return h.writeServiceError(c, err)
+	}
+	if h.permissions == nil {
+		return h.writeServiceError(c, access.ErrNoAuthorizer)
+	}
+	response := permissionCatalogResponse{Items: make([]permissionCatalogEntryResponse, 0, len(authorization.AllPermissions))}
+	for _, definition := range h.permissions.List() {
+		if definition.Source != "core" {
+			continue
+		}
+		scopes := make([]string, 0, len(definition.Scopes))
+		for _, scope := range definition.Scopes {
+			scopes = append(scopes, string(scope))
+		}
+		response.Items = append(response.Items, permissionCatalogEntryResponse{
+			Permission:  string(definition.Permission),
+			Scopes:      scopes,
+			Source:      definition.Source,
+			Description: definition.Description,
+		})
+	}
+	return c.JSON(http.StatusOK, response)
 }

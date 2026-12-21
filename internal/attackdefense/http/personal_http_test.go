@@ -18,8 +18,8 @@ import (
 
 type personalFakeAuth struct{ user *users.User }
 
-func (f personalFakeAuth) AuthenticateAccessToken(context.Context, string) (*users.User, error) {
-	return f.user, nil
+func (f personalFakeAuth) AuthenticateAccessToken(context.Context, string) (*users.User, users.AuthContext, error) {
+	return f.user, users.AuthContext{}, nil
 }
 
 // Personal A+D HTTP: assignment ensure/get (with bare-repository creation),

@@ -60,7 +60,7 @@ func newNoSealerBoardFixtureWith(t *testing.T, logger *slog.Logger) noSealerBoar
 		},
 		Argon2id: config.Argon2idConfig{Time: 1, Memory: 8 * 1024, Threads: 1, KeyLen: 32},
 	}
-	userService := users.NewUserService(db, cfg, nil)
+	userService := users.NewUserService(db, cfg, nil, nil)
 	authz := authorization.NewAuthorizer(db)
 	accessSvc := access.NewService(db, authz)
 	// No boards.WithSealer: exactly what boot does when credential_key is empty.
@@ -71,7 +71,7 @@ func newNoSealerBoardFixtureWith(t *testing.T, logger *slog.Logger) noSealerBoar
 		boards.WithOutbox(events.NewOutbox(db)))
 	router := httpapi.NewRouter(logger, func(context.Context) error { return nil })
 	NewHandler(service, userService).RegisterRoutes(router)
-	accesshttp.NewHandler(accessSvc, userService).RegisterRoutes(router)
+	accesshttp.NewHandler(accessSvc, nil, nil, userService).RegisterRoutes(router)
 
 	_, adminToken := registerHTTPUser(t, ctx, userService, db, "board_save_admin_"+uuid.NewString()[:8], true)
 	return noSealerBoardFixture{db: db, router: router, ctx: ctx, users: userService, admin: adminToken}

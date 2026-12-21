@@ -9,7 +9,11 @@ import type {
   AdminUserCreateRequest,
   AdminUserPatchRequest,
   AdminUsersResponse,
+  ApiTokenCreateRequest,
+  ApiTokenCreated,
+  ApiTokensResponse,
   CaptainRosterResponse,
+  PermissionCatalogResponse,
   TeamDirectoryResponse,
   UserDirectoryResponse,
 } from '@/shared/types/api'
@@ -53,6 +57,22 @@ export const accessApi = {
 
   updateUser(userUuid: string, body: AdminUserPatchRequest): Promise<AdminUser> {
     return apiPatch<AdminUser>(`/admin/users/${userUuid}`, body)
+  },
+
+  createApiToken(userUuid: string, body: ApiTokenCreateRequest): Promise<ApiTokenCreated> {
+    return apiPost<ApiTokenCreated>(`/admin/users/${userUuid}/api-tokens`, body)
+  },
+
+  listApiTokens(userUuid: string): Promise<ApiTokensResponse> {
+    return apiRequest<ApiTokensResponse>(`/admin/users/${userUuid}/api-tokens`)
+  },
+
+  revokeApiToken(tokenUuid: string): Promise<void> {
+    return apiDelete(`/admin/api-tokens/${tokenUuid}`)
+  },
+
+  listPermissions(): Promise<PermissionCatalogResponse> {
+    return apiRequest<PermissionCatalogResponse>('/admin/permissions')
   },
 
   searchUsers(query: string, limit = 20, offset = 0): Promise<UserDirectoryResponse> {

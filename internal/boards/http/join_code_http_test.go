@@ -57,7 +57,7 @@ func newJoinCodeHTTPFixture(t *testing.T, visibility, registration, accessMode s
 		},
 		Argon2id: config.Argon2idConfig{Time: 1, Memory: 8 * 1024, Threads: 1, KeyLen: 32},
 	}
-	userService := users.NewUserService(db, cfg, nil)
+	userService := users.NewUserService(db, cfg, nil, nil)
 	authz := authorization.NewAuthorizer(db)
 	accessSvc := access.NewService(db, authz)
 	// A sealer is installed so the legacy sealed-invite path behaves exactly as
@@ -74,7 +74,7 @@ func newJoinCodeHTTPFixture(t *testing.T, visibility, registration, accessMode s
 		boards.WithSealer(sealer), boards.WithOutbox(events.NewOutbox(db)))
 	router := httpapi.NewRouter(nil, func(context.Context) error { return nil })
 	NewHandler(service, userService).RegisterRoutes(router)
-	accesshttp.NewHandler(accessSvc, userService).RegisterRoutes(router)
+	accesshttp.NewHandler(accessSvc, nil, nil, userService).RegisterRoutes(router)
 
 	_, adminToken := registerHTTPUser(t, ctx, userService, db, "join_admin_"+uuid.NewString()[:8], true)
 

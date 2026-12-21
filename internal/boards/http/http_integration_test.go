@@ -57,7 +57,7 @@ func TestP1BoardHTTPIntegration(t *testing.T) {
 		},
 		Argon2id: config.Argon2idConfig{Time: 1, Memory: 8 * 1024, Threads: 1, KeyLen: 32},
 	}
-	userService := users.NewUserService(db, cfg, nil)
+	userService := users.NewUserService(db, cfg, nil, nil)
 	authz := authorization.NewAuthorizer(db)
 	// Participant-own actions require a live access policy; the production
 	// backend always wires it, so the fixture does too.

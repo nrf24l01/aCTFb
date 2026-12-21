@@ -46,7 +46,7 @@ func TestStudentTaskProgressHTTP(t *testing.T) {
 		},
 		Argon2id: config.Argon2idConfig{Time: 1, Memory: 8 * 1024, Threads: 1, KeyLen: 32},
 	}
-	userService := users.NewUserService(db, cfg, nil)
+	userService := users.NewUserService(db, cfg, nil, nil)
 	authz := authorization.NewAuthorizer(db)
 	service := boards.NewService(boards.NewPostgresStore(db), authz, boards.SystemClock{},
 		ratelimit.NewMemoryLimiter(1024),

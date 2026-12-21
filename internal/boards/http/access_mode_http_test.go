@@ -56,7 +56,7 @@ func newAccessModeHTTPFixture(t *testing.T) accessModeHTTPFixture {
 		},
 		Argon2id: config.Argon2idConfig{Time: 1, Memory: 8 * 1024, Threads: 1, KeyLen: 32},
 	}
-	userService := users.NewUserService(db, cfg, nil)
+	userService := users.NewUserService(db, cfg, nil, nil)
 	authz := authorization.NewAuthorizer(db)
 	accessSvc := access.NewService(db, authz)
 	sealer, err := secrets.NewCipher(base64.StdEncoding.EncodeToString(make([]byte, 32)), 1)
@@ -71,7 +71,7 @@ func newAccessModeHTTPFixture(t *testing.T) accessModeHTTPFixture {
 	router := httpapi.NewRouter(slog.New(slog.NewTextHandler(io.Discard, nil)), func(context.Context) error { return nil })
 	NewHandler(service, userService).RegisterRoutes(router)
 	// The global access-group routes live in the access HTTP adapter.
-	accesshttp.NewHandler(accessSvc, userService).RegisterRoutes(router)
+	accesshttp.NewHandler(accessSvc, nil, nil, userService).RegisterRoutes(router)
 
 	adminUser, adminToken := registerHTTPUser(t, ctx, userService, db, "ux_http_admin", true)
 	user, userToken := registerHTTPUser(t, ctx, userService, db, "ux_http_user", false)

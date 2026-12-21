@@ -80,7 +80,7 @@ func TestPostgresAdminCLI(t *testing.T) {
 		WebApp:   config.WebAppConfig{AllowedOrigins: []string{"http://localhost:8080"}},
 		Security: config.SecurityConfig{EmailVerifyEnabled: true},
 	}
-	authService := users.NewUserService(db, usersCfg, nil)
+	authService := users.NewUserService(db, usersCfg, nil, nil)
 	login, err := authService.Login(ctx, "root-admin", testOldPassword)
 	if err != nil {
 		t.Fatalf("login created admin with email verification enabled: %v", err)
@@ -218,7 +218,7 @@ func TestPostgresAdminCLI(t *testing.T) {
 	if err != nil {
 		t.Fatalf("new password after reset: %v", err)
 	}
-	if _, err := authService.AuthenticateAccessToken(ctx, resetOldLogin.AccessToken); !errors.Is(err, users.ErrUnauthorized) {
+	if _, _, err := authService.AuthenticateAccessToken(ctx, resetOldLogin.AccessToken); !errors.Is(err, users.ErrUnauthorized) {
 		t.Fatalf("old JWT after reset = %v, want ErrUnauthorized", err)
 	}
 	if _, err := authService.Refresh(ctx, resetOldLogin.RefreshToken); err == nil {

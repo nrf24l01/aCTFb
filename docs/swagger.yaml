@@ -7968,6 +7968,230 @@ paths:
       - application/json
       produces:
       - application/json
+  /admin/users/{userUuid}/api-tokens:
+    get:
+      x-error-codes:
+        '401':
+        - UNAUTHORIZED
+        '403':
+        - FORBIDDEN
+        '404':
+        - USER_NOT_FOUND
+        '422':
+        - VALIDATION_FAILED
+        '500':
+        - INTERNAL_ERROR
+      tags:
+      - Admin Users
+      summary: List a user's API tokens
+      operationId: adminListUserApiTokens
+      x-required-permissions:
+      - platform.users.manage
+      x-scope: global
+      x-security-controls:
+      - Requires platform.users.manage; every operation re-authorizes live server-side. Responses never include token
+        secrets or hashes.
+      parameters:
+      - $ref: '#/parameters/UserUuidParam'
+      responses:
+        '200':
+          description: API tokens for the user in every state (secrets and hashes omitted).
+          schema:
+            $ref: '#/definitions/AdminApiTokensResponse'
+        '401':
+          description: '401 Unauthorized. Code: UNAUTHORIZED.'
+          schema:
+            $ref: '#/definitions/Http401_Unauthorized_Error'
+        '403':
+          description: '403 Forbidden. Code: FORBIDDEN.'
+          schema:
+            $ref: '#/definitions/Http403_Forbidden_Error'
+        '404':
+          description: '404 Not Found. Code: USER_NOT_FOUND.'
+          schema:
+            $ref: '#/definitions/Http404_UserNotFound_Error'
+        '422':
+          description: '422 Unprocessable Entity. Code: VALIDATION_FAILED.'
+          schema:
+            $ref: '#/definitions/Http422_ValidationFailed_Error'
+        '500':
+          description: '500 Internal Server Error. Code: INTERNAL_ERROR.'
+          schema:
+            $ref: '#/definitions/Http500_InternalError_Error'
+      produces:
+      - application/json
+    post:
+      x-error-codes:
+        '400':
+        - INVALID_JSON
+        '401':
+        - UNAUTHORIZED
+        '403':
+        - FORBIDDEN
+        - TOKEN_GRANT_NOT_ALLOWED
+        '404':
+        - USER_NOT_FOUND
+        '409':
+        - TOKEN_NAME_EXISTS
+        '415':
+        - UNSUPPORTED_MEDIA_TYPE
+        '422':
+        - VALIDATION_FAILED
+        - TOKEN_GRANT_INVALID
+        '500':
+        - INTERNAL_ERROR
+      tags:
+      - Admin Users
+      summary: Create an API token for a user
+      operationId: adminCreateUserApiToken
+      description: Returns the plaintext secret exactly once in the 201 response. Later reads never include the secret
+        or its hash.
+      x-required-permissions:
+      - platform.users.manage
+      x-scope: global
+      x-security-controls:
+      - Requires platform.users.manage; each grant must also be within the creating admin's live permissions.
+      - The response secret is write-once and must never be logged or exposed by list endpoints.
+      parameters:
+      - $ref: '#/parameters/UserUuidParam'
+      - name: body
+        in: body
+        required: true
+        schema:
+          $ref: '#/definitions/AdminApiTokenCreateRequest'
+      responses:
+        '201':
+          description: API token created; the only response carrying the plaintext secret.
+          schema:
+            $ref: '#/definitions/AdminApiTokenCreated'
+        '400':
+          description: '400 Malformed JSON. Code: INVALID_JSON.'
+          schema:
+            $ref: '#/definitions/Http400_InvalidJson_Error'
+        '401':
+          description: '401 Unauthorized. Code: UNAUTHORIZED.'
+          schema:
+            $ref: '#/definitions/Http401_Unauthorized_Error'
+        '403':
+          description: '403 Forbidden. Code: FORBIDDEN, TOKEN_GRANT_NOT_ALLOWED.'
+          schema:
+            $ref: '#/definitions/ApiError'
+        '404':
+          description: '404 Not Found. Code: USER_NOT_FOUND.'
+          schema:
+            $ref: '#/definitions/Http404_UserNotFound_Error'
+        '409':
+          description: '409 Conflict. Code: TOKEN_NAME_EXISTS.'
+          schema:
+            $ref: '#/definitions/ApiError'
+        '415':
+          description: '415 Unsupported Media Type. Code: UNSUPPORTED_MEDIA_TYPE.'
+          schema:
+            $ref: '#/definitions/Http415_UnsupportedMediaType_Error'
+        '422':
+          description: '422 Unprocessable Entity. Code: VALIDATION_FAILED, TOKEN_GRANT_INVALID.'
+          schema:
+            $ref: '#/definitions/ApiError'
+        '500':
+          description: '500 Internal Server Error. Code: INTERNAL_ERROR.'
+          schema:
+            $ref: '#/definitions/Http500_InternalError_Error'
+      consumes:
+      - application/json
+      produces:
+      - application/json
+  /admin/api-tokens/{tokenUuid}:
+    delete:
+      x-error-codes:
+        '401':
+        - UNAUTHORIZED
+        '403':
+        - FORBIDDEN
+        '404':
+        - TOKEN_NOT_FOUND
+        '422':
+        - VALIDATION_FAILED
+        '500':
+        - INTERNAL_ERROR
+      tags:
+      - Admin Users
+      summary: Revoke an API token
+      operationId: adminRevokeApiToken
+      description: Idempotent; revoking an already-revoked token returns 204 without a duplicate audit row.
+      x-required-permissions:
+      - platform.users.manage
+      x-scope: global
+      x-security-controls:
+      - Requires platform.users.manage; revocation is audited and immediately invalidates authentication.
+      parameters:
+      - name: tokenUuid
+        in: path
+        required: true
+        type: string
+        format: uuid
+      responses:
+        '204':
+          description: Token revoked (or already revoked).
+        '401':
+          description: '401 Unauthorized. Code: UNAUTHORIZED.'
+          schema:
+            $ref: '#/definitions/Http401_Unauthorized_Error'
+        '403':
+          description: '403 Forbidden. Code: FORBIDDEN.'
+          schema:
+            $ref: '#/definitions/Http403_Forbidden_Error'
+        '404':
+          description: '404 Not Found. Code: TOKEN_NOT_FOUND.'
+          schema:
+            $ref: '#/definitions/ApiError'
+        '422':
+          description: '422 Unprocessable Entity. Code: VALIDATION_FAILED.'
+          schema:
+            $ref: '#/definitions/Http422_ValidationFailed_Error'
+        '500':
+          description: '500 Internal Server Error. Code: INTERNAL_ERROR.'
+          schema:
+            $ref: '#/definitions/Http500_InternalError_Error'
+      produces:
+      - application/json
+  /admin/permissions:
+    get:
+      x-error-codes:
+        '401':
+        - UNAUTHORIZED
+        '403':
+        - FORBIDDEN
+        '500':
+        - INTERNAL_ERROR
+      tags:
+      - Permissions
+      summary: List grantable core permissions
+      operationId: adminListPermissions
+      description: Returns core-catalog permissions only; plugin permissions are excluded from API-token grants.
+      x-required-permissions:
+      - platform.users.manage
+      x-scope: global
+      x-security-controls:
+      - Requires platform.users.manage; plugin permissions are filtered out of the token picker catalog.
+      responses:
+        '200':
+          description: Core permission catalog.
+          schema:
+            $ref: '#/definitions/PermissionCatalogResponse'
+        '401':
+          description: '401 Unauthorized. Code: UNAUTHORIZED.'
+          schema:
+            $ref: '#/definitions/Http401_Unauthorized_Error'
+        '403':
+          description: '403 Forbidden. Code: FORBIDDEN.'
+          schema:
+            $ref: '#/definitions/Http403_Forbidden_Error'
+        '500':
+          description: '500 Internal Server Error. Code: INTERNAL_ERROR.'
+          schema:
+            $ref: '#/definitions/Http500_InternalError_Error'
+      produces:
+      - application/json
   /admin/access-groups:
     get:
       x-error-codes:
@@ -27030,6 +27254,10 @@ definitions:
     - VULNERABILITY_IN_USE
     - ACCESS_GROUP_MEMBER_EXISTS
     - ACCESS_GROUP_MEMBER_NOT_FOUND
+    - TOKEN_NOT_FOUND
+    - TOKEN_NAME_EXISTS
+    - TOKEN_GRANT_INVALID
+    - TOKEN_GRANT_NOT_ALLOWED
   ApiError:
     type: object
     required:
@@ -28923,6 +29151,160 @@ definitions:
         type: boolean
     description: Participant logs are sanitized and must never contain hidden tests, expected payloads, secrets or
       other participants data.
+  AdminApiTokenGrant:
+    type: object
+    required:
+    - permission
+    additionalProperties: false
+    properties:
+      permission:
+        type: string
+        minLength: 1
+        maxLength: 128
+      boardUuid:
+        allOf:
+        - $ref: '#/definitions/UUID'
+        - x-nullable: true
+      moduleUuid:
+        allOf:
+        - $ref: '#/definitions/UUID'
+        - x-nullable: true
+  AdminApiToken:
+    type: object
+    required:
+    - uuid
+    - name
+    - prefix
+    - grants
+    - createdAt
+    additionalProperties: false
+    properties:
+      uuid:
+        $ref: '#/definitions/UUID'
+      name:
+        type: string
+        minLength: 1
+        maxLength: 128
+      prefix:
+        type: string
+        minLength: 1
+        maxLength: 12
+        description: First 12 characters of the token string actfb_<uuid>_...; safe to display.
+      grants:
+        type: array
+        items:
+          $ref: '#/definitions/AdminApiTokenGrant'
+      createdAt:
+        type: string
+        format: date-time
+      expiresAt:
+        type: string
+        format: date-time
+        x-nullable: true
+      lastUsedAt:
+        type: string
+        format: date-time
+        x-nullable: true
+      revokedAt:
+        type: string
+        format: date-time
+        x-nullable: true
+  AdminApiTokenCreated:
+    type: object
+    required:
+    - uuid
+    - name
+    - secret
+    - grants
+    additionalProperties: false
+    properties:
+      uuid:
+        $ref: '#/definitions/UUID'
+      name:
+        type: string
+        minLength: 1
+        maxLength: 128
+      secret:
+        type: string
+        minLength: 1
+        description: Plaintext API token secret returned only by the create call; never stored or listed.
+      grants:
+        type: array
+        items:
+          $ref: '#/definitions/AdminApiTokenGrant'
+      expiresAt:
+        type: string
+        format: date-time
+        x-nullable: true
+  AdminApiTokensResponse:
+    type: object
+    required:
+    - items
+    additionalProperties: false
+    properties:
+      items:
+        type: array
+        items:
+          $ref: '#/definitions/AdminApiToken'
+  AdminApiTokenCreateRequest:
+    type: object
+    required:
+    - name
+    - grants
+    additionalProperties: false
+    properties:
+      name:
+        type: string
+        minLength: 1
+        maxLength: 128
+      grants:
+        type: array
+        minItems: 1
+        maxItems: 64
+        items:
+          $ref: '#/definitions/AdminApiTokenGrant'
+      expiresAt:
+        type: string
+        format: date-time
+        x-nullable: true
+  PermissionCatalogEntry:
+    type: object
+    required:
+    - permission
+    - scopes
+    - source
+    - description
+    additionalProperties: false
+    properties:
+      permission:
+        type: string
+        minLength: 1
+        maxLength: 128
+      scopes:
+        type: array
+        minItems: 1
+        uniqueItems: true
+        items:
+          type: string
+          enum:
+          - global
+          - board
+          - module
+      source:
+        type: string
+        minLength: 1
+      description:
+        type: string
+  PermissionCatalogResponse:
+    type: object
+    required:
+    - items
+    additionalProperties: false
+    properties:
+      items:
+        type: array
+        items:
+          $ref: '#/definitions/PermissionCatalogEntry'
   AdminUser:
     type: object
     required:

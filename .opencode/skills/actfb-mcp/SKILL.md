@@ -11,8 +11,12 @@ Config comes from environment variables only:
 | Var | Meaning |
 |---|---|
 | `ACTFB_BASE_URL` | backend base URL (default `http://127.0.0.1:8080`) |
-| `ACTFB_TOKEN` | fixed admin bearer token (skips login) |
+| `ACTFB_TOKEN` | admin-created API token (intended credential; skips login) |
 | `ACTFB_USERNAME` / `ACTFB_PASSWORD` | admin login (password auto-relogin on 401) |
+
+`ACTFB_TOKEN` is the intended credential for agents: an admin-created API
+token (`actfb_...`, created per user in the admin UI with scoped permission
+grants). Username/password stays as a local bootstrap fallback.
 
 ## Registration
 
@@ -54,8 +58,13 @@ namespace (Code Mode: `tools.actfb.<tool_name>`).
   immutable version; 422 carries validator findings verbatim),
   `actfb_template_versions`, `actfb_integrations_list`,
   `actfb_allowlist` (exact version × board × module × integration).
-- **Bindings**: `actfb_task_instance_create` (INSTANCE task),
-  `actfb_pentest_bind` (PENTEST module config).
+- **Tasks**: `actfb_task_create` for all four task types: `FLAG`
+  (`acceptedAnswers`), `MANUAL` (reviewer-checked, no flags), `INSTANCE`
+  (template + published version; requires `deployment_templates.use`),
+  `EXTENSION` (`extensionKey` + `checkerKey`, defaulting to `extensionKey`;
+  needs installed provider — backend 422 is honest failure and findings
+  surface verbatim).
+- **Bindings**: `actfb_pentest_bind` (PENTEST module config).
 - **Instances**: `actfb_instance_start` (202 PROVISIONING),
   `actfb_instance_status`, `actfb_instance_wait_running` (polls to
   RUNNING/ERROR/EXPIRED, returns endpoints), `actfb_instance_destroy`.

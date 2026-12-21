@@ -58,7 +58,7 @@ func testSDK(t *testing.T) (*http.ServeMux, *fakeProxy, plugins.Identity, plugin
 		Permissions:  []authorization.Permission{"plugin.example.hello.view"},
 	}
 	delegation := plugins.Delegation{
-		Token: "core-delegation", PluginID: identity.PluginID, UserID: userID,
+		Token: "core-delegation", PluginID: identity.PluginID, UserID: userID, TokenID: uuid.New(),
 		Scope: authorization.Scope{BoardID: boardID}, Nonce: uuid.New(),
 	}
 	proxy := &fakeProxy{delegation: delegation, allowed: true}
@@ -121,6 +121,9 @@ func TestSDKAuthorizeUsesDelegationScope(t *testing.T) {
 	}
 	if proxy.lastCall.UserID != delegation.UserID {
 		t.Fatalf("call user = %s want %s", proxy.lastCall.UserID, delegation.UserID)
+	}
+	if proxy.lastCall.TokenID != delegation.TokenID {
+		t.Fatalf("call token = %s want %s", proxy.lastCall.TokenID, delegation.TokenID)
 	}
 
 	otherBoard := uuid.NewString()

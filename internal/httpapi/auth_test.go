@@ -19,15 +19,16 @@ import (
 
 type fakeAccessTokenAuthenticator struct {
 	user      *users.User
+	authCtx   users.AuthContext
 	err       error
 	calls     int
 	lastToken string
 }
 
-func (f *fakeAccessTokenAuthenticator) AuthenticateAccessToken(_ context.Context, token string) (*users.User, error) {
+func (f *fakeAccessTokenAuthenticator) AuthenticateAccessToken(_ context.Context, token string) (*users.User, users.AuthContext, error) {
 	f.calls++
 	f.lastToken = token
-	return f.user, f.err
+	return f.user, f.authCtx, f.err
 }
 
 func TestRequireUserStrictBearerSetsPrincipal(t *testing.T) {
@@ -65,6 +66,64 @@ func TestRequireUserStrictBearerSetsPrincipal(t *testing.T) {
 	}
 	if strings.Contains(rec.Body.String(), user.Password) {
 		t.Fatalf("principal response leaked password/hash: %s", rec.Body.String())
+	}
+}
+
+func TestRequireUserCopiesTokenIDToPrincipal(t *testing.T) {
+	user := &users.User{ID: uuid.New(), Username: "alice", Roles: []string{"user"}}
+	tokenID := uuid.New()
+	auth := &fakeAccessTokenAuthenticator{
+		user:    user,
+		authCtx: users.AuthContext{TokenID: tokenID},
+	}
+	router := authTestRouter(auth, func(c *echo.Context) error {
+		principal, ok := CurrentPrincipal(c)
+		if !ok {
+			t.Fatal("CurrentPrincipal() not found")
+		}
+		if principal.TokenID != tokenID {
+			t.Fatalf("principal.TokenID = %s, want %s", principal.TokenID, tokenID)
+		}
+		return c.NoContent(http.StatusNoContent)
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/protected", nil)
+	req.Header.Set(echo.HeaderAuthorization, "Bearer actfb_token")
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("status = %d, want 204; body=%s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestOptionalUserCopiesTokenIDToPrincipal(t *testing.T) {
+	user := &users.User{ID: uuid.New(), Username: "alice", Roles: []string{"user"}}
+	tokenID := uuid.New()
+	auth := &fakeAccessTokenAuthenticator{
+		user:    user,
+		authCtx: users.AuthContext{TokenID: tokenID},
+	}
+	e := echo.New()
+	e.Logger = slog.New(slog.NewJSONHandler(io.Discard, nil))
+	e.GET("/public", func(c *echo.Context) error {
+		principal, ok := CurrentPrincipal(c)
+		if !ok {
+			t.Fatal("CurrentPrincipal() not found")
+		}
+		if principal.TokenID != tokenID {
+			t.Fatalf("principal.TokenID = %s, want %s", principal.TokenID, tokenID)
+		}
+		return c.NoContent(http.StatusNoContent)
+	}, OptionalUser(auth))
+
+	req := httptest.NewRequest(http.MethodGet, "/public", nil)
+	req.Header.Set(echo.HeaderAuthorization, "Bearer actfb_token")
+	rec := httptest.NewRecorder()
+	e.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("status = %d, want 204; body=%s", rec.Code, rec.Body.String())
 	}
 }
 

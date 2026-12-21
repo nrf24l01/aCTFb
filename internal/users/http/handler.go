@@ -27,6 +27,7 @@ const (
 	refreshCookieName = "refreshToken"
 	refreshCookiePath = "/api/v2/auth"
 	authUserKey       = "auth_user"
+	authTokenIDKey    = "auth_token_id"
 	maxAuthBodyBytes  = 1 << 20
 )
 
@@ -35,7 +36,7 @@ type authService interface {
 	Login(ctx context.Context, username, password string) (*users.AuthResult, error)
 	Refresh(ctx context.Context, rawRefreshToken string) (*users.AuthResult, error)
 	Logout(ctx context.Context, rawRefreshToken string) error
-	AuthenticateAccessToken(ctx context.Context, token string) (*users.User, error)
+	AuthenticateAccessToken(ctx context.Context, token string) (*users.User, users.AuthContext, error)
 	GetUser(ctx context.Context, id uuid.UUID) (*users.User, error)
 	UpdateUsername(ctx context.Context, id uuid.UUID, username string) (*users.User, error)
 	ChangePassword(ctx context.Context, id uuid.UUID, currentPassword, newPassword string) error
@@ -240,6 +241,9 @@ func (h *UserHandler) UpdateMe(c *echo.Context) error {
 	if !ok {
 		return h.writeServiceError(c, users.ErrUnauthorized)
 	}
+	if currentTokenID(c) != uuid.Nil {
+		return h.writeServiceError(c, users.ErrUnauthorized)
+	}
 
 	var req oapimodels.MePatchRequest
 	if problem := h.bindJSON(c, &req); problem != nil {
@@ -267,6 +271,9 @@ func (h *UserHandler) ChangePassword(c *echo.Context) error {
 
 	user, ok := currentUser(c)
 	if !ok {
+		return h.writeServiceError(c, users.ErrUnauthorized)
+	}
+	if currentTokenID(c) != uuid.Nil {
 		return h.writeServiceError(c, users.ErrUnauthorized)
 	}
 
@@ -298,6 +305,9 @@ func (h *UserHandler) AskEmailVerification(c *echo.Context) error {
 
 	user, ok := currentUser(c)
 	if !ok {
+		return h.writeServiceError(c, users.ErrUnauthorized)
+	}
+	if currentTokenID(c) != uuid.Nil {
 		return h.writeServiceError(c, users.ErrUnauthorized)
 	}
 
@@ -416,12 +426,13 @@ func (h *UserHandler) requireAuth(next echo.HandlerFunc) echo.HandlerFunc {
 			return h.writeServiceError(c, users.ErrUnauthorized)
 		}
 
-		user, err := h.service.AuthenticateAccessToken(c.Request().Context(), token)
+		user, authCtx, err := h.service.AuthenticateAccessToken(c.Request().Context(), token)
 		if err != nil {
 			return h.writeServiceError(c, err)
 		}
 
 		c.Set(authUserKey, user)
+		c.Set(authTokenIDKey, authCtx.TokenID)
 		return next(c)
 	}
 }
@@ -429,6 +440,16 @@ func (h *UserHandler) requireAuth(next echo.HandlerFunc) echo.HandlerFunc {
 func currentUser(c *echo.Context) (*users.User, bool) {
 	user, ok := c.Get(authUserKey).(*users.User)
 	return user, ok && user != nil
+}
+
+// currentTokenID returns the API token id for token-authenticated requests and
+// uuid.Nil for password-session JWTs.
+func currentTokenID(c *echo.Context) uuid.UUID {
+	tokenID, ok := c.Get(authTokenIDKey).(uuid.UUID)
+	if !ok {
+		return uuid.Nil
+	}
+	return tokenID
 }
 
 func bearerToken(header string) (string, bool) {

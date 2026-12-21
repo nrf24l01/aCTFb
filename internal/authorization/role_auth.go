@@ -78,14 +78,14 @@ func (s *RoleService) beginRoleMutation(
 	if err != nil {
 		return fail(err)
 	}
-	if err := ensureRoleStaffManageFresh(ctx, s.auth, tx, actorUser, boardID); err != nil {
+	if err := ensureRoleStaffManageFresh(ctx, s.auth, tx, actorUser, boardID, actor.TokenID); err != nil {
 		return fail(err)
 	}
 	return tx, actorUser, nil
 }
 
 type txDecisionAuthorizer interface {
-	decide(context.Context, rowsQuerier, liveUser, Permission, Scope) (Decision, error)
+	decide(context.Context, rowsQuerier, liveUser, Permission, Scope, uuid.UUID) (Decision, error)
 }
 
 // ensureRoleStaffManageFresh re-evaluates live staff permission using the
@@ -98,14 +98,20 @@ func ensureRoleStaffManageFresh(
 	q rowsQuerier,
 	actorUser liveUser,
 	boardID uuid.UUID,
+	tokenID uuid.UUID,
 ) error {
 	var (
 		decision Decision
 		err      error
 	)
 	if txAuthorizer, ok := auth.(txDecisionAuthorizer); ok {
-		decision, err = txAuthorizer.decide(ctx, q, actorUser, PermissionBoardStaffManage, Scope{BoardID: boardID})
+		decision, err = txAuthorizer.decide(ctx, q, actorUser, PermissionBoardStaffManage, Scope{BoardID: boardID}, tokenID)
 	} else {
+		if tokenID != uuid.Nil {
+			// The fallback checker does not evaluate token grants; deny rather
+			// than widen a token principal's access.
+			return ErrForbidden
+		}
 		decision, err = effectiveDecision(ctx, q, actorUser, PermissionBoardStaffManage, Scope{BoardID: boardID})
 	}
 	if err != nil {

@@ -48,7 +48,7 @@ func TestPostgresAuthIntegration(t *testing.T) {
 	}
 
 	publisher := &fakePublisher{}
-	service := NewUserService(db, cfg, nil)
+	service := NewUserService(db, cfg, nil, nil)
 	service.email = publisher
 	service.SetLogger(nil)
 
@@ -418,7 +418,7 @@ func integrationAuthService(db *postgres.DB) *UserService {
 		},
 		Argon2id: config.Argon2idConfig{Time: 1, Memory: 8 * 1024, Threads: 1, KeyLen: 32},
 	}
-	service := NewUserService(db, cfg, nil)
+	service := NewUserService(db, cfg, nil, nil)
 	service.SetLogger(nil)
 	return service
 }
@@ -443,7 +443,7 @@ func TestPostgresPasswordResetImmediatelyInvalidatesAccessAndRefresh(t *testing.
 	if err != nil {
 		t.Fatalf("register: %v", err)
 	}
-	if _, err := service.AuthenticateAccessToken(ctx, registered.AccessToken); err != nil {
+	if _, _, err := service.AuthenticateAccessToken(ctx, registered.AccessToken); err != nil {
 		t.Fatalf("access before reset: %v", err)
 	}
 
@@ -474,7 +474,7 @@ func TestPostgresPasswordResetImmediatelyInvalidatesAccessAndRefresh(t *testing.
 	if err := service.ConfirmPasswordReset(ctx, publisher.resetToken, "new integration password"); err != nil {
 		t.Fatalf("confirm reset: %v", err)
 	}
-	if _, err := service.AuthenticateAccessToken(ctx, registered.AccessToken); !errors.Is(err, ErrUnauthorized) {
+	if _, _, err := service.AuthenticateAccessToken(ctx, registered.AccessToken); !errors.Is(err, ErrUnauthorized) {
 		t.Fatalf("old access token error = %v, want ErrUnauthorized", err)
 	}
 	if _, err := service.Refresh(ctx, registered.RefreshToken); !errors.Is(err, ErrRefreshTokenInvalid) {
@@ -577,13 +577,13 @@ func TestPostgresChangePasswordImmediatelyInvalidatesAccess(t *testing.T) {
 	if err != nil {
 		t.Fatalf("register: %v", err)
 	}
-	if _, err := service.AuthenticateAccessToken(ctx, registered.AccessToken); err != nil {
+	if _, _, err := service.AuthenticateAccessToken(ctx, registered.AccessToken); err != nil {
 		t.Fatalf("access before change: %v", err)
 	}
 	if err := service.ChangePassword(ctx, registered.User.ID, "integration password", "changed integration password"); err != nil {
 		t.Fatalf("change password: %v", err)
 	}
-	if _, err := service.AuthenticateAccessToken(ctx, registered.AccessToken); !errors.Is(err, ErrUnauthorized) {
+	if _, _, err := service.AuthenticateAccessToken(ctx, registered.AccessToken); !errors.Is(err, ErrUnauthorized) {
 		t.Fatalf("old access token error = %v, want ErrUnauthorized", err)
 	}
 	if _, err := service.Refresh(ctx, registered.RefreshToken); !errors.Is(err, ErrRefreshTokenInvalid) {
@@ -607,7 +607,7 @@ func integrationAuthServiceWithEmail(db *postgres.DB, publisher *fakePublisher) 
 		Email:    config.EmailConfig{Enabled: true},
 		Security: config.SecurityConfig{PasswordResetPeriod: 10 * time.Minute},
 	}
-	service := NewUserService(db, cfg, nil)
+	service := NewUserService(db, cfg, nil, nil)
 	service.email = publisher
 	service.SetLogger(nil)
 	return service
@@ -813,7 +813,7 @@ func TestPostgresLogoutConcurrentWithPasswordMutationNoDeadlock(t *testing.T) {
 		}
 
 		assertNoActiveSessions(t, ctx, db, registered.User.ID)
-		if _, err := service.AuthenticateAccessToken(ctx, registered.AccessToken); !errors.Is(err, ErrUnauthorized) {
+		if _, _, err := service.AuthenticateAccessToken(ctx, registered.AccessToken); !errors.Is(err, ErrUnauthorized) {
 			t.Fatalf("old access after concurrent change error = %v", err)
 		}
 		if _, err := service.Refresh(ctx, second.RefreshToken); !errors.Is(err, ErrRefreshTokenInvalid) {
@@ -853,7 +853,7 @@ func TestPostgresLogoutConcurrentWithPasswordMutationNoDeadlock(t *testing.T) {
 		}
 
 		assertNoActiveSessions(t, ctx, db, registered.User.ID)
-		if _, err := service.AuthenticateAccessToken(ctx, registered.AccessToken); !errors.Is(err, ErrUnauthorized) {
+		if _, _, err := service.AuthenticateAccessToken(ctx, registered.AccessToken); !errors.Is(err, ErrUnauthorized) {
 			t.Fatalf("old access after concurrent reset error = %v", err)
 		}
 		if _, err := service.Login(ctx, "logout_reset", "reset integration password"); err != nil {

@@ -50,8 +50,8 @@ func (v readyVerifier) VerifyDraft(context.Context, files.VerifyDraftInput) (*fi
 
 type testAuth struct{ userID uuid.UUID }
 
-func (a testAuth) AuthenticateAccessToken(context.Context, string) (*users.User, error) {
-	return &users.User{ID: a.userID}, nil
+func (a testAuth) AuthenticateAccessToken(context.Context, string) (*users.User, users.AuthContext, error) {
+	return &users.User{ID: a.userID}, users.AuthContext{}, nil
 }
 
 func newHTTPTestFixture(t *testing.T, fileRefs []files.Ref) *httpTestFixture {

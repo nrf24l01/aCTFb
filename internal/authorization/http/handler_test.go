@@ -20,8 +20,8 @@ type fakeAuthenticator struct {
 	err  error
 }
 
-func (f fakeAuthenticator) AuthenticateAccessToken(context.Context, string) (*users.User, error) {
-	return f.user, f.err
+func (f fakeAuthenticator) AuthenticateAccessToken(context.Context, string) (*users.User, users.AuthContext, error) {
+	return f.user, users.AuthContext{}, f.err
 }
 
 type fakeAuthorizer struct {
@@ -46,7 +46,7 @@ func testEcho(t *testing.T, authz authorization.Authorizer, authenticator httpap
 
 // httpapiAuthenticator is the exact method set of httpapi.AccessTokenAuthenticator.
 type httpapiAuthenticator interface {
-	AuthenticateAccessToken(context.Context, string) (*users.User, error)
+	AuthenticateAccessToken(context.Context, string) (*users.User, users.AuthContext, error)
 }
 
 func doRequest(e *echo.Echo, method, path, body string, authenticated bool) *httptest.ResponseRecorder {

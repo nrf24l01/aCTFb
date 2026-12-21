@@ -14,6 +14,7 @@ import PageHeader from '@/components/layout/PageHeader.vue'
 import StatusBadge from '@/components/layout/StatusBadge.vue'
 import AdminSection from '@/features/admin/platform/AdminSection.vue'
 import OperatorLoadFailure from '@/features/admin/platform/OperatorLoadFailure.vue'
+import ApiTokensPanel from '@/features/admin/components/ApiTokensPanel.vue'
 import { accessApi } from '@/features/access/api'
 import { useSession } from '@/features/auth/session'
 import { isApiError } from '@/shared/api/errors'
@@ -38,6 +39,7 @@ onBeforeUnmount(() => { loadToken += 1 })
 
 const dialogOpen = ref(false)
 const editTarget = ref<AdminUser | null>(null)
+const tokensUser = ref<AdminUser | null>(null)
 const pending = ref(false)
 const formError = ref<unknown>(null)
 const problems = ref<Record<string, string | undefined>>({})
@@ -244,7 +246,17 @@ void loadGroups()
                 <p class="mt-1">Created {{ formatDateTime(user.createdAt) }}</p>
               </details>
             </div>
-            <Button variant="outline" size="sm" :aria-label="`Edit ${user.username}`" @click="openEdit(user)">Edit</Button>
+            <div class="flex shrink-0 flex-col gap-2">
+              <Button variant="outline" size="sm" :aria-label="`Edit ${user.username}`" @click="openEdit(user)">Edit</Button>
+              <Button
+                variant="outline"
+                size="sm"
+                :aria-label="`API tokens for ${user.username}`"
+                @click="tokensUser = user"
+              >
+                API tokens
+              </Button>
+            </div>
           </li>
         </ul>
         <div class="hidden md:block">
@@ -282,7 +294,12 @@ void loadGroups()
                 {{ formatDateTime(user.createdAt) }}
               </TableCell>
               <TableCell class="text-right">
-                <Button variant="outline" size="sm" :aria-label="`Edit ${user.username}`" @click="openEdit(user)">Edit</Button>
+                <div class="flex justify-end gap-1">
+                  <Button variant="outline" size="sm" :aria-label="`API tokens for ${user.username}`" @click="tokensUser = user">
+                    API tokens
+                  </Button>
+                  <Button variant="outline" size="sm" :aria-label="`Edit ${user.username}`" @click="openEdit(user)">Edit</Button>
+                </div>
               </TableCell>
             </TableRow>
           </TableBody>
@@ -290,6 +307,17 @@ void loadGroups()
         </div>
       </div>
       <Button v-if="!error && offset < total" variant="outline" class="mt-3" :disabled="loading" @click="loadMore">Load more users</Button>
+
+      <section v-if="tokensUser" class="mt-6" :aria-label="`API tokens for ${tokensUser.username}`">
+        <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+          <p class="min-w-0 text-sm">
+            <span class="text-muted-foreground">API tokens for</span>
+            <span class="font-medium"> {{ tokensUser.username }}</span>
+          </p>
+          <Button variant="ghost" size="sm" @click="tokensUser = null">Close tokens</Button>
+        </div>
+        <ApiTokensPanel :user-id="tokensUser.uuid" />
+      </section>
     </template>
 
     <Dialog v-model:open="dialogOpen">

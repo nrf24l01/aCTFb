@@ -51,7 +51,7 @@ func TestPostgresAuthHTTPIntegration(t *testing.T) {
 		},
 	}
 
-	service := users.NewUserService(db, cfg, nil)
+	service := users.NewUserService(db, cfg, nil, nil)
 	service.SetLogger(nil)
 
 	router := echo.New()

@@ -2,14 +2,18 @@ package users
 
 import (
 	"context"
+	"crypto/sha256"
+	"crypto/subtle"
 	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
 
+	"github.com/nrf24l01/actfb/internal/authtokens"
 	"github.com/nrf24l01/actfb/internal/config"
 	"github.com/nrf24l01/actfb/internal/platform/crypto"
 	"github.com/nrf24l01/actfb/internal/platform/postgres"
@@ -19,7 +23,17 @@ import (
 const (
 	EmailVerificationResendCooldown = 60 * time.Second
 	PasswordResetTokenTTL           = 15 * time.Minute
+
+	apiTokenPrefix      = "actfb_"
+	apiTokenTouchPeriod = 60 * time.Second
 )
+
+// TokenAuthenticator resolves live API tokens and records their last use.
+// authtokens.TokenStore satisfies it; a nil value disables API token auth.
+type TokenAuthenticator interface {
+	FindLiveByTokenID(ctx context.Context, tokenID uuid.UUID) (*authtokens.Token, error)
+	TouchLastUsed(ctx context.Context, tokenID uuid.UUID) error
+}
 
 type emailPublisher interface {
 	PublishEmailVerificationTask(ctx context.Context, to, username, code string, taskID uuid.UUID) error
@@ -32,6 +46,10 @@ type UserService struct {
 	email     emailPublisher
 	logger    *slog.Logger
 	dummyHash string
+	tokens    TokenAuthenticator
+
+	lastUsedMu      sync.Mutex
+	lastUsedTouched map[uuid.UUID]time.Time
 }
 
 type User struct {
@@ -65,12 +83,21 @@ type AuthResult struct {
 	VerificationRequired bool
 }
 
-func NewUserService(db *postgres.DB, cfg *config.Config, emailClient *nats.EmailTaskPublisher) *UserService {
+// AuthContext carries authentication metadata alongside the resolved User.
+// TokenID is zero for password-session JWTs and set when the bearer was an
+// API token.
+type AuthContext struct {
+	TokenID uuid.UUID
+}
+
+func NewUserService(db *postgres.DB, cfg *config.Config, emailClient *nats.EmailTaskPublisher, tokens TokenAuthenticator) *UserService {
 	var publisher emailPublisher
 	if emailClient != nil {
 		publisher = emailClient
 	}
-	return newUserService(newPostgresStore(db), cfg, publisher, slog.Default())
+	service := newUserService(newPostgresStore(db), cfg, publisher, slog.Default())
+	service.tokens = tokens
+	return service
 }
 
 func newUserService(store authStore, cfg *config.Config, email emailPublisher, logger *slog.Logger) *UserService {
@@ -87,11 +114,12 @@ func newUserService(store authStore, cfg *config.Config, email emailPublisher, l
 	}
 
 	return &UserService{
-		config:    cfg,
-		store:     store,
-		email:     email,
-		logger:    logger,
-		dummyHash: dummyHash,
+		config:          cfg,
+		store:           store,
+		email:           email,
+		logger:          logger,
+		dummyHash:       dummyHash,
+		lastUsedTouched: make(map[uuid.UUID]time.Time),
 	}
 }
 
@@ -313,36 +341,110 @@ func (us *UserService) Logout(ctx context.Context, rawRefreshToken string) error
 	return us.store.revokeSession(ctx, hash)
 }
 
-func (us *UserService) AuthenticateAccessToken(ctx context.Context, token string) (*User, error) {
+func (us *UserService) AuthenticateAccessToken(ctx context.Context, token string) (*User, AuthContext, error) {
+	if strings.HasPrefix(token, apiTokenPrefix) {
+		return us.authenticateAPIToken(ctx, token)
+	}
+
 	claims, err := parseAccessToken(token, us.config.JWT.Access.Secret, time.Now())
 	if err != nil {
 		if errors.Is(err, ErrAuthConfiguration) {
-			return nil, err
+			return nil, AuthContext{}, err
 		}
-		return nil, ErrUnauthorized
+		return nil, AuthContext{}, ErrUnauthorized
 	}
 
 	userID, err := uuid.Parse(claims.Subject)
 	if err != nil {
-		return nil, ErrUnauthorized
+		return nil, AuthContext{}, ErrUnauthorized
 	}
 
 	user, err := us.store.getUserByID(ctx, userID)
 	if errors.Is(err, ErrUserNotFound) {
-		return nil, ErrUnauthorized
+		return nil, AuthContext{}, ErrUnauthorized
 	}
 	if err != nil {
-		return nil, err
+		return nil, AuthContext{}, err
 	}
 	if user.Disabled {
 		// Bearer authentication has no documented USER_DISABLED response on
 		// /me; treat it as an invalid principal.
-		return nil, ErrUnauthorized
+		return nil, AuthContext{}, ErrUnauthorized
 	}
 	if claims.AuthVersion != user.AuthVersion {
-		return nil, ErrUnauthorized
+		return nil, AuthContext{}, ErrUnauthorized
 	}
-	return user, nil
+	return user, AuthContext{}, nil
+}
+
+// authenticateAPIToken authenticates an actfb_<uuid>_<secret> bearer token;
+// the secret is everything after the second underscore and may contain
+// underscores (base64url). Every failure returns ErrUnauthorized with no
+// distinct error so token ids, revocation, expiry, and disabled holders are
+// not enumerable. API tokens are intentionally not invalidated by a password
+// change (auth_version bump); only disabling the holder revokes access.
+func (us *UserService) authenticateAPIToken(ctx context.Context, raw string) (*User, AuthContext, error) {
+	if us.tokens == nil {
+		return nil, AuthContext{}, ErrUnauthorized
+	}
+
+	parts := strings.SplitN(strings.TrimPrefix(raw, apiTokenPrefix), "_", 2)
+	if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
+		return nil, AuthContext{}, ErrUnauthorized
+	}
+	tokenID, err := uuid.Parse(parts[0])
+	if err != nil || tokenID == uuid.Nil {
+		return nil, AuthContext{}, ErrUnauthorized
+	}
+
+	token, err := us.tokens.FindLiveByTokenID(ctx, tokenID)
+	if err != nil {
+		if errors.Is(err, authtokens.ErrTokenNotFound) {
+			return nil, AuthContext{}, ErrUnauthorized
+		}
+		return nil, AuthContext{}, err
+	}
+
+	sum := sha256.Sum256([]byte(parts[1]))
+	if subtle.ConstantTimeCompare(sum[:], token.SecretHash) != 1 {
+		return nil, AuthContext{}, ErrUnauthorized
+	}
+
+	user, err := us.store.getUserByID(ctx, token.UserID)
+	if errors.Is(err, ErrUserNotFound) {
+		return nil, AuthContext{}, ErrUnauthorized
+	}
+	if err != nil {
+		return nil, AuthContext{}, err
+	}
+	if user.Disabled {
+		return nil, AuthContext{}, ErrUnauthorized
+	}
+
+	us.touchTokenLastUsed(ctx, tokenID)
+	return user, AuthContext{TokenID: tokenID}, nil
+}
+
+// touchTokenLastUsed records the token's last use at most once per
+// apiTokenTouchPeriod. The database write is best-effort and never turns a
+// successful authentication into a failure.
+func (us *UserService) touchTokenLastUsed(ctx context.Context, tokenID uuid.UUID) {
+	now := time.Now()
+
+	us.lastUsedMu.Lock()
+	if us.lastUsedTouched == nil {
+		us.lastUsedTouched = make(map[uuid.UUID]time.Time)
+	}
+	if last, ok := us.lastUsedTouched[tokenID]; ok && now.Sub(last) < apiTokenTouchPeriod {
+		us.lastUsedMu.Unlock()
+		return
+	}
+	us.lastUsedTouched[tokenID] = now
+	us.lastUsedMu.Unlock()
+
+	if err := us.tokens.TouchLastUsed(ctx, tokenID); err != nil {
+		us.logger.Warn("failed to update api token last_used_at", "token_id", tokenID, "error", err)
+	}
 }
 
 func (us *UserService) GetUser(ctx context.Context, id uuid.UUID) (*User, error) {

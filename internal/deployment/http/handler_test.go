@@ -23,8 +23,8 @@ import (
 
 type fakeAuth struct{ user *users.User }
 
-func (f fakeAuth) AuthenticateAccessToken(context.Context, string) (*users.User, error) {
-	return f.user, nil
+func (f fakeAuth) AuthenticateAccessToken(context.Context, string) (*users.User, users.AuthContext, error) {
+	return f.user, users.AuthContext{}, nil
 }
 
 type fakeService struct {

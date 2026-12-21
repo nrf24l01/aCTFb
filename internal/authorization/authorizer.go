@@ -54,9 +54,17 @@ type Authorizer interface {
 
 // AuthorizerService implements Authorizer from live PostgreSQL state.
 type AuthorizerService struct {
-	db       *postgres.DB
-	registry PermissionRegistry
-	grants   PermissionGrantChecker
+	db          *postgres.DB
+	registry    PermissionRegistry
+	grants      PermissionGrantChecker
+	tokenGrants TokenGrantChecker
+}
+
+// TokenGrantChecker is the minimal live token-grant lookup used by Authorize.
+// Its signature matches authtokens.TokenStore.HasTokenGrant so the authorization
+// package does not import the token package.
+type TokenGrantChecker interface {
+	HasTokenGrant(ctx context.Context, tokenID uuid.UUID, permission string, boardID, moduleID *uuid.UUID) (bool, error)
 }
 
 // AuthorizerOption configures registry/grant sources without breaking the
@@ -78,6 +86,16 @@ func WithGrantChecker(checker PermissionGrantChecker) AuthorizerOption {
 	return func(service *AuthorizerService) {
 		if checker != nil {
 			service.grants = checker
+		}
+	}
+}
+
+// WithTokenGrants configures the live API-token grant lookup used to intersect
+// a token principal's grants with the holder's live permission decision.
+func WithTokenGrants(checker TokenGrantChecker) AuthorizerOption {
+	return func(service *AuthorizerService) {
+		if checker != nil {
+			service.tokenGrants = checker
 		}
 	}
 }
@@ -331,7 +349,7 @@ func (a *AuthorizerService) Authorize(ctx context.Context, principal Principal, 
 	if err != nil {
 		return Decision{}, err
 	}
-	return a.decide(ctx, a.db.Pool, user, permission, scope)
+	return a.decide(ctx, a.db.Pool, user, permission, scope, principal.TokenID)
 }
 
 // decide validates the registry, evaluates the core role matrix/participation,
@@ -343,8 +361,9 @@ func (a *AuthorizerService) decide(
 	user liveUser,
 	permission Permission,
 	scope Scope,
+	tokenID uuid.UUID,
 ) (Decision, error) {
-	return a.decideWithGrants(ctx, q, user, permission, scope, a.grants)
+	return a.decideWithGrants(ctx, q, user, permission, scope, a.grants, tokenID)
 }
 
 // decideWithGrants is decide with an explicit grant checker. The transaction
@@ -359,6 +378,7 @@ func (a *AuthorizerService) decideWithGrants(
 	permission Permission,
 	scope Scope,
 	grants PermissionGrantChecker,
+	tokenID uuid.UUID,
 ) (Decision, error) {
 	if a == nil || a.registry == nil {
 		return Decision{}, ErrNoAuthorizer
@@ -368,6 +388,12 @@ func (a *AuthorizerService) decideWithGrants(
 		return Decision{}, ErrInvalidPermission
 	}
 	if definition.Source != "core" {
+		// Token grant sets are core-only (design Decision 10), so the
+		// intersection for plugin permissions is empty. Deny before consulting
+		// decidePlugin; JWT principals keep the existing explicit-grant path.
+		if tokenID != uuid.Nil {
+			return Decision{Allowed: false, Reason: "denied by token grants"}, nil
+		}
 		return a.decidePlugin(ctx, q, user, definition, scope, grants)
 	}
 	var decision Decision
@@ -397,7 +423,7 @@ func (a *AuthorizerService) decideWithGrants(
 		} else {
 			decision.Reason = "denied"
 		}
-		return decision, nil
+		return a.applyTokenGrants(ctx, tokenID, definition, permission, scope, decision)
 	}
 	if grants != nil && !isParticipationOnlyPermission(permission) {
 		hasGrant, err := grants.HasGrant(ctx, user.ID, permission, scope)
@@ -410,7 +436,52 @@ func (a *AuthorizerService) decideWithGrants(
 			decision.Reason = "allowed"
 		}
 	}
+	return a.applyTokenGrants(ctx, tokenID, definition, permission, scope, decision)
+}
+
+// applyTokenGrants intersects a core permission decision with the API token's
+// own grants. It is a no-op for JWT principals (zero tokenID). Plugin
+// permissions are denied earlier in decideWithGrants for token principals.
+// Lookup errors fail closed. A missing checker denies token principals rather
+// than widening access.
+func (a *AuthorizerService) applyTokenGrants(
+	ctx context.Context,
+	tokenID uuid.UUID,
+	definition PermissionDefinition,
+	permission Permission,
+	scope Scope,
+	decision Decision,
+) (Decision, error) {
+	if definition.Source != "core" || tokenID == uuid.Nil {
+		return decision, nil
+	}
+	matched := false
+	if a.tokenGrants != nil {
+		var err error
+		matched, err = a.tokenGrants.HasTokenGrant(
+			ctx,
+			tokenID,
+			string(permission),
+			nullableScopeBoardUUID(scope.BoardID),
+			scope.ModuleID,
+		)
+		if err != nil {
+			return Decision{}, err
+		}
+	}
+	if decision.Allowed && !matched {
+		decision.Reason = "denied by token grants"
+	}
+	decision.Allowed = decision.Allowed && matched
 	return decision, nil
+}
+
+func nullableScopeBoardUUID(value uuid.UUID) *uuid.UUID {
+	if value == uuid.Nil {
+		return nil
+	}
+	id := value
+	return &id
 }
 
 // decidePlugin enforces the master rule that plugin permissions are effective

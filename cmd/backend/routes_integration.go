@@ -18,6 +18,8 @@ import (
 
 	"github.com/nrf24l01/actfb/internal/access"
 	accesshttp "github.com/nrf24l01/actfb/internal/access/http"
+	"github.com/nrf24l01/actfb/internal/artifact"
+	artifacthttp "github.com/nrf24l01/actfb/internal/artifact/http"
 	"github.com/nrf24l01/actfb/internal/attackdefense"
 	attackdefensehttp "github.com/nrf24l01/actfb/internal/attackdefense/http"
 	"github.com/nrf24l01/actfb/internal/authorization"
@@ -32,6 +34,7 @@ import (
 	instanceshttp "github.com/nrf24l01/actfb/internal/instances/http"
 	"github.com/nrf24l01/actfb/internal/integrations"
 	integrationshttp "github.com/nrf24l01/actfb/internal/integrations/http"
+	"github.com/nrf24l01/actfb/internal/operationshttp"
 	platformnats "github.com/nrf24l01/actfb/internal/platform/nats"
 	"github.com/nrf24l01/actfb/internal/platform/postgres"
 	"github.com/nrf24l01/actfb/internal/platform/secrets"
@@ -40,9 +43,6 @@ import (
 	pluginshttp "github.com/nrf24l01/actfb/internal/plugins/http"
 	"github.com/nrf24l01/actfb/internal/plugins/process"
 	pluginsdk "github.com/nrf24l01/actfb/internal/plugins/sdk"
-	"github.com/nrf24l01/actfb/internal/artifact"
-	artifacthttp "github.com/nrf24l01/actfb/internal/artifact/http"
-	"github.com/nrf24l01/actfb/internal/operationshttp"
 	"github.com/nrf24l01/actfb/internal/project"
 	projecthttp "github.com/nrf24l01/actfb/internal/project/http"
 	"github.com/nrf24l01/actfb/internal/runtime"
@@ -61,6 +61,8 @@ import (
 // feature advertises a route that would return a fake success.
 type extendedServices struct {
 	access        *access.AccessService
+	apiTokens     *access.ApiTokenService
+	permissions   authorization.PermissionRegistry
 	files         *files.FileService
 	deployment    *deployment.Service
 	projects      *project.Service
@@ -79,7 +81,7 @@ type extendedServices struct {
 // intentionally additive: the existing P0/P1 routers are untouched.
 func registerExtendedRoutes(e *echo.Echo, services extendedServices, userService *users.UserService) {
 	if services.access != nil {
-		accesshttp.NewHandler(services.access, userService).RegisterRoutes(e)
+		accesshttp.NewHandler(services.access, services.apiTokens, services.permissions, userService).RegisterRoutes(e)
 	}
 	if services.files != nil {
 		fileshttp.NewHandler(services.files, userService).RegisterRoutes(e)
