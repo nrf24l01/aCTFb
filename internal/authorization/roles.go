@@ -123,7 +123,7 @@ func (s *RoleService) Grant(ctx context.Context, actor Principal, req GrantRoleR
 
 	// Target-user FOR SHARE may have waited. Re-check live actor permission and
 	// the requested deadline with the database clock before inserting.
-	if err := ensureRoleStaffManageFresh(ctx, s.auth, tx, actorUser, req.BoardID); err != nil {
+	if err := ensureRoleStaffManageFresh(ctx, s.auth, tx, actorUser, req.BoardID, actor.TokenID); err != nil {
 		return nil, err
 	}
 	if err := ensureRequestedExpiryFuture(ctx, tx, req.ExpiresAt); err != nil {
@@ -146,7 +146,7 @@ func (s *RoleService) Grant(ctx context.Context, actor Principal, req GrantRoleR
 	// The insert itself may wait on the unique index. Roll back instead of
 	// committing an already-expired grant if the actor/request deadline passed
 	// during that wait.
-	if err := ensureRoleStaffManageFresh(ctx, s.auth, tx, actorUser, req.BoardID); err != nil {
+	if err := ensureRoleStaffManageFresh(ctx, s.auth, tx, actorUser, req.BoardID, actor.TokenID); err != nil {
 		return nil, err
 	}
 	if err := ensureRequestedExpiryFuture(ctx, tx, req.ExpiresAt); err != nil {
@@ -205,7 +205,7 @@ func (s *RoleService) UpdateExpiry(
 	}
 	// Binding FOR UPDATE may have waited. Use the post-lock database clock for
 	// both the live actor check and the requested expiry.
-	if err := ensureRoleStaffManageFresh(ctx, s.auth, tx, actorUser, boardID); err != nil {
+	if err := ensureRoleStaffManageFresh(ctx, s.auth, tx, actorUser, boardID, actor.TokenID); err != nil {
 		return nil, err
 	}
 	if err := ensureRequestedExpiryFuture(ctx, tx, expiresAt); err != nil {
@@ -273,7 +273,7 @@ func (s *RoleService) Revoke(ctx context.Context, actor Principal, boardID, bind
 	}
 	// Binding FOR UPDATE may have waited; do not revoke with an actor binding
 	// that naturally expired during that wait.
-	if err := ensureRoleStaffManageFresh(ctx, s.auth, tx, actorUser, boardID); err != nil {
+	if err := ensureRoleStaffManageFresh(ctx, s.auth, tx, actorUser, boardID, actor.TokenID); err != nil {
 		return err
 	}
 	var revokedAt time.Time

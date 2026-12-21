@@ -5,6 +5,7 @@ import (
 	"errors"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -291,5 +292,67 @@ func TestAuthorizerTokenIntersectionAppliesToTeamManageOwn(t *testing.T) {
 	}
 	if decision.Allowed {
 		t.Fatalf("non-captain team.manage.own = %+v, want denied", decision)
+	}
+}
+
+func TestRoleServiceTokenIntersectionInTxGuard(t *testing.T) {
+	db := newTestDB(t)
+	f := seedFixture(t, db)
+	ctx := context.Background()
+	tokenID := uuid.New()
+
+	// A plain JWT owner (zero TokenID) creates fixtures for UpdateExpiry/Revoke.
+	jwtOwner := Principal{UserID: f.OwnerA}
+	jwtAuthz := NewAuthorizer(db)
+	jwtRoles := NewRoleService(db, jwtAuthz)
+	existing, err := jwtRoles.Grant(ctx, jwtOwner, GrantRoleRequest{
+		BoardID: f.BoardA, UserID: f.Participant, Role: RoleBoardEditor,
+	})
+	if err != nil {
+		t.Fatalf("JWT owner grant fixture: %v", err)
+	}
+
+	// Token principal whose holder has staff.manage via the role matrix, but the
+	// token lacks the matching board.staff.manage grant: every role mutation must
+	// be denied by the tx guard.
+	deniedChecker := &fakeTokenGrantChecker{grants: map[fakeTokenGrantKey]bool{}}
+	deniedRoles := NewRoleService(db, NewAuthorizer(db, WithTokenGrants(deniedChecker)))
+	tokenOwner := Principal{UserID: f.OwnerA, TokenID: tokenID}
+	if _, err := deniedRoles.Grant(ctx, tokenOwner, GrantRoleRequest{
+		BoardID: f.BoardA, UserID: f.Outsider, Role: RoleReviewer,
+	}); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("Grant without token grant = %v, want ErrForbidden", err)
+	}
+	future := time.Now().UTC().Add(time.Hour)
+	if _, err := deniedRoles.UpdateExpiry(ctx, tokenOwner, f.BoardA, existing.ID, &future); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("UpdateExpiry without token grant = %v, want ErrForbidden", err)
+	}
+	if err := deniedRoles.Revoke(ctx, tokenOwner, f.BoardA, existing.ID); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("Revoke without token grant = %v, want ErrForbidden", err)
+	}
+	if deniedChecker.calls == 0 {
+		t.Fatal("token checker was not called in the role-mutation tx guard")
+	}
+
+	// Positive twin: the holder decision plus a matching token grant allows all
+	// three role mutations.
+	allowedChecker := &fakeTokenGrantChecker{grants: map[fakeTokenGrantKey]bool{
+		newFakeTokenGrantKey(tokenID, PermissionBoardStaffManage, &f.BoardA, nil): true,
+	}}
+	allowedRoles := NewRoleService(db, NewAuthorizer(db, WithTokenGrants(allowedChecker)))
+	created, err := allowedRoles.Grant(ctx, tokenOwner, GrantRoleRequest{
+		BoardID: f.BoardA, UserID: f.Outsider, Role: RoleReviewer,
+	})
+	if err != nil {
+		t.Fatalf("Grant with token grant: %v", err)
+	}
+	if _, err := allowedRoles.UpdateExpiry(ctx, tokenOwner, f.BoardA, created.ID, &future); err != nil {
+		t.Fatalf("UpdateExpiry with token grant: %v", err)
+	}
+	if err := allowedRoles.Revoke(ctx, tokenOwner, f.BoardA, created.ID); err != nil {
+		t.Fatalf("Revoke with token grant: %v", err)
+	}
+	if allowedChecker.calls == 0 {
+		t.Fatal("token checker was not called in the positive tx-guard path")
 	}
 }

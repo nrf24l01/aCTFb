@@ -78,7 +78,7 @@ func (s *RoleService) beginRoleMutation(
 	if err != nil {
 		return fail(err)
 	}
-	if err := ensureRoleStaffManageFresh(ctx, s.auth, tx, actorUser, boardID); err != nil {
+	if err := ensureRoleStaffManageFresh(ctx, s.auth, tx, actorUser, boardID, actor.TokenID); err != nil {
 		return fail(err)
 	}
 	return tx, actorUser, nil
@@ -98,14 +98,20 @@ func ensureRoleStaffManageFresh(
 	q rowsQuerier,
 	actorUser liveUser,
 	boardID uuid.UUID,
+	tokenID uuid.UUID,
 ) error {
 	var (
 		decision Decision
 		err      error
 	)
 	if txAuthorizer, ok := auth.(txDecisionAuthorizer); ok {
-		decision, err = txAuthorizer.decide(ctx, q, actorUser, PermissionBoardStaffManage, Scope{BoardID: boardID}, uuid.Nil)
+		decision, err = txAuthorizer.decide(ctx, q, actorUser, PermissionBoardStaffManage, Scope{BoardID: boardID}, tokenID)
 	} else {
+		if tokenID != uuid.Nil {
+			// The fallback checker does not evaluate token grants; deny rather
+			// than widen a token principal's access.
+			return ErrForbidden
+		}
 		decision, err = effectiveDecision(ctx, q, actorUser, PermissionBoardStaffManage, Scope{BoardID: boardID})
 	}
 	if err != nil {
