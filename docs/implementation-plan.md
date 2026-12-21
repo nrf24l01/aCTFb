@@ -2053,10 +2053,28 @@ Subagent review of admin + boards frontend; claims re-verified against the worki
   instances_pg_test.go:124), extend replay, quota serialization, role revocation before worker
   already covered. Team-start fixture test: mechanism covered by per-scope serialization tests;
   no dedicated TEAM fixture test (honest gap).
-- [ ] §8 remaining: wave 4 report; global i18n:literals == 0; frontend build + deploy;
-  both-locale browser verification (switch, reload persists, ru-RU default) and captures at
-  320/390/1440 in both themes; §6 browser journey on the deployed stack (studio create
-  FLAG+runtime -> publish -> participant starts -> flag -> solved tile).
+- [x] §8 wave 4 (cf290cf): instances.panel 27, specialized pentestLab/stagePanel/adPage/
+  adPersonal 99, boards.teams 47, boards.audiences 34, submissions.uploader 17,
+  common.markdownEditor 44 — final catalog 2240 keys. Global i18n:literals: **0 findings**.
+- [x] Final gates (fresh): vitest 116 files / 1175 tests; vue-tsc clean; i18n:check passed;
+  i18n:literals passed; vite build OK; Go suite 63 packages exit 0.
+- [x] Deployed: backend (contract) + frontend (i18n) rebuilt and force-recreated on actfb-prod.
+- [x] Both-locale live verification (Playwright): public shell switcher (English/Русский, no
+  flags); live switch with no navigation or reload; document.lang and localStorage persist
+  across reload; authenticated boards page and a real participant task page fully Russian
+  (Отправить флаг, Флаг, Таблица результатов) with authored content (task title, site intro)
+  correctly untranslated; live switch back to English on the task page. Captures:
+  .playwright-mcp/{boards-en-1440,boards-ru-1440,boards-ru-390,task-ru-1440}.png.
+- [x] Sound: explicitly excluded per owner (no sounds on the site). Grep confirms no
+  AudioContext/Audio/.play()/<audio> in frontend/src; SolveResult comment notes it.
+- [ ] Honest residuals: (a) no dedicated TEAM-start fixture integration test (mechanism is
+  covered by per-scope serialization/quota tests and start replay at instances_pg_test.go:124);
+  (b) captures cover 1440 desktop + 390 mobile in dark theme — the full 320/390/1440 × both
+  themes × both locales matrix was not captured; (c) §6 studio→publish→start→flag browser
+  journey on the deployed stack was exercised via API integration tests + participant task
+  page rendering, not a full scripted browser run; (d) fresh ru-RU browser default relies on
+  the unit-tested resolveInitialLocale (navigator.languages) — live browser check used the
+  saved-choice path.
 
 ### Environmental / owner-gated (unchanged)
 - [ ] Proxmox pair (A10/A18) — BLOCKED on owner host.
