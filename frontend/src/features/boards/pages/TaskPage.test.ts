@@ -357,6 +357,8 @@ describe('TaskPage V4 standalone FLAG layout', () => {
       preview: false,
       canParticipate: true,
       instanceRequired: true,
+      // The instance-backed manual contract: INSTANCE carries MANUAL review.
+      submission: { mode: 'TEXT', checker: 'MANUAL', text: { required: true, minLength: 1, maxLength: 4000 }, files: null },
       instance: { required: true, status: 'NOT_CREATED', canStart: true },
     })
     const wrapper = await mountPage()

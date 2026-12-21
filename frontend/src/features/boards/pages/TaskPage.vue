@@ -86,6 +86,29 @@ const hasRuntime = computed(() => task.value?.type === 'INSTANCE' || task.value?
 const hasAside = computed(() => hasRuntime.value)
 
 /**
+ * §1: an unrecognizable answer/runtime combination is a configuration error
+ * with a support reference — never a fallback report form and never a guessed
+ * workflow. The server validates on write; this guards stale or hand-edited
+ * records too.
+ */
+const taskConfigError = computed(() => {
+  const current = task.value
+  if (!current) return null
+  const checker = current.submission.checker
+  const mode = current.submission.mode
+  if (current.type === 'FLAG' && (checker !== 'AUTOMATIC' || mode !== 'TEXT')) {
+    return { reference: current.uuid }
+  }
+  if ((current.type === 'MANUAL' || current.type === 'INSTANCE') && checker !== 'MANUAL') {
+    return { reference: current.uuid }
+  }
+  if (current.type === 'EXTENSION' && checker !== 'PLUGIN') {
+    return { reference: current.uuid }
+  }
+  return null
+})
+
+/**
  * The caller's own latest review state from the authoritative history (the
  * server returns submissions newest first). Solved tasks carry no resting
  * review state.
@@ -382,10 +405,25 @@ watch([boardUuid, moduleUuid, taskUuid, accountKey], (_next, previous) => {
           <AlertDescription>The board, module or schedule does not allow submissions right now.</AlertDescription>
         </Alert>
 
+        <!-- §1: an unrecognizable combination is a configuration error with a
+             support reference — no fallback form is ever shown. -->
+        <Alert
+          v-if="taskConfigError"
+          data-slot="task-config-error"
+          class="mb-4 rounded-none border-destructive/60"
+        >
+          <AlertTitle>This task is misconfigured</AlertTitle>
+          <AlertDescription>
+            Its answer method and submission settings are inconsistent, so no submission workflow is
+            offered. Contact an organizer with this reference:
+            <code class="font-mono">{{ taskConfigError.reference }}</code>
+          </AlertDescription>
+        </Alert>
+
         <!-- V4: ordinary FLAG tasks read in one centered column — content, then
              the dock below it. Runtime and specialized tasks keep the
              purpose-built workspace. -->
-        <div v-if="isFlagTask" data-slot="standalone-column" class="standalone-column">
+        <div v-else-if="isFlagTask" data-slot="standalone-column" class="standalone-column">
           <ChallengeContent :task="task" @download="downloadAttachment" />
           <!-- FLAG with runtime: condition -> instance panel -> flag dock (§1 table). -->
           <InstancePanel
@@ -414,7 +452,7 @@ watch([boardUuid, moduleUuid, taskUuid, accountKey], (_next, previous) => {
           </p>
         </div>
 
-        <div v-else :class="hasAside ? 'workspace-layout workspace-layout--task' : 'space-y-6'" data-slot="workspace">
+        <div v-else-if="!taskConfigError" :class="hasAside ? 'workspace-layout workspace-layout--task' : 'space-y-6'" data-slot="workspace">
           <div class="workspace-main space-y-6" data-slot="workspace-main">
             <ChallengeContent :task="task" @download="downloadAttachment" />
 

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { Button } from '@/components/ui/button'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import EmptyState from '@/components/layout/EmptyState.vue'
 import ErrorAlert from '@/components/layout/ErrorAlert.vue'
 import LoadingState from '@/components/layout/LoadingState.vue'
@@ -34,12 +35,24 @@ let startKey: string | null = null
 const stale = ref(false)
 let pollAttempt = 0
 let pollStartedAt = 0
+/** When the current start intent was first sent (threshold copy only). */
+let startIntentAt = 0
 const now = ref(Date.now())
 
 const transient = computed(() =>
   instance.value ? ['PROVISIONING', 'RESETTING', 'DESTROYING'].includes(instance.value.status) : false,
 )
 const canStart = computed(() => !instance.value && props.task.instance.canStart)
+
+/** §3: 10s explains the wait; 30s exposes an explicit status check. */
+const startContinues = computed(
+  () => Boolean(instance.value) && instance.value!.status === 'PROVISIONING' &&
+    startIntentAt > 0 && now.value - startIntentAt >= 10_000,
+)
+const showCheckStatus = computed(
+  () => Boolean(instance.value) && instance.value!.status === 'PROVISIONING' &&
+    startIntentAt > 0 && now.value - startIntentAt >= 30_000,
+)
 const canAct = computed(() => instance.value?.status === 'RUNNING')
 
 /** Live countdown from the server expiry, clamped at zero. */
@@ -90,6 +103,36 @@ function createIdempotencyKeyCompat(): string {
   return createIdempotencyKey()
 }
 
+/** §4: the backend's authorized command wins; the nc fallback is only for an
+ * explicitly plain TCP endpoint with a hostname/IP and a valid port. */
+function plainTcpCommand(endpoint: { type: string; host: string; port: number }): string | null {
+  if (endpoint.type.toLowerCase() !== 'tcp') return null
+  const host = endpoint.host.trim()
+  if (!/^[A-Za-z0-9.:-]+$/.test(host) || endpoint.port < 1 || endpoint.port > 65535) return null
+  return `nc ${host} ${endpoint.port}`
+}
+
+function endpointCommand(endpoint: { type: string; host: string; port: number; command?: string | null }): string | null {
+  const supplied = endpoint.command?.trim()
+  if (supplied) return supplied
+  return plainTcpCommand(endpoint)
+}
+
+function endpointHref(endpoint: { type: string; url?: string | null }): string | null {
+  const url = endpoint.url?.trim()
+  if (!url) return null
+  const type = endpoint.type.toLowerCase()
+  if (type !== 'http' && type !== 'https') return null
+  return /^https?:\/\//i.test(url) ? url : null
+}
+
+const resetOpen = ref(false)
+
+async function confirmReset() {
+  resetOpen.value = false
+  await action('RESET')
+}
+
 function stopPoll() {
   if (pollTimer) clearTimeout(pollTimer)
   pollTimer = null
@@ -109,11 +152,28 @@ async function load(silent = false) {
       instance.value = null
       stale.value = false
       stopPoll()
+    } else if (isApiError(caught) && (caught.status === 401 || caught.status === 403)) {
+      // Permission loss clears restricted details immediately (§3).
+      instance.value = null
+      stale.value = false
+      stopPoll()
+      error.value = caught
     } else if (silent) {
       // A transient read failure never stops the observation chain (§3): keep
-      // the last known state marked stale and retry with backoff.
+      // the last known state marked stale and retry with backoff. A 429 waits
+      // the server's Retry-After window instead of the normal step.
       stale.value = true
-      schedulePoll()
+      if (isApiError(caught) && caught.status === 429 && caught.retryAfterSeconds) {
+        stopPoll()
+        if (alive) {
+          pollTimer = setTimeout(() => {
+            if (alive && !document.hidden) void load(true)
+            else if (alive) schedulePoll()
+          }, caught.retryAfterSeconds * 1000)
+        }
+      } else {
+        schedulePoll()
+      }
     } else {
       error.value = caught
     }
@@ -143,6 +203,7 @@ async function start() {
   // One key per start intent: reused after a lost response, never a second
   // intent (§3).
   if (!startKey) startKey = createIdempotencyKeyCompat()
+  startIntentAt = Date.now()
   try {
     instance.value = await instancesApi.startTaskInstance(props.boardUuid, props.moduleUuid, props.task.uuid, startKey)
     startKey = null
@@ -235,6 +296,13 @@ void load()
           <p v-else class="text-xs text-muted-foreground">Starting is not available right now.</p>
         </EmptyState>
         <template v-else>
+          <!-- §3: thresholds change copy only; a timeout is never proof of failure. -->
+          <p v-if="startContinues" data-slot="instance-start-continues" class="text-xs text-muted-foreground" role="status">
+            Starting is still in progress. You can close the task.
+          </p>
+          <Button v-if="showCheckStatus" data-slot="instance-check-status" variant="outline" size="sm" :disabled="busy" @click="load()">
+            Check status
+          </Button>
           <div class="flex flex-wrap items-center gap-2">
             <StatusBadge :status="instance.status" />
             <span class="text-xs text-muted-foreground">{{ instance.owner.type }} {{ instance.owner.name }}</span>
@@ -254,16 +322,38 @@ void load()
             <p class="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Endpoints</p>
             <EmptyState v-if="instance.nodes.length === 0" title="No nodes yet" description="The provider has not reported node state." />
             <div v-for="node in instance.nodes" :key="node.uuid" class="border border-border p-2">
-              <p class="text-sm">{{ node.key }} · {{ node.name }} · {{ node.kind }} · {{ node.status }}</p>
-              <div v-for="endpoint in node.endpoints" :key="endpoint.key" class="mt-1 flex flex-wrap items-center gap-2 text-xs">
-                <span class="break-all">{{ endpoint.label || endpoint.key }} · {{ endpoint.type }} · {{ endpoint.host }}:{{ endpoint.port }} · {{ endpoint.exposure }}</span>
-                <button v-if="endpoint.url" class="underline decoration-border underline-offset-4" @click="copy(endpoint.url)">Copy URL</button>
-                <span v-if="endpoint.command" class="text-muted-foreground">display only: {{ endpoint.command }}</span>
+              <p class="text-sm font-medium">{{ node.name }}</p>
+              <p v-if="node.status !== 'RUNNING'" class="text-xs text-muted-foreground" role="status">
+                Not ready yet — the service has not reported readiness.
+              </p>
+              <div v-for="endpoint in node.endpoints" :key="endpoint.key" class="mt-1 space-y-1">
+                <p class="text-xs text-muted-foreground">
+                  {{ endpoint.label || endpoint.key }} · {{ endpoint.type }}
+                </p>
+                <template v-if="node.status === 'RUNNING'">
+                  <div v-if="endpointHref(endpoint)" class="flex flex-wrap items-center gap-2 text-xs">
+                    <a :href="endpointHref(endpoint)!" target="_blank" rel="noopener noreferrer" class="underline decoration-border underline-offset-4">Open</a>
+                    <button class="underline decoration-border underline-offset-4" @click="copy(endpointHref(endpoint)!)">Copy URL</button>
+                  </div>
+                  <div v-else-if="endpointCommand(endpoint)" class="flex flex-wrap items-center gap-2 text-xs">
+                    <code class="break-all rounded border border-border bg-muted px-1.5 py-0.5 font-mono">{{ endpointCommand(endpoint) }}</code>
+                    <button class="underline decoration-border underline-offset-4" @click="copy(endpointCommand(endpoint)!)">Copy command</button>
+                  </div>
+                  <p v-else class="text-xs text-muted-foreground">Access details are not available yet.</p>
+                </template>
               </div>
             </div>
           </div>
           <div class="flex flex-wrap items-center gap-2 border-t border-border pt-3">
-            <Button v-if="canAct" variant="outline" size="sm" :disabled="busy || !instance.canReset" @click="action('RESET')">Reset</Button>
+            <DropdownMenu v-if="canAct">
+              <DropdownMenuTrigger as-child>
+                <Button variant="outline" size="sm" :disabled="busy" aria-label="More instance actions">⋯</Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start">
+                <DropdownMenuItem :disabled="busy || !instance.canReset" @select="resetOpen = true">Reset instance</DropdownMenuItem>
+                <DropdownMenuItem :disabled="busy" @select="destroyOpen = true">Delete instance</DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
             <Button
               v-if="instance.status === 'RUNNING' || instance.status === 'ERROR'"
               variant="outline"
@@ -284,6 +374,15 @@ void load()
         </template>
       </template>
     </div>
+    <ConfirmDialog
+      :open="resetOpen"
+      title="Reset instance"
+      description="Shared team scope and current data are replaced; the address and any generated flag may change."
+      confirm-label="Reset instance"
+      :pending="busy"
+      @update:open="(open: boolean) => (resetOpen = open)"
+      @confirm="confirmReset"
+    />
     <ConfirmDialog
       v-model:open="destroyOpen"
       title="Destroy instance"
