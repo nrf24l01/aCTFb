@@ -3,6 +3,7 @@ import {
   DESCRIPTION_MAX_CHARACTERS,
   SITE_INTRO_MAX_CHARACTERS,
   countCharacters,
+  descriptionPlaceholderWarning,
   validateDescriptionLength,
 } from './text'
 
@@ -31,5 +32,17 @@ describe('validateDescriptionLength', () => {
     expect(
       validateDescriptionLength('🎯'.repeat(131_073), SITE_INTRO_MAX_CHARACTERS),
     ).toBe('Description must be at most 131,072 characters.')
+  })
+})
+
+describe('descriptionPlaceholderWarning', () => {
+  it('warns on scaffold copy regardless of punctuation, case or spacing', () => {
+    expect(descriptionPlaceholderWarning('Describe what this lab teaches and what the participant must do')).toContain('scaffold')
+    expect(descriptionPlaceholderWarning('  describe WHAT this lab teaches   and what the participant must do. ')).toContain('scaffold')
+  })
+
+  it('never warns on author copy', () => {
+    expect(descriptionPlaceholderWarning('The service behind the port exposes a debug endpoint.')).toBeUndefined()
+    expect(descriptionPlaceholderWarning('')).toBeUndefined()
   })
 })

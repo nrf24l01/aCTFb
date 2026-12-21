@@ -34,6 +34,8 @@ const serverError = ref<unknown>(null)
 const rateLimit = ref<{ seconds: number | null } | null>(null)
 const networkFailure = ref(false)
 const verdict = ref<Submission | null>(null)
+/** True while an IME composition is open; Enter then commits text, not the form. */
+const composing = ref(false)
 
 /**
  * Holds exactly the previous in-flight attempt. The flag itself is never
@@ -178,6 +180,9 @@ async function send(text: string, key: string) {
 }
 
 async function submit() {
+  // Enter during IME composition commits the composition; it must never
+  // submit a half-composed flag (§5).
+  if (composing.value) return
   clearFeedback()
   const text = answer.value
   if (!text.trim()) {
@@ -236,7 +241,10 @@ async function retry() {
         aria-label="Flag"
         autocomplete="off"
         autocapitalize="none"
+        autocorrect="off"
         spellcheck="false"
+        @compositionstart="composing = true"
+        @compositionend="composing = false"
         :aria-invalid="Boolean(fieldError)"
         :maxlength="maxLength"
         :disabled="pending"

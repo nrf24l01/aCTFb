@@ -51,6 +51,14 @@ defineProps<{
       :invalid="Boolean(editor.descriptionError.value)"
       :described-by="editor.descriptionError.value ? 'task-description-error' : undefined"
     />
+    <p
+      v-if="editor.descriptionPlaceholderHint.value"
+      data-slot="description-placeholder-warning"
+      class="text-xs text-status-warning-ink"
+      role="status"
+    >
+      {{ editor.descriptionPlaceholderHint.value }}
+    </p>
     <p class="text-xs text-muted-foreground">Attachments are added from the task editor after the draft is saved.</p>
   </div>
 </template>

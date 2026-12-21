@@ -16,7 +16,7 @@ import {
   type TemplateParameterField,
 } from '@/features/admin/taskParameters'
 import { isApiError } from '@/shared/api/errors'
-import { DESCRIPTION_MAX_CHARACTERS, validateDescriptionLength } from '@/shared/lib/text'
+import { DESCRIPTION_MAX_CHARACTERS, descriptionPlaceholderWarning, validateDescriptionLength } from '@/shared/lib/text'
 import type {
   AdminTask,
   SubmissionMode,
@@ -137,6 +137,10 @@ export function useTaskEditorForm(context: TaskEditorContext) {
   // over-limit save is never a silent no-op in either editor mode.
   const descriptionError = computed(() =>
     validateDescriptionLength(form.description, DESCRIPTION_MAX_CHARACTERS),
+  )
+  /** Soft scaffold-copy warning (§2): shown beside the editor, never blocking. */
+  const descriptionPlaceholderHint = computed(() =>
+    descriptionPlaceholderWarning(form.description),
   )
 
   const approvedTemplates = ref<ApprovedInstanceTemplate[]>([])
@@ -540,6 +544,7 @@ export function useTaskEditorForm(context: TaskEditorContext) {
     availableTypes,
     isLegacyChoice,
     descriptionError,
+    descriptionPlaceholderHint,
     descriptionMaxCharacters: DESCRIPTION_MAX_CHARACTERS,
     // approved instance templates
     approvedTemplates,

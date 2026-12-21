@@ -455,5 +455,31 @@ describe('SubmissionDock lifecycle', () => {
     expect(wrapper.html()).not.toContain('text-pine')
     wrapper.unmount()
   })
-})
 
+  it('never submits while an IME composition is open (Enter commits text, not the form)', async () => {
+    const wrapper = mount(SubmissionDock, {
+      props: { boardUuid: 'board-1', moduleUuid: 'module-1', task },
+    })
+    const input = wrapper.get('input[name="flag"]')
+    await input.setValue('actfb{半角')
+    await input.trigger('compositionstart')
+    await wrapper.get('form').trigger('submit')
+    expect(submitTask).not.toHaveBeenCalled()
+    await input.trigger('compositionend')
+    await wrapper.get('form').trigger('submit')
+    expect(submitTask).toHaveBeenCalledTimes(1)
+    wrapper.unmount()
+  })
+
+  it('disables OS text helpers on the flag input (autocorrect, autocapitalize, spellcheck, autocomplete)', () => {
+    const wrapper = mount(SubmissionDock, {
+      props: { boardUuid: 'board-1', moduleUuid: 'module-1', task },
+    })
+    const input = wrapper.get('input[name="flag"]')
+    expect(input.attributes('autocorrect')).toBe('off')
+    expect(input.attributes('autocapitalize')).toBe('none')
+    expect(input.attributes('spellcheck')).toBe('false')
+    expect(input.attributes('autocomplete')).toBe('off')
+    wrapper.unmount()
+  })
+})

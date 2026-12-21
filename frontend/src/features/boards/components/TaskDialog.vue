@@ -97,7 +97,7 @@ defineExpose({ dirty, isDirty, requestClose })
   gap: 0;
   width: min(760px, calc(100dvw - 2rem));
   max-width: none;
-  max-height: min(85dvh, 900px);
+  max-height: min(90dvh, 960px);
   padding: 0;
   overflow: hidden;
   border: 1px solid var(--border);

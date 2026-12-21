@@ -147,12 +147,12 @@ describe('TaskDialog', () => {
     expect(unscoped).toContain('.task-dialog.task-dialog {')
     expect(unscoped).toContain('width: min(760px, calc(100dvw - 2rem))')
     expect(unscoped).toContain('max-width: none')
-    expect(unscoped).toContain('max-height: min(85dvh, 900px)')
+    expect(unscoped).toContain('max-height: min(90dvh, 960px)')
     expect(unscoped).toContain('padding: 0')
     expect(unscoped).toContain('display: flex')
     // Phone: full-screen sheet, transform neutralised, safe-area padding.
     expect(unscoped).toMatch(/@media \(max-width: 639px\)[\s\S]*width: 100dvw;[\s\S]*height: 100dvh;[\s\S]*transform: none;[\s\S]*env\(safe-area-inset-bottom\)/)
-    // 760px sits inside the 680-800px requirement and is narrower than 85dvh/900.
+    // 760px sits inside the 680-800px requirement and is narrower than 90dvh/960.
     expect(760).toBeGreaterThanOrEqual(680)
     expect(760).toBeLessThanOrEqual(800)
     // The close control is a real element of this template, so scoped is correct there.

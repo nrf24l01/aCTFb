@@ -29,3 +29,34 @@ export function validateDescriptionLength(value: string, max: number): string | 
   if (count <= max) return undefined
   return `Description must be at most ${max.toLocaleString('en-US')} characters.`
 }
+
+/**
+ * Scaffold copy that reads like a placeholder rather than author-written
+ * content (brief §2: warn authors, never auto-delete valid content). The list
+ * is deliberately narrow: these are exact sentences produced by our own
+ * scaffolds and demo fixtures, so a false positive cannot strike a real task.
+ */
+const PLACEHOLDER_DESCRIPTIONS = [
+  'Describe what this lab teaches and what the participant must do',
+  'Describe what the participant must do',
+  'Describe the task for participants',
+]
+
+/**
+ * Returns a soft warning when the description still reads as scaffold copy,
+ * otherwise `undefined`. The caller shows the warning beside the editor; the
+ * value is preserved and can always be saved as-is.
+ */
+export function descriptionPlaceholderWarning(value: string): string | undefined {
+  const normalized = value
+    .trim()
+    .replace(/[.!?]+$/g, '')
+    .replace(/\s+/g, ' ')
+    .toLowerCase()
+  if (normalized.length === 0) return undefined
+  return PLACEHOLDER_DESCRIPTIONS.some(
+    (placeholder) => normalized === placeholder.toLowerCase(),
+  )
+    ? 'This description still looks like scaffold copy. Replace it with what the participant actually sees and does.'
+    : undefined
+}
