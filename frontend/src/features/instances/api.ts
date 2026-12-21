@@ -53,8 +53,18 @@ export const instancesApi = {
     )
   },
 
-  startTaskInstance(boardUuid: string, moduleUuid: string, taskUuid: string): Promise<Instance> {
-    const key = createIdempotencyKey()
+  /**
+   * Start accepts a caller-owned idempotency key (§3): the panel keeps one key
+   * per start intent across a lost response and replays it, so a repeat click
+   * — in this tab or another — is safe on the server.
+   */
+  startTaskInstance(
+    boardUuid: string,
+    moduleUuid: string,
+    taskUuid: string,
+    idempotencyKey?: string,
+  ): Promise<Instance> {
+    const key = idempotencyKey ?? createIdempotencyKey()
     return apiRequest<Instance>(
       `/boards/${boardUuid}/modules/${moduleUuid}/tasks/${taskUuid}/instance`,
       { method: 'POST', headers: { 'Idempotency-Key': key } },

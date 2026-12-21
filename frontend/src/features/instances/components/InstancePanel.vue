@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onUnmounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { Button } from '@/components/ui/button'
 import EmptyState from '@/components/layout/EmptyState.vue'
 import ErrorAlert from '@/components/layout/ErrorAlert.vue'
@@ -28,6 +28,12 @@ let alive = true
 // same intent and can never consume a second extension credit. It is cleared only
 // after a confirmed success or when the instance identity changes.
 const retryKeys = ref<Record<string, string>>({})
+/** One start intent key, kept across ambiguous failures (§3). */
+let startKey: string | null = null
+/** The last known state when a silent poll fails stays visible, marked stale. */
+const stale = ref(false)
+let pollAttempt = 0
+let pollStartedAt = 0
 const now = ref(Date.now())
 
 const transient = computed(() =>
@@ -70,6 +76,20 @@ function formatRemaining(seconds: number): string {
   return `${minutes}m ${String(secs).padStart(2, '0')}s`
 }
 
+/** Hidden tabs stop polling; regaining focus revalidates once. */
+function onVisibility() {
+  if (document.hidden) {
+    stopPoll()
+    return
+  }
+  void load(true)
+}
+
+/** Small indirection keeps the panel tests able to stub the key source. */
+function createIdempotencyKeyCompat(): string {
+  return createIdempotencyKey()
+}
+
 function stopPoll() {
   if (pollTimer) clearTimeout(pollTimer)
   pollTimer = null
@@ -80,10 +100,20 @@ async function load(silent = false) {
   error.value = null
   try {
     instance.value = await instancesApi.getTaskInstance(props.boardUuid, props.moduleUuid, props.task.uuid)
+    stale.value = false
+    pollStartedAt = 0
+    pollAttempt = 0
     if (transient.value) schedulePoll()
   } catch (caught) {
     if (isApiError(caught) && (caught.status === 404 || caught.code === 'INSTANCE_NOT_FOUND')) {
       instance.value = null
+      stale.value = false
+      stopPoll()
+    } else if (silent) {
+      // A transient read failure never stops the observation chain (§3): keep
+      // the last known state marked stale and retry with backoff.
+      stale.value = true
+      schedulePoll()
     } else {
       error.value = caught
     }
@@ -95,19 +125,34 @@ async function load(silent = false) {
 function schedulePoll() {
   stopPoll()
   if (!alive) return
+  if (!pollStartedAt) pollStartedAt = Date.now()
+  pollAttempt += 1
+  const elapsed = Date.now() - pollStartedAt
+  const base = elapsed >= 30_000 ? 5000 : pollAttempt <= 1 ? 1000 : 2500
+  const jitter = Math.floor(base * 0.15 * Math.random())
   pollTimer = setTimeout(() => {
-    if (alive) void load(true)
-  }, 2500)
+    if (alive && !document.hidden) void load(true)
+    else if (alive) schedulePoll()
+  }, base + jitter)
 }
 
 async function start() {
+  if (busy.value) return
   busy.value = true
   error.value = null
+  // One key per start intent: reused after a lost response, never a second
+  // intent (§3).
+  if (!startKey) startKey = createIdempotencyKeyCompat()
   try {
-    instance.value = await instancesApi.startTaskInstance(props.boardUuid, props.moduleUuid, props.task.uuid)
+    instance.value = await instancesApi.startTaskInstance(props.boardUuid, props.moduleUuid, props.task.uuid, startKey)
+    startKey = null
+    stale.value = false
     schedulePoll()
     emit('changed')
   } catch (caught) {
+    if (isApiError(caught) && (caught.status === 404 || caught.code === 'INSTANCE_NOT_FOUND')) {
+      startKey = null
+    }
     error.value = caught
   } finally {
     busy.value = false
@@ -151,13 +196,19 @@ watch(
   () => instance.value?.uuid,
   () => {
     retryKeys.value = {}
+    startKey = null
   },
 )
+
+onMounted(() => {
+  document.addEventListener('visibilitychange', onVisibility)
+})
 
 onUnmounted(() => {
   alive = false
   stopPoll()
   if (tickTimer) clearInterval(tickTimer)
+  document.removeEventListener('visibilitychange', onVisibility)
 })
 
 void load()
