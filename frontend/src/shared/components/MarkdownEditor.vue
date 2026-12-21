@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { ComponentPublicInstance } from 'vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { Editor, EditorContent } from '@tiptap/vue-3'
 import { Placeholder } from '@tiptap/extensions'
 import { EyeIcon, PencilIcon } from '@lucide/vue'
@@ -38,6 +39,7 @@ import MarkdownEditorToolbar from './MarkdownEditorToolbar.vue'
  */
 
 const model = defineModel<string>({ default: '' })
+const { t } = useI18n()
 
 const props = withDefaults(
   defineProps<{
@@ -89,14 +91,14 @@ const linkSelection = ref<{ from: number; to: number } | null>(null)
 
 let initialising = false
 
-const REASON_LABELS: Record<UnsupportedReason, string> = {
-  'raw-html': 'raw HTML',
-  'task-list': 'task list items',
-  'unsafe-url': 'unsafe link or image URLs',
+const REASON_LABEL_KEYS: Record<UnsupportedReason, string> = {
+  'raw-html': 'common.markdownEditor.rawHtml',
+  'task-list': 'common.markdownEditor.taskList',
+  'unsafe-url': 'common.markdownEditor.unsafeUrl',
 }
 
 const reasonText = computed(() =>
-  report.value.reasons.map((reason) => REASON_LABELS[reason]).join(', '),
+  report.value.reasons.map((reason) => t(REASON_LABEL_KEYS[reason])).join(', '),
 )
 
 const showUnsupportedNotice = computed(() => !report.value.supported && !visualOverride.value)
@@ -253,7 +255,7 @@ const applyLink = (): void => {
   if (!instance) return
   const href = linkDraft.value.trim()
   if (!isSafeUrl(href)) {
-    linkError.value = 'Enter a safe URL: http, https, mailto or a site path.'
+    linkError.value = t('common.markdownEditor.linkSafeUrl')
     return
   }
   const chain = instance.chain().focus()
@@ -376,8 +378,7 @@ onBeforeUnmount(() => {
       role="status"
       class="border border-status-attention-border bg-status-attention-surface px-2.5 py-2 text-xs text-status-attention-ink"
     >
-      This description contains {{ reasonText }}, which the visual editor cannot represent. It stays
-      in Source mode so the stored text is not changed.
+      {{ t('common.markdownEditor.unsupportedNotice', { reasons: reasonText }) }}
       <Button
         variant="link"
         size="xs"
@@ -385,7 +386,7 @@ onBeforeUnmount(() => {
         class="h-auto px-1 text-xs"
         @click="confirmVisualOpen = true"
       >
-        Edit visually anyway
+        {{ t('common.markdownEditor.editVisuallyAnyway') }}
       </Button>
     </div>
 
@@ -406,15 +407,15 @@ onBeforeUnmount(() => {
                 variant="ghost"
                 size="sm"
                 type="button"
-                aria-label="Source mode"
+                :aria-label="t('common.markdownEditor.sourceMode')"
                 class="m-1"
                 @click="toggleMode"
               >
                 <EyeIcon />
-                Source
+                {{ t('common.markdownEditor.sourceButton') }}
               </Button>
             </TooltipTrigger>
-            <TooltipContent>Edit the raw Markdown instead</TooltipContent>
+            <TooltipContent>{{ t('common.markdownEditor.editRawMarkdown') }}</TooltipContent>
           </Tooltip>
         </TooltipProvider>
       </div>
@@ -425,7 +426,7 @@ onBeforeUnmount(() => {
 
       <div v-if="mode === 'source'" class="flex flex-col">
         <div class="flex flex-wrap items-center justify-between gap-1 border-b border-border px-1 py-1">
-          <span class="px-1 text-xs text-muted-foreground">Markdown source</span>
+          <span class="px-1 text-xs text-muted-foreground">{{ t('common.markdownEditor.markdownSource') }}</span>
           <TooltipProvider>
             <Tooltip>
               <TooltipTrigger as-child>
@@ -433,14 +434,14 @@ onBeforeUnmount(() => {
                   variant="ghost"
                   size="sm"
                   type="button"
-                  aria-label="Visual mode"
+                  :aria-label="t('common.markdownEditor.visualMode')"
                   @click="toggleMode"
                 >
                   <PencilIcon />
-                  Visual
+                  {{ t('common.markdownEditor.visualButton') }}
                 </Button>
               </TooltipTrigger>
-              <TooltipContent>Return to the formatted editor</TooltipContent>
+              <TooltipContent>{{ t('common.markdownEditor.returnToVisual') }}</TooltipContent>
             </Tooltip>
           </TooltipProvider>
         </div>
@@ -448,7 +449,7 @@ onBeforeUnmount(() => {
           ref="textarea"
           :id="id"
           :value="sourceDraft"
-          :aria-label="`${label} (Markdown source)`"
+          :aria-label="t('common.markdownEditor.sourceAria', { label })"
           :aria-invalid="invalid ? 'true' : 'false'"
           :aria-describedby="describedBy"
           spellcheck="false"
@@ -465,19 +466,19 @@ onBeforeUnmount(() => {
         <Input
           ref="linkInput"
           v-model="linkDraft"
-          aria-label="Link URL"
-          placeholder="/boards or https://example.com"
+          :aria-label="t('common.markdownEditor.linkUrl')"
+          :placeholder="t('common.markdownEditor.linkPlaceholder')"
           class="h-8 min-w-40 flex-1"
           @keydown="onLinkKeydown"
         />
         <Button size="sm" type="button" @click="applyLink">
-          Apply
+          {{ t('common.markdownEditor.apply') }}
         </Button>
         <Button variant="ghost" size="sm" type="button" @click="removeLink">
-          Remove
+          {{ t('common.markdownEditor.remove') }}
         </Button>
         <Button variant="ghost" size="sm" type="button" @click="closeLinkRow">
-          Cancel
+          {{ t('common.cancel') }}
         </Button>
         <p
           v-if="linkError"
@@ -505,9 +506,9 @@ onBeforeUnmount(() => {
 
     <ConfirmDialog
       :open="confirmVisualOpen"
-      title="Edit visually anyway?"
-      :description="`This description contains ${reasonText}. The visual editor cannot represent it, so saving from visual mode will drop that markup.`"
-      confirm-label="Edit visually"
+      :title="t('common.markdownEditor.editVisuallyTitle')"
+      :description="t('common.markdownEditor.editVisuallyBody', { reasons: reasonText })"
+      :confirm-label="t('common.markdownEditor.editVisuallyConfirm')"
       destructive
       @update:open="confirmVisualOpen = $event"
       @confirm="confirmVisualAnyway"

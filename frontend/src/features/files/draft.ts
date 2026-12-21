@@ -1,4 +1,5 @@
 import type { PendingFile, SubmissionDraft, SubmissionFilesPolicy } from '@/shared/types/api'
+import { translate } from '@/shared/i18n'
 import { sha256File } from '@/shared/lib/sha256'
 import { uploadToPresignedUrl } from './upload'
 
@@ -11,13 +12,15 @@ export function validateFileAgainstPolicy(
   policy: SubmissionFilesPolicy,
   currentCount: number,
 ): string | null {
-  if (currentCount >= policy.maxCount) return `At most ${policy.maxCount} file(s) are allowed.`
+  if (currentCount >= policy.maxCount) {
+    return translate('submissions.uploader.tooMany', { max: policy.maxCount })
+  }
   if (file.size < 1 || file.size > policy.maxSizeBytes) {
-    return `File must be between 1 and ${policy.maxSizeBytes} bytes.`
+    return translate('submissions.uploader.sizeRange', { max: policy.maxSizeBytes })
   }
   const contentType = file.type || 'application/octet-stream'
   if (!policy.allowedContentTypes.includes(contentType)) {
-    return `Content type ${contentType} is not allowed.`
+    return translate('submissions.uploader.typeNotAllowed', { type: contentType })
   }
   return null
 }

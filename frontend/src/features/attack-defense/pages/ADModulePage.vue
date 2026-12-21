@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 import { ChevronLeftIcon } from '@lucide/vue'
 import { isApiError } from '@/shared/api/errors'
@@ -21,6 +22,7 @@ import { formatDateTime } from '@/shared/lib/format'
 import type { ADProgress, ADRepositoriesResponse, ADRun, ADRunSummary, Board, Module } from '@/shared/types/api'
 
 const route = useRoute()
+const { t } = useI18n()
 const boardUuid = computed(() => String(route.params.boardUuid))
 const moduleUuid = computed(() => String(route.params.moduleUuid))
 
@@ -169,72 +171,72 @@ void load()
         class="inline-flex items-center gap-1 text-muted-foreground underline decoration-border underline-offset-4"
       >
         <ChevronLeftIcon aria-hidden="true" class="size-3.5 shrink-0" />
-        {{ board?.name ?? 'Board' }}
+        {{ board?.name ?? t('boards.board') }}
       </RouterLink>
     </div>
-    <PageHeader :title="module?.name ?? 'Attack & Defense'" />
+    <PageHeader :title="module?.name ?? t('specialized.attackDefense')" />
     <LoadingState v-if="loading" :rows="6" />
-    <ErrorAlert v-else-if="error" :error="error" title="Could not load A&D module" />
+    <ErrorAlert v-else-if="error" :error="error" :title="t('specialized.adPage.loadFailed')" />
     <div v-else class="space-y-6">
-      <ErrorAlert v-if="actionError" :error="actionError" title="A&D action failed" />
+      <ErrorAlert v-if="actionError" :error="actionError" :title="t('specialized.adPage.actionFailed')" />
       <PersonalPanel :module-uuid="moduleUuid" />
 
       <section v-if="repositories" class="grid gap-4 border border-border p-4 md:grid-cols-2">
         <div>
-          <p class="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Source repository</p>
+          <p class="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">{{ t('specialized.adPage.sourceRepository') }}</p>
           <a :href="repositories.source.webUrl" target="_blank" rel="noopener noreferrer" class="break-all text-sm underline decoration-border underline-offset-4">{{ repositories.source.repositoryUrl }}</a>
-          <p class="text-xs text-muted-foreground">Branch {{ repositories.source.branch }} · {{ repositories.source.lastCommit?.sha ?? 'no commit' }}</p>
+          <p class="text-xs text-muted-foreground">{{ t('specialized.adPage.branchLine', { branch: repositories.source.branch, sha: repositories.source.lastCommit?.sha ?? t('specialized.adPage.noCommit') }) }}</p>
         </div>
         <div>
-          <p class="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Exploit repository</p>
+          <p class="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">{{ t('specialized.adPage.exploitRepository') }}</p>
           <a :href="repositories.exploit.webUrl" target="_blank" rel="noopener noreferrer" class="break-all text-sm underline decoration-border underline-offset-4">{{ repositories.exploit.repositoryUrl }}</a>
-          <p class="text-xs text-muted-foreground">Branch {{ repositories.exploit.branch }} · {{ repositories.exploit.lastCommit?.sha ?? 'no commit' }}</p>
+          <p class="text-xs text-muted-foreground">{{ t('specialized.adPage.branchLine', { branch: repositories.exploit.branch, sha: repositories.exploit.lastCommit?.sha ?? t('specialized.adPage.noCommit') }) }}</p>
         </div>
       </section>
 
       <section v-if="progress" class="border border-border p-4">
         <div class="grid gap-3 text-sm sm:grid-cols-4">
-          <div><p class="text-xs text-muted-foreground">Total vulnerabilities</p><p class="text-lg font-semibold">{{ progress.totalVulnerabilities }}</p></div>
-          <div><p class="text-xs text-muted-foreground">Found</p><p class="text-lg font-semibold">{{ progress.foundCount }}</p></div>
-          <div><p class="text-xs text-muted-foreground">Patched</p><p class="text-lg font-semibold">{{ progress.patchedCount }}</p></div>
-          <div><p class="text-xs text-muted-foreground">Score</p><p class="text-lg font-semibold">{{ progress.score }}</p></div>
+          <div><p class="text-xs text-muted-foreground">{{ t('specialized.adPage.totalVulnerabilities') }}</p><p class="text-lg font-semibold">{{ progress.totalVulnerabilities }}</p></div>
+          <div><p class="text-xs text-muted-foreground">{{ t('specialized.adPage.found') }}</p><p class="text-lg font-semibold">{{ progress.foundCount }}</p></div>
+          <div><p class="text-xs text-muted-foreground">{{ t('specialized.adPage.patched') }}</p><p class="text-lg font-semibold">{{ progress.patchedCount }}</p></div>
+          <div><p class="text-xs text-muted-foreground">{{ t('specialized.adPage.score') }}</p><p class="text-lg font-semibold">{{ progress.score }}</p></div>
         </div>
         <div class="mt-3 space-y-1">
-          <EmptyState v-if="progress.vulnerabilities.length === 0" title="No discovered vulnerabilities" description="Hidden vulnerabilities are represented only by the total count." />
+          <EmptyState v-if="progress.vulnerabilities.length === 0" :title="t('specialized.adPage.emptyVulnerabilities')" :description="t('specialized.adPage.emptyVulnerabilitiesBody')" />
           <div v-for="vulnerability in progress.vulnerabilities" :key="vulnerability.uuid" class="flex flex-wrap items-center gap-2 border-b border-border py-1 text-sm last:border-0">
             <StatusBadge :status="vulnerability.status" />
             <span>{{ vulnerability.title }}</span>
-            <span v-if="vulnerability.currentPatchValid !== null && vulnerability.currentPatchValid !== undefined" class="text-sm text-muted-foreground">{{ vulnerability.currentPatchValid ? 'Patch verification passed' : 'Patch needs attention' }}</span>
+            <span v-if="vulnerability.currentPatchValid !== null && vulnerability.currentPatchValid !== undefined" class="text-sm text-muted-foreground">{{ vulnerability.currentPatchValid ? t('specialized.adPage.patchPassed') : t('specialized.adPage.patchNeedsAttention') }}</span>
           </div>
         </div>
       </section>
 
       <section class="border border-border">
         <div class="border-b border-border px-4 py-3">
-          <h2 class="text-lg font-semibold">Checks</h2>
+          <h2 class="text-lg font-semibold">{{ t('specialized.adPage.checks') }}</h2>
         </div>
         <div class="space-y-3 px-4 py-4">
           <form class="flex flex-wrap items-end gap-2" @submit.prevent="createRun">
             <div class="min-w-40">
-              <FormField label="Check" for-id="ad-run-kind">
+              <FormField :label="t('specialized.adPage.checkLabel')" for-id="ad-run-kind">
                 <Select v-model="runKind">
                   <SelectTrigger id="ad-run-kind"><SelectValue /></SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="EXPLOIT">Exploit</SelectItem>
-                    <SelectItem value="PATCH">Patch</SelectItem>
+                    <SelectItem value="EXPLOIT">{{ t('specialized.exploit') }}</SelectItem>
+                    <SelectItem value="PATCH">{{ t('specialized.patch') }}</SelectItem>
                   </SelectContent>
                 </Select>
               </FormField>
             </div>
             <div class="min-w-64 flex-1">
-              <FormField label="Commit SHA (optional)" for-id="ad-commit" hint="Absent means the configured HEAD.">
+              <FormField :label="t('specialized.adPage.commitShaLabel')" for-id="ad-commit" :hint="t('specialized.adPage.commitShaHint')">
                 <Input id="ad-commit" v-model="commitSha" autocomplete="off" spellcheck="false" />
               </FormField>
             </div>
-            <Button type="submit" :disabled="submitting">{{ submitting ? 'Queuing…' : 'Run check' }}</Button>
+            <Button type="submit" :disabled="submitting">{{ submitting ? t('specialized.adPage.queuing') : t('specialized.adPage.runCheck') }}</Button>
           </form>
 
-          <EmptyState v-if="runs.length === 0" title="No runs" description="Push to a configured repository or start a run." />
+          <EmptyState v-if="runs.length === 0" :title="t('specialized.adPage.noRuns')" :description="t('specialized.adPage.noRunsBody')" />
           <div v-else class="space-y-1">
             <button
               v-for="run in runs"
@@ -253,14 +255,14 @@ void load()
           <div v-if="selectedRun" class="space-y-2 border border-border p-3">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <p class="flex flex-wrap items-center gap-2 text-sm font-semibold">{{ taskTypeLabel(selectedRun.kind) }} <StatusBadge :status="selectedRun.status" /></p>
-              <Button variant="outline" size="sm" :disabled="logsLoading" @click="loadLogs">{{ logsLoading ? 'Loading…' : 'Load logs' }}</Button>
+              <Button variant="outline" size="sm" :disabled="logsLoading" @click="loadLogs">{{ logsLoading ? t('common.loading') : t('specialized.adPage.loadLogs') }}</Button>
             </div>
             <details v-if="selectedRun.summary">
-              <summary class="cursor-pointer text-sm text-muted-foreground">Checker summary</summary>
+              <summary class="cursor-pointer text-sm text-muted-foreground">{{ t('specialized.adPage.checkerSummary') }}</summary>
               <pre class="mt-2 max-h-72 overflow-auto bg-muted p-3 text-xs">{{ JSON.stringify(selectedRun.summary, null, 2) }}</pre>
             </details>
             <pre v-if="logs.length > 0" class="max-h-72 overflow-auto border border-border bg-base p-3 text-xs">{{ logs.join('\n') }}</pre>
-            <p v-if="logsTruncated" class="text-xs text-gold">Logs are truncated by the backend.</p>
+            <p v-if="logsTruncated" class="text-xs text-gold">{{ t('specialized.adPage.logsTruncated') }}</p>
           </div>
         </div>
       </section>

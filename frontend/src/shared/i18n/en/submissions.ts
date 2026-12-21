@@ -63,4 +63,26 @@ export default {
   textHintRequired: '{min}–{max} characters. Required.',
   textHintOptional: '{min}–{max} characters. Optional.',
   submitFailed: 'Submission failed',
+  // Submission file draft uploader and client policy validation.
+  uploader: {
+    heading: 'Submission files',
+    policy:
+      '{min}–{max} file(s), up to {maxSize} bytes each. Files go directly to quarantine storage with a client SHA-256; scanning is server-authoritative.',
+    uploadFailed: 'File upload failed',
+    emptyTitle: 'No files uploaded',
+    emptyBody:
+      'Choose files to create the caller-bound draft. A rejected/unscanned file can never be finalized.',
+    rejected: 'Rejected: {code}',
+    bytes: '{size} bytes',
+    draftState: 'Draft expires {date}. Files: {ready}/{total} ready.',
+    chooseFilesAria: 'Choose submission files',
+    scanning: 'Scanning…',
+    refreshScan: 'Refresh scan status',
+    cancelDraft: 'Cancel draft',
+    notReady: 'Finalization requires {min} READY file(s); this draft is not ready yet.',
+    tooMany: 'At most {max} file(s) are allowed.',
+    sizeRange: 'File must be between 1 and {max} bytes.',
+    typeNotAllowed: 'Content type {type} is not allowed.',
+    directUploadFailed: 'Direct upload failed ({status}).',
+  },
 }

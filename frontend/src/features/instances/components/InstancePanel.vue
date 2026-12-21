@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import EmptyState from '@/components/layout/EmptyState.vue'
@@ -11,10 +12,12 @@ import { instancesApi } from '@/features/instances/api'
 import { createIdempotencyKey } from '@/shared/api/idempotency'
 import { isApiError } from '@/shared/api/errors'
 import { formatDateTime } from '@/shared/lib/format'
+import { statusLabel } from '@/shared/lib/status'
 import type { Instance, Task } from '@/shared/types/api'
 
 const props = defineProps<{ boardUuid: string; moduleUuid: string; task: Task }>()
 const emit = defineEmits<{ (event: 'changed'): void }>()
+const { t } = useI18n()
 
 const instance = ref<Instance | null>(null)
 const loading = ref(true)
@@ -65,28 +68,39 @@ const remaining = computed(() => {
 
 const extensionLabel = computed(() => {
   const step = instance.value?.extensionSeconds
-  if (!step) return 'Extend'
-  if (step % 3600 === 0) return `Extend +${step / 3600} h`
-  return `Extend +${Math.round(step / 60)} min`
+  if (!step) return t('instances.extendShort')
+  if (step % 3600 === 0) return t('instances.panel.extendHours', { hours: step / 3600 })
+  return t('instances.panel.extendMinutes', { minutes: Math.round(step / 60) })
 })
 
 /** Why the server refuses an extension right now. Never guessed client-side. */
 const extendDisabledReason = computed(() => {
   const current = instance.value
-  if (!current) return 'No instance'
-  if (current.status !== 'RUNNING') return `Instance is ${current.status}`
-  if (remaining.value !== null && remaining.value <= 0) return 'Instance has expired'
+  if (!current) return t('instances.panel.reasonNoInstance')
+  if (current.status !== 'RUNNING') {
+    return t('instances.panel.reasonStatus', { status: statusLabel(current.status) })
+  }
+  if (remaining.value !== null && remaining.value <= 0) return t('instances.panel.reasonExpired')
   if (current.canExtend) return undefined
-  if (current.extensionsRemaining === 0) return 'No extensions left'
-  return 'Extensions are not available for this instance'
+  if (current.extensionsRemaining === 0) return t('instances.panel.reasonNoExtensions')
+  return t('instances.panel.reasonUnavailable')
 })
 
 function formatRemaining(seconds: number): string {
   const hours = Math.floor(seconds / 3600)
   const minutes = Math.floor((seconds % 3600) / 60)
   const secs = seconds % 60
-  if (hours > 0) return `${hours}h ${String(minutes).padStart(2, '0')}m ${String(secs).padStart(2, '0')}s`
-  return `${minutes}m ${String(secs).padStart(2, '0')}s`
+  if (hours > 0) {
+    return t('instances.panel.durationHours', {
+      hours,
+      minutes: String(minutes).padStart(2, '0'),
+      seconds: String(secs).padStart(2, '0'),
+    })
+  }
+  return t('instances.panel.durationMinutes', {
+    minutes,
+    seconds: String(secs).padStart(2, '0'),
+  })
 }
 
 /** Hidden tabs stop polling; regaining focus revalidates once. */
@@ -278,53 +292,53 @@ void load()
 <template>
   <section class="space-y-3" aria-labelledby="instance-heading">
     <div class="flex flex-wrap items-center justify-between gap-2">
-      <h2 id="instance-heading" class="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Instance</h2>
-      <Button variant="outline" size="sm" :disabled="loading" @click="load()">Refresh</Button>
+      <h2 id="instance-heading" class="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">{{ t('instances.heading') }}</h2>
+      <Button variant="outline" size="sm" :disabled="loading" @click="load()">{{ t('common.refresh') }}</Button>
     </div>
     <div class="space-y-3">
       <LoadingState v-if="loading" :rows="2" />
       <template v-else>
         <!-- A failed action must not hide the instance: the retry button lives
              inside the panel and reuses the same Idempotency-Key. -->
-        <ErrorAlert v-if="error" :error="error" title="Instance request failed" />
+        <ErrorAlert v-if="error" :error="error" :title="t('instances.panel.requestFailed')" />
         <EmptyState
           v-if="!instance"
-          title="No instance"
+          :title="t('instances.panel.noInstance')"
           :description="task.instance.cannotStartReason || undefined"
         >
-          <Button v-if="canStart" :disabled="busy" @click="start">{{ busy ? 'Starting…' : 'Start instance' }}</Button>
-          <p v-else class="text-xs text-muted-foreground">Starting is not available right now.</p>
+          <Button v-if="canStart" :disabled="busy" @click="start">{{ busy ? t('instances.starting') : t('instances.start') }}</Button>
+          <p v-else class="text-xs text-muted-foreground">{{ t('instances.panel.notAvailable') }}</p>
         </EmptyState>
         <template v-else>
           <!-- §3: thresholds change copy only; a timeout is never proof of failure. -->
           <p v-if="startContinues" data-slot="instance-start-continues" class="text-xs text-muted-foreground" role="status">
-            Starting is still in progress. You can close the task.
+            {{ t('instances.startContinues') }}
           </p>
           <Button v-if="showCheckStatus" data-slot="instance-check-status" variant="outline" size="sm" :disabled="busy" @click="load()">
-            Check status
+            {{ t('instances.checkStatus') }}
           </Button>
           <div class="flex flex-wrap items-center gap-2">
             <StatusBadge :status="instance.status" />
             <span class="text-xs text-muted-foreground">{{ instance.owner.type }} {{ instance.owner.name }}</span>
-            <span class="text-xs text-muted-foreground">Created {{ formatDateTime(instance.createdAt) }}</span>
+            <span class="text-xs text-muted-foreground">{{ t('instances.panel.created', { date: formatDateTime(instance.createdAt) }) }}</span>
           </div>
           <div class="grid gap-2 text-sm sm:grid-cols-3">
-            <p>Expires: {{ formatDateTime(instance.expiresAt) }}</p>
-            <p>Remaining: {{ remaining === null ? '—' : formatRemaining(remaining) }}</p>
+            <p>{{ t('instances.panel.expires', { date: formatDateTime(instance.expiresAt) }) }}</p>
+            <p>{{ t('instances.panel.remaining', { time: remaining === null ? '—' : formatRemaining(remaining) }) }}</p>
             <p>
-              Extensions used: {{ instance.extensionCount ?? 0 }}
+              {{ t('instances.panel.extensionsUsed', { count: instance.extensionCount ?? 0 }) }}
               <span v-if="instance.extensionsRemaining != null" class="text-muted-foreground">
-                · {{ instance.extensionsRemaining }} left
+                {{ t('instances.panel.extensionsLeft', { count: instance.extensionsRemaining }) }}
               </span>
             </p>
           </div>
           <div class="space-y-2">
-            <p class="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Endpoints</p>
-            <EmptyState v-if="instance.nodes.length === 0" title="No nodes yet" description="The provider has not reported node state." />
+            <p class="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">{{ t('instances.endpoints') }}</p>
+            <EmptyState v-if="instance.nodes.length === 0" :title="t('instances.noNodes')" :description="t('instances.noNodesBody')" />
             <div v-for="node in instance.nodes" :key="node.uuid" class="border border-border p-2">
               <p class="text-sm font-medium">{{ node.name }}</p>
               <p v-if="node.status !== 'RUNNING'" class="text-xs text-muted-foreground" role="status">
-                Not ready yet — the service has not reported readiness.
+                {{ t('instances.panel.notReadyYet') }}
               </p>
               <div v-for="endpoint in node.endpoints" :key="endpoint.key" class="mt-1 space-y-1">
                 <p class="text-xs text-muted-foreground">
@@ -332,14 +346,14 @@ void load()
                 </p>
                 <template v-if="node.status === 'RUNNING'">
                   <div v-if="endpointHref(endpoint)" class="flex flex-wrap items-center gap-2 text-xs">
-                    <a :href="endpointHref(endpoint)!" target="_blank" rel="noopener noreferrer" class="underline decoration-border underline-offset-4">Open</a>
-                    <button class="underline decoration-border underline-offset-4" @click="copy(endpointHref(endpoint)!)">Copy URL</button>
+                    <a :href="endpointHref(endpoint)!" target="_blank" rel="noopener noreferrer" class="underline decoration-border underline-offset-4">{{ t('instances.openUrl') }}</a>
+                    <button class="underline decoration-border underline-offset-4" @click="copy(endpointHref(endpoint)!)">{{ t('instances.copyUrl') }}</button>
                   </div>
                   <div v-else-if="endpointCommand(endpoint)" class="flex flex-wrap items-center gap-2 text-xs">
                     <code class="break-all rounded border border-border bg-muted px-1.5 py-0.5 font-mono">{{ endpointCommand(endpoint) }}</code>
-                    <button class="underline decoration-border underline-offset-4" @click="copy(endpointCommand(endpoint)!)">Copy command</button>
+                    <button class="underline decoration-border underline-offset-4" @click="copy(endpointCommand(endpoint)!)">{{ t('instances.copyCommand') }}</button>
                   </div>
-                  <p v-else class="text-xs text-muted-foreground">Access details are not available yet.</p>
+                  <p v-else class="text-xs text-muted-foreground">{{ t('instances.panel.accessUnavailable') }}</p>
                 </template>
               </div>
             </div>
@@ -347,11 +361,11 @@ void load()
           <div class="flex flex-wrap items-center gap-2 border-t border-border pt-3">
             <DropdownMenu v-if="canAct">
               <DropdownMenuTrigger as-child>
-                <Button variant="outline" size="sm" :disabled="busy" aria-label="More instance actions">⋯</Button>
+                <Button variant="outline" size="sm" :disabled="busy" :aria-label="t('instances.panel.moreActions')">⋯</Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="start">
-                <DropdownMenuItem :disabled="busy || !instance.canReset" @select="resetOpen = true">Reset instance</DropdownMenuItem>
-                <DropdownMenuItem :disabled="busy" @select="destroyOpen = true">Delete instance</DropdownMenuItem>
+                <DropdownMenuItem :disabled="busy || !instance.canReset" @select="resetOpen = true">{{ t('instances.reset') }}</DropdownMenuItem>
+                <DropdownMenuItem :disabled="busy" @select="destroyOpen = true">{{ t('instances.destroy') }}</DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
             <Button
@@ -361,9 +375,9 @@ void load()
               :disabled="busy || !instance.canExtend"
               @click="action('EXTEND')"
             >
-              {{ busy ? 'Extending…' : extensionLabel }}
+              {{ busy ? t('instances.panel.extending') : extensionLabel }}
             </Button>
-            <Button v-if="instance.status !== 'DESTROYING'" variant="destructive" size="sm" :disabled="busy" @click="destroyOpen = true">Destroy</Button>
+            <Button v-if="instance.status !== 'DESTROYING'" variant="destructive" size="sm" :disabled="busy" @click="destroyOpen = true">{{ t('instances.panel.destroyAction') }}</Button>
           </div>
           <p
             v-if="(instance.status === 'RUNNING' || instance.status === 'ERROR') && extendDisabledReason"
@@ -376,18 +390,18 @@ void load()
     </div>
     <ConfirmDialog
       :open="resetOpen"
-      title="Reset instance"
-      description="Shared team scope and current data are replaced; the address and any generated flag may change."
-      confirm-label="Reset instance"
+      :title="t('instances.reset')"
+      :description="t('instances.panel.resetDescription')"
+      :confirm-label="t('instances.reset')"
       :pending="busy"
       @update:open="(open: boolean) => (resetOpen = open)"
       @confirm="confirmReset"
     />
     <ConfirmDialog
       v-model:open="destroyOpen"
-      title="Destroy instance"
-      description="This cannot be undone."
-      confirm-label="Destroy instance"
+      :title="t('instances.panel.destroyTitle')"
+      :description="t('instances.panel.destroyDescription')"
+      :confirm-label="t('instances.panel.destroyTitle')"
       destructive
       :pending="busy"
       @confirm="action('DESTROY')"

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
@@ -27,6 +28,7 @@ const props = defineProps<{
   boardUuid: string
   participationMode: ParticipationMode
 }>()
+const { t } = useI18n()
 
 const items = ref<Audience[]>([])
 const members = ref<AudienceMember[]>([])
@@ -98,7 +100,7 @@ function openEdit(audience: Audience) {
 }
 
 async function save() {
-  formProblem.value = name.value.trim() ? undefined : 'Enter an audience name.'
+  formProblem.value = name.value.trim() ? undefined : t('boards.audiences.nameRequired')
   if (formProblem.value) return
   pending.value = true
   try {
@@ -198,30 +200,30 @@ void load()
   <section class="border border-border" aria-labelledby="audiences-heading">
     <div class="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3">
       <div>
-        <h2 id="audiences-heading" class="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Audiences</h2>
+        <h2 id="audiences-heading" class="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">{{ t('boards.audiences.heading') }}</h2>
         <p class="mt-1 text-xs text-muted-foreground">
-          Board-scoped audiences gate modules. They are different from global access groups, which gate board access.
+          {{ t('boards.audiences.intro') }}
         </p>
       </div>
       <div class="flex gap-2">
-        <Button variant="outline" size="sm" :disabled="loading" @click="load">Refresh</Button>
-        <Button size="sm" @click="openCreate">Create audience</Button>
+        <Button variant="outline" size="sm" :disabled="loading" @click="load">{{ t('common.refresh') }}</Button>
+        <Button size="sm" @click="openCreate">{{ t('boards.audiences.create') }}</Button>
       </div>
     </div>
 
     <div class="space-y-4 px-4 py-4">
       <LoadingState v-if="loading" :rows="2" />
-      <ErrorAlert v-else-if="error" :error="error" title="Could not load audiences" />
+      <ErrorAlert v-else-if="error" :error="error" :title="t('boards.audiences.loadFailed')" />
       <template v-else>
-        <EmptyState v-if="items.length === 0" title="No audiences" description="Create an audience, add participants or teams, then assign it to modules." />
+        <EmptyState v-if="items.length === 0" :title="t('boards.audiences.emptyTitle')" :description="t('boards.audiences.emptyBody')" />
         <div v-else class="overflow-x-auto border border-border">
           <Table>
             <TableHeader>
               <TableRow class="border-border hover:bg-transparent">
-                <TableHead>Name</TableHead>
-                <TableHead>Members</TableHead>
-                <TableHead>Description</TableHead>
-                <TableHead class="text-right">Actions</TableHead>
+                <TableHead>{{ t('boards.audiences.name') }}</TableHead>
+                <TableHead>{{ t('boards.audiences.members') }}</TableHead>
+                <TableHead>{{ t('boards.audiences.description') }}</TableHead>
+                <TableHead class="text-right">{{ t('boards.audiences.actions') }}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -231,8 +233,8 @@ void load()
                 <TableCell class="max-w-sm whitespace-normal text-xs text-muted-foreground">{{ audience.description || '—' }}</TableCell>
                 <TableCell class="text-right">
                   <div class="flex justify-end gap-1">
-                    <Button variant="outline" size="sm" @click="openEdit(audience)">Edit</Button>
-                    <Button variant="destructive" size="sm" @click="deleteTarget = audience; deleteError = null">Delete</Button>
+                    <Button variant="outline" size="sm" @click="openEdit(audience)">{{ t('boards.audiences.edit') }}</Button>
+                    <Button variant="destructive" size="sm" @click="deleteTarget = audience; deleteError = null">{{ t('boards.audiences.delete') }}</Button>
                   </div>
                 </TableCell>
               </TableRow>
@@ -241,32 +243,32 @@ void load()
         </div>
 
         <div v-if="selected" class="space-y-3 border border-border p-3">
-          <p class="text-sm font-semibold">{{ selected.name }} members</p>
+          <p class="text-sm font-semibold">{{ t('boards.audiences.membersHeading', { name: selected.name }) }}</p>
           <LoadingState v-if="membersLoading" :rows="2" />
-          <ErrorAlert v-else-if="membersError" :error="membersError" title="Could not load audience members" />
-          <EmptyState v-else-if="members.length === 0" title="No members" description="Search this board's participants to add one." />
+          <ErrorAlert v-else-if="membersError" :error="membersError" :title="t('boards.audiences.membersLoadFailed')" />
+          <EmptyState v-else-if="members.length === 0" :title="t('boards.audiences.noMembersTitle')" :description="t('boards.audiences.noMembersBody')" />
           <div v-else class="space-y-1">
             <div v-for="member in members" :key="`${member.subject.type}:${member.subject.uuid}`" class="flex flex-wrap items-center justify-between gap-2 border-b border-border py-1 text-sm last:border-0">
-              <span>{{ member.subject.name }} <span class="text-xs text-muted-foreground">{{ member.subject.type === 'TEAM' ? 'Team' : 'Participant' }}</span></span>
-              <Button variant="destructive" size="sm" @click="removeTarget = member">Remove</Button>
+              <span>{{ member.subject.name }} <span class="text-xs text-muted-foreground">{{ member.subject.type === 'TEAM' ? t('boards.audiences.team') : t('boards.audiences.participant') }}</span></span>
+              <Button variant="destructive" size="sm" @click="removeTarget = member">{{ t('boards.audiences.remove') }}</Button>
             </div>
           </div>
           <div class="space-y-2 border-t border-border pt-3">
-            <ErrorAlert v-if="memberActionError" :error="memberActionError" title="Could not update audience membership" />
+            <ErrorAlert v-if="memberActionError" :error="memberActionError" :title="t('boards.audiences.membershipFailed')" />
             <UserPicker
               v-if="subjectType === 'USER'"
-              label="Add a participant"
+              :label="t('boards.audiences.addParticipant')"
               :search="searchUsers"
               :exclude="existingSubjectIds"
-              :placeholder="addingMember ? 'Adding…' : 'Search by username, email or UUID'"
+              :placeholder="addingMember ? t('boards.audiences.adding') : t('boards.audiences.userPlaceholder')"
               @select="addUser"
             />
             <TeamPicker
               v-else
-              label="Add a team"
+              :label="t('boards.audiences.addTeam')"
               :search="searchTeams"
               :exclude="existingSubjectIds"
-              :placeholder="addingMember ? 'Adding…' : 'Search teams by name or UUID'"
+              :placeholder="addingMember ? t('boards.audiences.adding') : t('boards.audiences.teamPlaceholder')"
               @select="addTeam"
             />
           </div>
@@ -277,19 +279,19 @@ void load()
     <Dialog v-model:open="dialogOpen">
       <DialogContent class="rounded-none border-border bg-black">
         <DialogHeader>
-          <DialogTitle>{{ editTarget ? 'Edit audience' : 'Create audience' }}</DialogTitle>
-          <DialogDescription>Audiences belong to this board only.</DialogDescription>
+          <DialogTitle>{{ editTarget ? t('boards.audiences.dialogTitleEdit') : t('boards.audiences.dialogTitleCreate') }}</DialogTitle>
+          <DialogDescription>{{ t('boards.audiences.dialogBody') }}</DialogDescription>
         </DialogHeader>
         <form class="space-y-4" novalidate @submit.prevent="save">
-          <FormField label="Name" for-id="audience-name" :error="formProblem">
+          <FormField :label="t('boards.audiences.name')" for-id="audience-name" :error="formProblem">
             <Input id="audience-name" v-model="name" />
           </FormField>
-          <FormField label="Description" for-id="audience-description">
+          <FormField :label="t('boards.audiences.description')" for-id="audience-description">
             <Textarea id="audience-description" v-model="description" rows="3" />
           </FormField>
           <DialogFooter>
-            <Button type="button" variant="ghost" :disabled="pending" @click="dialogOpen = false">Cancel</Button>
-            <Button type="submit" :disabled="pending">{{ pending ? 'Saving…' : 'Save audience' }}</Button>
+            <Button type="button" variant="ghost" :disabled="pending" @click="dialogOpen = false">{{ t('common.cancel') }}</Button>
+            <Button type="submit" :disabled="pending">{{ pending ? t('common.saving') : t('boards.audiences.save') }}</Button>
           </DialogFooter>
         </form>
       </DialogContent>
@@ -297,9 +299,9 @@ void load()
 
     <ConfirmDialog
       :open="Boolean(deleteTarget)"
-      title="Delete audience"
-      description="The backend refuses while a module references this audience."
-      confirm-label="Delete audience"
+      :title="t('boards.audiences.deleteTitle')"
+      :description="t('boards.audiences.deleteBody')"
+      :confirm-label="t('boards.audiences.deleteConfirm')"
       destructive
       :pending="deleting"
       @update:open="(open) => { if (!open) deleteTarget = null }"
@@ -307,14 +309,14 @@ void load()
     />
     <ConfirmDialog
       :open="Boolean(removeTarget)"
-      title="Remove audience member"
-      description="The subject loses this audience. Module access may change immediately."
-      confirm-label="Remove member"
+      :title="t('boards.audiences.removeTitle')"
+      :description="t('boards.audiences.removeBody')"
+      :confirm-label="t('boards.audiences.removeConfirm')"
       destructive
       :pending="removingMember"
       @update:open="(open) => { if (!open) removeTarget = null }"
       @confirm="removeMember"
     />
-    <ErrorAlert v-if="deleteError" :error="deleteError" title="Could not delete audience" class="m-4" />
+    <ErrorAlert v-if="deleteError" :error="deleteError" :title="t('boards.audiences.deleteFailed')" class="m-4" />
   </section>
 </template>

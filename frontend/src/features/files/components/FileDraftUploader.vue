@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import EmptyState from '@/components/layout/EmptyState.vue'
@@ -23,6 +24,7 @@ const props = defineProps<{
   policy: SubmissionFilesPolicy
   modelValue?: string | null
 }>()
+const { t } = useI18n()
 
 const emit = defineEmits<{
   (event: 'update:modelValue', value: string | null): void
@@ -173,20 +175,19 @@ onUnmounted(() => abort?.abort())
   <section class="space-y-3 border border-border p-3" aria-labelledby="uploader-heading">
     <div>
       <p id="uploader-heading" class="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
-        Submission files
+        {{ t('submissions.uploader.heading') }}
       </p>
       <p class="mt-1 text-xs text-muted-foreground">
-        {{ policy.minCount }}–{{ policy.maxCount }} file(s), up to {{ policy.maxSizeBytes }} bytes each. Files go
-        directly to quarantine storage with a client SHA-256; scanning is server-authoritative.
+        {{ t('submissions.uploader.policy', { min: policy.minCount, max: policy.maxCount, maxSize: policy.maxSizeBytes }) }}
       </p>
     </div>
 
-    <ErrorAlert v-if="error" :error="error" title="File upload failed" />
+    <ErrorAlert v-if="error" :error="error" :title="t('submissions.uploader.uploadFailed')" />
 
     <EmptyState
       v-if="files.length === 0"
-      title="No files uploaded"
-      description="Choose files to create the caller-bound draft. A rejected/unscanned file can never be finalized."
+      :title="t('submissions.uploader.emptyTitle')"
+      :description="t('submissions.uploader.emptyBody')"
     />
 
     <div v-else class="space-y-2">
@@ -195,13 +196,13 @@ onUnmounted(() => abort?.abort())
           <span class="break-all">{{ file.filename }}</span>
           <StatusBadge :status="file.status" />
         </div>
-        <p class="text-xs text-muted-foreground">{{ file.contentType }} · {{ file.size }} bytes · SHA-256 {{ file.sha256 }}</p>
-        <p v-if="file.rejectionCode" class="text-xs text-love">Rejected: {{ file.rejectionCode }}</p>
+        <p class="text-xs text-muted-foreground">{{ file.contentType }} · {{ t('submissions.uploader.bytes', { size: file.size }) }} · SHA-256 {{ file.sha256 }}</p>
+        <p v-if="file.rejectionCode" class="text-xs text-love">{{ t('submissions.uploader.rejected', { code: file.rejectionCode }) }}</p>
       </div>
     </div>
 
     <p v-if="draft" class="text-xs text-muted-foreground">
-      Draft expires {{ formatDateTime(draft.expiresAt) }}. Files: {{ readyFiles }}/{{ files.length }} ready.
+      {{ t('submissions.uploader.draftState', { date: formatDateTime(draft.expiresAt), ready: readyFiles, total: files.length }) }}
     </p>
 
     <div class="flex flex-wrap gap-2">
@@ -211,15 +212,15 @@ onUnmounted(() => abort?.abort())
         multiple
         :disabled="uploading || polling || files.length >= policy.maxCount"
         :accept="policy.allowedContentTypes.join(',')"
-        aria-label="Choose submission files"
+        :aria-label="t('submissions.uploader.chooseFilesAria')"
         @change="onFiles"
       />
-      <Button v-if="polling" variant="outline" size="sm" disabled>Scanning…</Button>
-      <Button v-else-if="rejected.length > 0" variant="outline" size="sm" @click="retryScan">Refresh scan status</Button>
-      <Button v-if="draft" variant="destructive" size="sm" :disabled="uploading" @click="cancel">Cancel draft</Button>
+      <Button v-if="polling" variant="outline" size="sm" disabled>{{ t('submissions.uploader.scanning') }}</Button>
+      <Button v-else-if="rejected.length > 0" variant="outline" size="sm" @click="retryScan">{{ t('submissions.uploader.refreshScan') }}</Button>
+      <Button v-if="draft" variant="destructive" size="sm" :disabled="uploading" @click="cancel">{{ t('submissions.uploader.cancelDraft') }}</Button>
     </div>
     <p v-if="policy.required && !allReady" class="text-xs text-gold">
-      Finalization requires {{ policy.minCount }} READY file(s); this draft is not ready yet.
+      {{ t('submissions.uploader.notReady', { min: policy.minCount }) }}
     </p>
   </section>
 </template>

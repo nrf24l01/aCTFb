@@ -1,9 +1,10 @@
 import type { ScopedFilePresignResponse } from '@/shared/types/api'
+import { translate } from '@/shared/i18n'
 
 export class UploadError extends Error {
   readonly status: number
   constructor(status: number) {
-    super(`Direct upload failed (${status})`)
+    super(translate('submissions.uploader.directUploadFailed', { status }))
     this.name = 'UploadError'
     this.status = status
   }

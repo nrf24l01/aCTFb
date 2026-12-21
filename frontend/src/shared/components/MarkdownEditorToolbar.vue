@@ -2,6 +2,7 @@
 import type { Editor } from '@tiptap/core'
 import type { Component } from 'vue'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import {
   BoldIcon,
   CodeIcon,
@@ -57,6 +58,7 @@ const props = withDefaults(
 )
 
 const emit = defineEmits<{ (event: 'requestLink'): void }>()
+const { t } = useI18n()
 
 /**
  * `useEditor` from `@tiptap/vue-3` does not re-render on transactions, so the
@@ -147,7 +149,7 @@ const languageOptions = computed<{ value: string, label: string }[]>(() => {
   }))
   const current = codeLanguage.value
   if (current !== '' && !options.some((option) => option.value === current)) {
-    options.push({ value: current, label: `Unknown (${current})` })
+    options.push({ value: current, label: t('common.markdownEditor.unknownLanguage', { language: current }) })
   }
   return options
 })
@@ -170,27 +172,27 @@ interface ToolbarControl {
   activate: () => void
 }
 
-const markControls: ToolbarControl[] = [
-  { label: 'Bold', icon: BoldIcon, pressed: () => isActive('bold'), disabled: () => isDisabled.value, activate: toggleBold },
-  { label: 'Italic', icon: ItalicIcon, pressed: () => isActive('italic'), disabled: () => isDisabled.value, activate: toggleItalic },
-  { label: 'Inline code', icon: CodeIcon, pressed: () => isActive('code'), disabled: () => isDisabled.value, activate: toggleCode },
-]
+const markControls = computed<ToolbarControl[]>(() => [
+  { label: t('common.markdownEditor.bold'), icon: BoldIcon, pressed: () => isActive('bold'), disabled: () => isDisabled.value, activate: toggleBold },
+  { label: t('common.markdownEditor.italic'), icon: ItalicIcon, pressed: () => isActive('italic'), disabled: () => isDisabled.value, activate: toggleItalic },
+  { label: t('common.markdownEditor.inlineCode'), icon: CodeIcon, pressed: () => isActive('code'), disabled: () => isDisabled.value, activate: toggleCode },
+])
 
-const listControls: ToolbarControl[] = [
-  { label: 'Bullet list', icon: ListIcon, pressed: () => isActive('bulletList'), disabled: () => isDisabled.value, activate: toggleBulletList },
-  { label: 'Ordered list', icon: ListOrderedIcon, pressed: () => isActive('orderedList'), disabled: () => isDisabled.value, activate: toggleOrderedList },
-  { label: 'Blockquote', icon: TextQuoteIcon, pressed: () => isActive('blockquote'), disabled: () => isDisabled.value, activate: toggleBlockquote },
-]
+const listControls = computed<ToolbarControl[]>(() => [
+  { label: t('common.markdownEditor.bulletList'), icon: ListIcon, pressed: () => isActive('bulletList'), disabled: () => isDisabled.value, activate: toggleBulletList },
+  { label: t('common.markdownEditor.orderedList'), icon: ListOrderedIcon, pressed: () => isActive('orderedList'), disabled: () => isDisabled.value, activate: toggleOrderedList },
+  { label: t('common.markdownEditor.blockquote'), icon: TextQuoteIcon, pressed: () => isActive('blockquote'), disabled: () => isDisabled.value, activate: toggleBlockquote },
+])
 
-const insertControls: ToolbarControl[] = [
-  { label: 'Code block', icon: SquareCodeIcon, pressed: () => isActive('codeBlock'), disabled: () => isDisabled.value, activate: toggleCodeBlock },
-]
+const insertControls = computed<ToolbarControl[]>(() => [
+  { label: t('common.markdownEditor.codeBlock'), icon: SquareCodeIcon, pressed: () => isActive('codeBlock'), disabled: () => isDisabled.value, activate: toggleCodeBlock },
+])
 </script>
 
 <template>
   <div
     role="toolbar"
-    aria-label="Formatting"
+    :aria-label="t('common.markdownEditor.toolbarLabel')"
     data-slot="markdown-editor-toolbar"
     class="markdown-editor-toolbar flex flex-wrap items-center gap-1 px-1 py-1"
   >
@@ -201,7 +203,7 @@ const insertControls: ToolbarControl[] = [
             variant="ghost"
             size="icon-sm"
             type="button"
-            aria-label="Undo"
+            :aria-label="t('common.markdownEditor.undo')"
             :disabled="isDisabled || !canRun('undo')"
             @mousedown.prevent
             @click="undo"
@@ -209,7 +211,7 @@ const insertControls: ToolbarControl[] = [
             <Undo2Icon />
           </Button>
         </TooltipTrigger>
-        <TooltipContent>Undo</TooltipContent>
+        <TooltipContent>{{ t('common.markdownEditor.undo') }}</TooltipContent>
       </Tooltip>
       <Tooltip>
         <TooltipTrigger as-child>
@@ -217,7 +219,7 @@ const insertControls: ToolbarControl[] = [
             variant="ghost"
             size="icon-sm"
             type="button"
-            aria-label="Redo"
+            :aria-label="t('common.markdownEditor.redo')"
             :disabled="isDisabled || !canRun('redo')"
             @mousedown.prevent
             @click="redo"
@@ -225,7 +227,7 @@ const insertControls: ToolbarControl[] = [
             <Redo2Icon />
           </Button>
         </TooltipTrigger>
-        <TooltipContent>Redo</TooltipContent>
+        <TooltipContent>{{ t('common.markdownEditor.redo') }}</TooltipContent>
       </Tooltip>
 
       <span aria-hidden="true" class="mx-1 h-5 w-px bg-border" />
@@ -233,14 +235,14 @@ const insertControls: ToolbarControl[] = [
       <Select :model-value="headingValue" :disabled="isDisabled" @update:model-value="setHeading">
         <SelectTrigger
           size="sm"
-          aria-label="Paragraph or heading"
+          :aria-label="t('common.markdownEditor.headingLabel')"
           class="min-w-32"
         >
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
           <SelectItem value="paragraph">
-            Paragraph
+            {{ t('common.markdownEditor.paragraph') }}
           </SelectItem>
           <SelectItem v-for="level in HEADING_LEVELS" :key="level" :value="String(level)">
             H{{ level }}
@@ -292,7 +294,7 @@ const insertControls: ToolbarControl[] = [
             variant="ghost"
             size="icon-sm"
             type="button"
-            aria-label="Link"
+            :aria-label="t('common.markdownEditor.link')"
             :disabled="isDisabled"
             @mousedown.prevent
             @click="emit('requestLink')"
@@ -300,7 +302,7 @@ const insertControls: ToolbarControl[] = [
             <LinkIcon />
           </Button>
         </TooltipTrigger>
-        <TooltipContent>Link (Ctrl/⌘ K)</TooltipContent>
+        <TooltipContent>{{ t('common.markdownEditor.linkShortcut') }}</TooltipContent>
       </Tooltip>
 
       <Tooltip v-for="control in insertControls" :key="control.label">
@@ -325,7 +327,7 @@ const insertControls: ToolbarControl[] = [
         :disabled="isDisabled"
         @update:model-value="setLanguage"
       >
-        <SelectTrigger size="sm" aria-label="Code language" class="ml-1 min-w-28">
+        <SelectTrigger size="sm" :aria-label="t('common.markdownEditor.codeLanguage')" class="ml-1 min-w-28">
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
