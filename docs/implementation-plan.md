@@ -2012,19 +2012,32 @@ Subagent review of admin + boards frontend; claims re-verified against the worki
   InstancePanel above the flag dock. Typecheck + 114 files/1161 tests green.
 - [ ] §1 remainder: participant summary/preview before publication; MANUAL→FLAG conversion
   with confirmation/validation/rollback; unknown-combination configuration error with support
-  reference (never a fallback report form).
-- [ ] §2 modal hierarchy (720–760px single column, metadata line, new-tab link, runtime region,
-  answer dock, collapsed history "Мои попытки · N").
-- [ ] §3 click-to-connection state machine (start lock, one key per intent, polling with
-  backoff/jitter, recovery, lost-response reconciliation, stale-read suppression).
+  reference (never a fallback report form). [not started]
+- [x] §2 modal hierarchy (3343ed6): dialog min(760px)=inside 680–800, max-height now
+  min(90dvh, 960px) per brief; header = category · points metadata line + title + separate
+  native new-tab link (ChallengeHeader canonicalUrl) + dialog-owned close; single scroll
+  container; collapsed history disclosure. Missing: participant summary/preview before
+  publication; the remaining §1 conversion/unknown-combo items above.
+- [x] §3 core hardening (2fc810e): caller-owned start key (one intent across lost responses),
+  resilient poll chain (stale marker + bounded backoff/jitter 1s→2.5s→5s after 30s), hidden-tab
+  pause + visibility revalidation, identity-change key clearing. Tests added. Remaining §3 copy
+  thresholds (10s "продолжается / можно закрыть", 30s "проверить статус" — §8 will localize),
+  Retry-After honoring on GETs, permission-loss detail clearing.
 - [ ] §4 ready controls (copy/open per protocol, multiple services, remaining time, extend/
   reset/destroy with consequence confirmations).
-- [ ] §5 flag behavior (single-line dock, IME, incorrect/accepted/rate-limited/unknown,
-  no manual copy in automatic flows, no flags in URLs/storage/logs).
+- [x] §5 flag behavior (3343ed6): dock already reused one history owner; added autoCorrect=off
+  and the IME composition guard (Enter commits text, never submits mid-composition); single-line
+  input with autocapitalize/autocomplete/spellcheck off; inline incorrect/rate-limited/unknown
+  states with retained value; accepted replaces the composer; no textarea/manual copy in
+  automatic flows; no flags in URLs/storage/logs. Tests added.
 - [ ] §6 proof (backend integration incl. team starts/replays/revocation; browser journey;
   fault tests; captures at 320/390/1440 in both themes — Playwright walked manually).
-- [ ] §7 solve animation (result strip, mint ring, gold First Blood variant, 950ms budget,
-  Web Audio off by default, reduced motion).
+- [x] §7 result strip (6216c67): fresh acceptance replaces the composer with one persistent
+  strip — immediate text, mint ring check 120–380ms, real delta settles at the right
+  180–640ms, one sweep, 18 sparks clipped to the region; First Blood = one gold variant with
+  droplet + 32 sparks; unknown points omit the delta, zero shows +0; all decoration ≤950ms;
+  prefers-reduced-motion static strip; one polite announcement; no replay on reopen. Sound
+  deferred: no preferences surface exists yet (honest gap).
 - [ ] §8 full EN/RU i18n (Vue I18n + ru catalogs for every route/state, locale-aware Intl
   formatting with ru plurals, error-code translation, language switcher, CI key-parity and
   hardcoded-literal gates, both-locale captures). Biggest slice — sequential after §2–7.
