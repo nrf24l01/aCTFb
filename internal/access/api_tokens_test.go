@@ -544,3 +544,129 @@ func TestApiTokenServiceNilDependenciesReturnErrors(t *testing.T) {
 		t.Fatalf("nil dependencies revoke = %v, want ErrNoDatabase", err)
 	}
 }
+
+func TestApiTokenCreateCompensatesAuditFailure(t *testing.T) {
+	env := newApiTokenTestEnv(t)
+	ctx := context.Background()
+	admin := authorization.Principal{UserID: env.fixture.Admin}
+	boardID := env.fixture.BoardPrivate
+	injected := errors.New("injected audit failure")
+	env.svc.auditFailure = func() error { return injected }
+
+	created, err := env.svc.CreateApiToken(ctx, admin, CreateApiTokenInput{
+		HolderUserID: env.fixture.User1,
+		Name:         "compensated-agent",
+		Grants:       []authtokens.TokenGrant{{Permission: string(authorization.PermissionBoardRead), BoardID: &boardID}},
+	})
+	if err == nil {
+		t.Fatal("create with audit failure succeeded, want error")
+	}
+	if created != nil {
+		t.Fatalf("create with audit failure returned token %+v, want nil", created)
+	}
+	if !errors.Is(err, injected) {
+		t.Fatalf("create error = %v, want wrapped injected audit failure", err)
+	}
+
+	var tokenID uuid.UUID
+	var revoked bool
+	if err := env.db.Pool.QueryRow(ctx, `
+		SELECT id, revoked_at IS NOT NULL FROM api_tokens WHERE name = $1
+	`, "compensated-agent").Scan(&tokenID, &revoked); err != nil {
+		t.Fatalf("load compensated token row: %v", err)
+	}
+	if !revoked {
+		t.Fatal("token row persisted without audit was not compensated via revoke")
+	}
+	if _, err := env.tokens.FindLiveByTokenID(ctx, tokenID); !errors.Is(err, authtokens.ErrTokenNotFound) {
+		t.Fatalf("find compensated token = %v, want authtokens.ErrTokenNotFound", err)
+	}
+	var auditCount int
+	if err := env.db.Pool.QueryRow(ctx, `SELECT count(*)::int FROM audit_events WHERE action = 'api_token.create'`).Scan(&auditCount); err != nil {
+		t.Fatalf("count create audit rows: %v", err)
+	}
+	if auditCount != 0 {
+		t.Fatalf("failed-audit create wrote %d audit rows, want 0", auditCount)
+	}
+}
+
+func TestApiTokenCreateAuditFailureSurfacesCompensationFailure(t *testing.T) {
+	env := newApiTokenTestEnv(t)
+	baseCtx := context.Background()
+	ctx, cancel := context.WithCancel(baseCtx)
+	defer cancel()
+	admin := authorization.Principal{UserID: env.fixture.Admin}
+	boardID := env.fixture.BoardPrivate
+	injected := errors.New("injected audit failure")
+	svc := NewApiTokenService(env.db, env.tokens, env.registry, env.authz)
+	svc.auditFailure = func() error {
+		cancel()
+		return injected
+	}
+
+	created, err := svc.CreateApiToken(ctx, admin, CreateApiTokenInput{
+		HolderUserID: env.fixture.User1,
+		Name:         "compensation-failed-agent",
+		Grants:       []authtokens.TokenGrant{{Permission: string(authorization.PermissionBoardRead), BoardID: &boardID}},
+	})
+	if err == nil {
+		t.Fatal("create with failing audit and cancelled compensation context succeeded, want error")
+	}
+	if created != nil {
+		t.Fatalf("create with failing audit returned token %+v, want nil", created)
+	}
+	if !errors.Is(err, injected) {
+		t.Fatalf("create error = %v, want wrapped injected audit failure", err)
+	}
+	if !strings.Contains(err.Error(), "compensating revoke failed") {
+		t.Fatalf("create error = %q, want it to report the failed compensating revoke", err.Error())
+	}
+
+	var revoked bool
+	if err := env.db.Pool.QueryRow(baseCtx, `
+		SELECT revoked_at IS NOT NULL FROM api_tokens WHERE name = $1
+	`, "compensation-failed-agent").Scan(&revoked); err != nil {
+		t.Fatalf("load uncompensated token row: %v", err)
+	}
+	if revoked {
+		t.Fatal("token row was revoked despite the cancelled compensation context")
+	}
+}
+
+func TestApiTokenRevokeSurfacesAuditFailure(t *testing.T) {
+	env := newApiTokenTestEnv(t)
+	ctx := context.Background()
+	admin := authorization.Principal{UserID: env.fixture.Admin}
+	boardID := env.fixture.BoardPrivate
+	created, err := env.svc.CreateApiToken(ctx, admin, CreateApiTokenInput{
+		HolderUserID: env.fixture.User1,
+		Name:         "revoke-audit-failure-agent",
+		Grants:       []authtokens.TokenGrant{{Permission: string(authorization.PermissionBoardRead), BoardID: &boardID}},
+	})
+	if err != nil {
+		t.Fatalf("create token for revoke audit failure: %v", err)
+	}
+	injected := errors.New("injected audit failure")
+	env.svc.auditFailure = func() error { return injected }
+
+	err = env.svc.RevokeApiToken(ctx, admin, created.ID)
+	if err == nil {
+		t.Fatal("revoke with audit failure succeeded, want error")
+	}
+	if !errors.Is(err, injected) {
+		t.Fatalf("revoke error = %v, want wrapped injected audit failure", err)
+	}
+	if !strings.Contains(err.Error(), "revoked") {
+		t.Fatalf("revoke error = %q, want it to state the token was revoked", err.Error())
+	}
+	if _, err := env.tokens.FindLiveByTokenID(ctx, created.ID); !errors.Is(err, authtokens.ErrTokenNotFound) {
+		t.Fatalf("find token after failed-audit revoke = %v, want authtokens.ErrTokenNotFound", err)
+	}
+	var revokeAudits int
+	if err := env.db.Pool.QueryRow(ctx, `SELECT count(*)::int FROM audit_events WHERE action = 'api_token.revoke'`).Scan(&revokeAudits); err != nil {
+		t.Fatalf("count revoke audit rows: %v", err)
+	}
+	if revokeAudits != 0 {
+		t.Fatalf("failed-audit revoke wrote %d audit rows, want 0", revokeAudits)
+	}
+}

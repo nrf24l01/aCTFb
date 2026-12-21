@@ -54,6 +54,10 @@ type ApiTokenService struct {
 	tokens   *authtokens.TokenStore
 	registry authorization.PermissionRegistry
 	auth     *authorization.AuthorizerService
+
+	// auditFailure is a test-only seam for deterministically exercising audit
+	// failure compensation. It is always nil in production.
+	auditFailure func() error
 }
 
 // NewApiTokenService constructs the API-token admin service. Dependencies are
@@ -193,10 +197,15 @@ func (s *ApiTokenService) CreateApiToken(
 		return nil, err
 	}
 	// The token store exposes no transaction seam for its single insert, so the
-	// audit row is written sequentially after the token row and an audit failure
-	// fails the operation. Details never include the secret or its hash.
+	// audit row is written sequentially after the token row. If the audit fails,
+	// the freshly created credential is compensated with a revoke so no live
+	// delegated credential exists without its audit row. Details never include
+	// the secret or its hash.
 	if err := s.writeAudit(ctx, actor.UserID, apiTokenAuditActionCreate, token); err != nil {
-		return nil, err
+		if compensateErr := s.tokens.Revoke(ctx, token.ID); compensateErr != nil {
+			return nil, fmt.Errorf("access: api token audit failed: %w; compensating revoke failed: %w", err, compensateErr)
+		}
+		return nil, fmt.Errorf("access: api token audit failed; compensating revoke succeeded: %w", err)
 	}
 	return &CreatedApiToken{Token: token, Secret: secret}, nil
 }
@@ -248,7 +257,10 @@ func (s *ApiTokenService) RevokeApiToken(
 	if err := s.tokens.Revoke(ctx, tokenID); err != nil {
 		return err
 	}
-	return s.writeAudit(ctx, actor.UserID, apiTokenAuditActionRevoke, *token)
+	if err := s.writeAudit(ctx, actor.UserID, apiTokenAuditActionRevoke, *token); err != nil {
+		return fmt.Errorf("access: api token revoked but audit write failed: %w", err)
+	}
+	return nil
 }
 
 func (s *ApiTokenService) holderExists(ctx context.Context, holderUserID uuid.UUID) error {
@@ -291,6 +303,11 @@ func (s *ApiTokenService) loadTokenForRevoke(ctx context.Context, tokenID uuid.U
 }
 
 func (s *ApiTokenService) writeAudit(ctx context.Context, actorID uuid.UUID, action string, token authtokens.Token) error {
+	if s.auditFailure != nil {
+		if err := s.auditFailure(); err != nil {
+			return fmt.Errorf("access: api token audit failed: %w", err)
+		}
+	}
 	grants := token.Grants
 	if grants == nil {
 		grants = []authtokens.TokenGrant{}
