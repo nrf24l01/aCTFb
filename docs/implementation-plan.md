@@ -1958,6 +1958,24 @@ Subagent review of admin + boards frontend; claims re-verified against the worki
   verdict was right. Reviewer's other findings (HTTP error-map fallthrough, ApplyVerdict/FailRun
   duplication, tripled log-append, ~21 MED/9 LOW) remain deferred and unverified.
 
+### Model API tokens (feature branch model-api-tokens, MERGED a94a68e 2026-12-21)
+- [x] Full 10-task SDD implementation merged to main and pushed: migration 039 (api_tokens) + 040
+  (name-freed-on-expiry trigger), `internal/authtokens` store, `AuthContext`/`Principal.TokenID`
+  seam, token auth (`actfb_<uuid>_<secret>`, constant-time, survives password change per owner
+  Decision 12, disabled holder ⇒ 401), universal intersection incl. tx guards and plugin-proxy
+  `tid` delegation, admin service + HTTP + swagger + frontend token manager, MCP `actfb_task_create`
+  (FLAG/MANUAL/INSTANCE/EXTENSION). Merged-result verification: go test ./... exit 0 (63 pkgs),
+  frontend 114 files/1161 tests, typecheck clean. Final whole-branch review + one fix wave
+  (4 commits) approved; worktree removed, branch deleted. Deferred minors ledger lives in the
+  (now-removed) SDD workspace; the durable ones are: tx-aware token checker for role mutations,
+  unknown-id dummy compare for uniform timing, background orchestrator re-auth is holder-only
+  (informational), spec doc §2 needs 040-trigger + tid mention, swagger /me-routes 401 note.
+- [x] Live E2E on actfb-prod: UI token create (Board operator preset, 13 grants) → agent flow via
+  ACTFB_TOKEN only → FLAG/MANUAL/INSTANCE tasks created → UI revoke → verbatim 401. Deployment
+  note: a NEW TASKS module takes exactly one allowedTaskTypes value. The live MCP server process
+  predates the merge and still serves the old catalog — reconnect (/mcps) or restart to get
+  `actfb_task_create`.
+
 ### Environmental / owner-gated (unchanged)
 - [ ] Proxmox pair (A10/A18) — BLOCKED on owner host.
 - [ ] GHCR release images, browser captures/WCAG audit — owner/CI.
