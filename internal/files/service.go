@@ -724,8 +724,24 @@ func (s *FileService) AttachmentPresign(ctx context.Context, in AttachmentPresig
 	}, nil
 }
 
-func (s *FileService) AttachmentComplete(ctx context.Context, in AttachmentCompleteInput) (*PendingFile, error) {
-	if in.Actor.UserID == uuid.Nil {
+// ListTaskAttachments returns the immutable clean-file metadata for every
+// ATTACHED attachment of one task. It backs the attachments field of the
+// admin task responses; download URLs are never embedded here (the dedicated
+// download-url endpoint mints short-lived presigned GETs per file).
+func (s *FileService) ListTaskAttachments(ctx context.Context, actor authorization.Principal, boardID, moduleID, taskID uuid.UUID) ([]Ref, error) {
+	if actor.UserID == uuid.Nil {
+		return nil, ErrUnauthorized
+	}
+	if err := s.requireAdminModule(ctx, actor, boardID, moduleID, authorization.PermissionModuleTasksManage); err != nil {
+		return nil, err
+	}
+	if _, err := s.store.taskScope(ctx, boardID, moduleID, taskID); err != nil {
+		return nil, err
+	}
+	return s.store.listAttachedForTask(ctx, taskID)
+}
+
+func (s *FileService) AttachmentComplete(ctx context.Context, in AttachmentCompleteInput) (*PendingFile, error) {	if in.Actor.UserID == uuid.Nil {
 		return nil, ErrUnauthorized
 	}
 	record, err := s.store.getFile(ctx, in.FileUUID)

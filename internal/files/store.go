@@ -307,6 +307,36 @@ func (s *store) getFile(ctx context.Context, fileID uuid.UUID) (*FileRecord, err
 	`, fileID))
 }
 
+// listAttachedForTask returns the immutable clean-file metadata for every
+// ATTACHED task attachment, ordered for a stable admin panel. Only ATTACHED
+// rows are listed: VALIDATING files are not yet part of the task's content,
+// and REJECTED/EXPIRED rows are historical.
+func (s *store) listAttachedForTask(ctx context.Context, taskID uuid.UUID) ([]Ref, error) {
+	rows, err := s.db.Pool.Query(ctx, `
+		SELECT f.id, f.filename, f.content_type, f.size_bytes, f.sha256
+		FROM task_attachments ta
+		JOIN file_objects f ON f.id = ta.file_id
+		WHERE ta.task_id = $1 AND f.status = 'ATTACHED'
+		ORDER BY f.created_at, f.id
+	`, taskID)
+	if err != nil {
+		return nil, fmt.Errorf("files: list task attachments: %w", err)
+	}
+	defer rows.Close()
+	refs := []Ref{}
+	for rows.Next() {
+		var ref Ref
+		if err := rows.Scan(&ref.UUID, &ref.Filename, &ref.ContentType, &ref.Size, &ref.SHA256); err != nil {
+			return nil, fmt.Errorf("files: scan task attachment: %w", err)
+		}
+		refs = append(refs, ref)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("files: list task attachments: %w", err)
+	}
+	return refs, nil
+}
+
 func (s *store) getDraftFile(ctx context.Context, draftID, fileID uuid.UUID) (*FileRecord, error) {
 	record, err := scanFileRecord(s.db.Pool.QueryRow(ctx, `
 		SELECT `+fileColumns+`

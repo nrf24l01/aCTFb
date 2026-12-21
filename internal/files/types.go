@@ -261,6 +261,7 @@ type Service interface {
 	DeleteDraft(ctx context.Context, actor authorization.Principal, draftID uuid.UUID) error
 	Presign(ctx context.Context, in PresignInput) (*PresignResult, error)
 	Complete(ctx context.Context, in CompleteInput) (*PendingFile, error)
+	ListTaskAttachments(ctx context.Context, actor authorization.Principal, boardID, moduleID, taskID uuid.UUID) ([]Ref, error)
 	Download(ctx context.Context, in DownloadInput) (*DownloadResult, error)
 	DeleteAttachment(ctx context.Context, actor authorization.Principal, fileID uuid.UUID) error
 	ScanCallback(ctx context.Context, in ScanResult) error

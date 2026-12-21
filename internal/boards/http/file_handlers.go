@@ -18,6 +18,35 @@ import (
 
 func (h *Handler) filesUnavailable() bool { return h.service.FileService() == nil }
 
+// adminTaskModelWithAttachments maps an admin task and, when the file adapter
+// is configured, its ATTACHED attachments. The swagger contract carries
+// attachments on the AdminTask response; taskModel cannot fill them because
+// boards.Task deliberately has no storage-coupled fields. A nil file adapter
+// (text-only deployments) yields an empty list, and attachment read failures
+// surface as API errors rather than silently empty content.
+func (h *Handler) adminTaskModelWithAttachments(ctx context.Context, principal authorization.Principal, boardID, moduleID uuid.UUID, task boards.Task) (*oapimodels.AdminTask, error) {
+	model := adminTaskModel(task)
+	fileService := h.service.FileService()
+	if fileService == nil {
+		return model, nil
+	}
+	refs, err := fileService.ListTaskAttachments(ctx, principal, boardID, moduleID, task.ID)
+	if err != nil {
+		return nil, err
+	}
+	converted := make([]*oapimodels.FileRef, 0, len(refs))
+	for _, ref := range refs {
+		id := oapimodels.UUID(ref.UUID.String())
+		filename := ref.Filename
+		contentType := ref.ContentType
+		size := ref.Size
+		sha := ref.SHA256
+		converted = append(converted, &oapimodels.FileRef{UUID: &id, Filename: &filename, ContentType: &contentType, Size: &size, Sha256: &sha})
+	}
+	model.Attachments = converted
+	return model, nil
+}
+
 func fileDraftModel(draft *files.Draft) *oapimodels.SubmissionDraft {
 	id := oapimodels.UUID(draft.UUID.String())
 	boardID := oapimodels.UUID(draft.BoardID.String())

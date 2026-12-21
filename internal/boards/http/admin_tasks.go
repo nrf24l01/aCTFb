@@ -204,7 +204,11 @@ func (h *Handler) AdminGetTask(c *echo.Context) error {
 	if err != nil {
 		return writeAdminError(c, err)
 	}
-	return c.JSON(http.StatusOK, adminTaskModel(*task))
+	model, err := h.adminTaskModelWithAttachments(c.Request().Context(), principal, boardID, moduleID, *task)
+	if err != nil {
+		return writeAdminError(c, err)
+	}
+	return c.JSON(http.StatusOK, model)
 }
 
 func (h *Handler) AdminBatchTaskVisibility(c *echo.Context) error {
