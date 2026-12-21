@@ -23,6 +23,7 @@ type Delegation struct {
 	Token     string
 	PluginID  ID
 	UserID    uuid.UUID
+	TokenID   uuid.UUID
 	Scope     authorization.Scope
 	Nonce     uuid.UUID
 	IssuedAt  time.Time
@@ -41,6 +42,7 @@ type CallContext struct {
 	Identity   Identity
 	Delegation Delegation
 	UserID     uuid.UUID
+	TokenID    uuid.UUID
 	Scope      authorization.Scope
 	RequestID  string
 }

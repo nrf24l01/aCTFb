@@ -388,6 +388,12 @@ func (a *AuthorizerService) decideWithGrants(
 		return Decision{}, ErrInvalidPermission
 	}
 	if definition.Source != "core" {
+		// Token grant sets are core-only (design Decision 10), so the
+		// intersection for plugin permissions is empty. Deny before consulting
+		// decidePlugin; JWT principals keep the existing explicit-grant path.
+		if tokenID != uuid.Nil {
+			return Decision{Allowed: false, Reason: "denied by token grants"}, nil
+		}
 		return a.decidePlugin(ctx, q, user, definition, scope, grants)
 	}
 	var decision Decision
@@ -434,9 +440,10 @@ func (a *AuthorizerService) decideWithGrants(
 }
 
 // applyTokenGrants intersects a core permission decision with the API token's
-// own grants. It is a no-op for JWT principals (zero tokenID) and for plugin
-// permissions. Lookup errors fail closed. A missing checker denies token
-// principals rather than widening access.
+// own grants. It is a no-op for JWT principals (zero tokenID). Plugin
+// permissions are denied earlier in decideWithGrants for token principals.
+// Lookup errors fail closed. A missing checker denies token principals rather
+// than widening access.
 func (a *AuthorizerService) applyTokenGrants(
 	ctx context.Context,
 	tokenID uuid.UUID,

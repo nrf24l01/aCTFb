@@ -142,7 +142,12 @@ func (p *CoreProxyService) Authorize(ctx context.Context, call CallContext, perm
 	if !granted {
 		return authorization.Decision{Allowed: false, Reason: "explicit plugin grant required"}, nil
 	}
-	return p.authorizer.Authorize(ctx, authorization.Principal{UserID: call.UserID}, permission, call.Scope)
+	return p.authorizer.Authorize(
+		ctx,
+		authorization.Principal{UserID: call.UserID, TokenID: call.TokenID},
+		permission,
+		call.Scope,
+	)
 }
 
 func (p *CoreProxyService) BoardContext(ctx context.Context, call CallContext, boardID uuid.UUID) (BoardContext, error) {
@@ -192,7 +197,11 @@ func (p *CoreProxyService) BoardContext(ctx context.Context, call CallContext, b
 		context.SubjectID = call.UserID
 	}
 
-	permissions, err := p.authorizer.Permissions(ctx, authorization.Principal{UserID: call.UserID}, boardID)
+	permissions, err := p.authorizer.Permissions(
+		ctx,
+		authorization.Principal{UserID: call.UserID, TokenID: call.TokenID},
+		boardID,
+	)
 	if err != nil {
 		return BoardContext{}, err
 	}

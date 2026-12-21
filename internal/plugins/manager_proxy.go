@@ -21,6 +21,32 @@ const (
 	maxPathBytes  = 2048
 )
 
+// principalDelegationIssuer is an optional extension implemented by
+// DelegationSigner to carry the API token id in the signed delegation payload.
+type principalDelegationIssuer interface {
+	IssueForPrincipal(
+		ctx context.Context,
+		identity Identity,
+		principal authorization.Principal,
+		scope authorization.Scope,
+		ttl time.Duration,
+	) (Delegation, error)
+}
+
+func issueDelegationForPrincipal(
+	ctx context.Context,
+	issuer DelegationIssuer,
+	identity Identity,
+	principal authorization.Principal,
+	scope authorization.Scope,
+	ttl time.Duration,
+) (Delegation, error) {
+	if withPrincipal, ok := issuer.(principalDelegationIssuer); ok {
+		return withPrincipal.IssueForPrincipal(ctx, identity, principal, scope, ttl)
+	}
+	return issuer.Issue(ctx, identity, principal.UserID, scope, ttl)
+}
+
 // Proxy forwards one browser request to a declared plugin route after core has
 // verified the explicit permission grant and parent board/module ownership.
 func (m *Manager) Proxy(ctx context.Context, in ProxyRequest) (ProxyResponse, error) {
@@ -67,7 +93,7 @@ func (m *Manager) Proxy(ctx context.Context, in ProxyRequest) (ProxyResponse, er
 	if runtime == nil || runtime.client == nil {
 		return ProxyResponse{}, ErrBackendUnavailable
 	}
-	delegation, err := m.issuer.Issue(ctx, runtime.identity, in.Actor.UserID, scope, 5*time.Minute)
+	delegation, err := issueDelegationForPrincipal(ctx, m.issuer, runtime.identity, in.Actor, scope, 5*time.Minute)
 	if err != nil {
 		return ProxyResponse{}, fmt.Errorf("plugins: issue delegation: %w", err)
 	}

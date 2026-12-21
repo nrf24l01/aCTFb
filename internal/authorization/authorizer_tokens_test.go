@@ -192,6 +192,83 @@ func TestAuthorizerTokenGrantIntersection(t *testing.T) {
 	}
 }
 
+type countingPermissionGrantChecker struct {
+	allowed bool
+	calls   int
+}
+
+func (c *countingPermissionGrantChecker) HasGrant(
+	context.Context,
+	uuid.UUID,
+	Permission,
+	Scope,
+) (bool, error) {
+	c.calls++
+	return c.allowed, nil
+}
+
+func TestAuthorizerTokenPrincipalDeniedPluginPermission(t *testing.T) {
+	db := newTestDB(t)
+	f := seedFixture(t, db)
+	ctx := context.Background()
+	registry := NewRegistry()
+	pluginPermission := Permission("plugin.example.hello.score")
+	if err := RegisterPluginPermissions(registry, "example.hello", []PermissionDefinition{{
+		Permission: pluginPermission,
+		Scopes:     []PermissionScope{PermissionScopeBoard},
+	}}); err != nil {
+		t.Fatalf("register plugin permission: %v", err)
+	}
+	insertPluginForTest(t, db, "example.hello", "enabled", f.Admin)
+	grantChecker := &countingPermissionGrantChecker{allowed: true}
+	tokenChecker := &fakeTokenGrantChecker{grants: map[fakeTokenGrantKey]bool{}}
+	authz := NewAuthorizer(
+		db,
+		WithPermissionRegistry(registry),
+		WithGrantChecker(grantChecker),
+		WithTokenGrants(tokenChecker),
+	)
+
+	// A token's grant catalog is core-only, so plugin permissions are denied
+	// before decidePlugin runs, even though the holder has an explicit grant and
+	// the plugin is enabled.
+	tokenDecision, err := authz.Authorize(
+		ctx,
+		Principal{UserID: f.Admin, TokenID: uuid.New()},
+		pluginPermission,
+		Scope{BoardID: f.BoardA},
+	)
+	if err != nil {
+		t.Fatalf("Authorize plugin permission with token principal: %v", err)
+	}
+	if tokenDecision.Allowed || tokenDecision.Reason != "denied by token grants" {
+		t.Fatalf("token plugin decision = %+v, want denied by token grants", tokenDecision)
+	}
+	if grantChecker.calls != 0 {
+		t.Fatalf("decidePlugin grant checker calls = %d, want 0", grantChecker.calls)
+	}
+	if tokenChecker.calls != 0 {
+		t.Fatalf("token grant checker calls = %d, want 0", tokenChecker.calls)
+	}
+
+	// The same permission remains allowed for a JWT principal exactly as before.
+	jwtDecision, err := authz.Authorize(
+		ctx,
+		Principal{UserID: f.Admin},
+		pluginPermission,
+		Scope{BoardID: f.BoardA},
+	)
+	if err != nil {
+		t.Fatalf("Authorize plugin permission with JWT principal: %v", err)
+	}
+	if !jwtDecision.Allowed || jwtDecision.Reason != "allowed" {
+		t.Fatalf("JWT plugin decision = %+v, want allowed", jwtDecision)
+	}
+	if grantChecker.calls != 1 {
+		t.Fatalf("decidePlugin grant checker calls = %d, want 1", grantChecker.calls)
+	}
+}
+
 func TestAuthorizerTokenIntersectionLeavesJWTDecisionsIdentical(t *testing.T) {
 	db := newTestDB(t)
 	f := seedFixture(t, db)

@@ -223,6 +223,7 @@ func (s *Server) authenticate(w http.ResponseWriter, r *http.Request) (plugins.C
 		Identity:   identity,
 		Delegation: delegation,
 		UserID:     delegation.UserID,
+		TokenID:    delegation.TokenID,
 		Scope:      delegation.Scope,
 		RequestID:  r.Header.Get(protocol.HeaderRequestID),
 	}, true
