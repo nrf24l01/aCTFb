@@ -63,7 +63,7 @@ func (s *Service) AdminCreateTask(
 	if err := validateInstanceInput(input.Instance, module); err != nil {
 		return nil, err
 	}
-	if input.Type == TaskTypeInstance {
+	if input.Instance.Enabled {
 		if s.instanceBinder == nil {
 			return nil, dependencyUnavailable("instance_binder")
 		}
@@ -119,7 +119,7 @@ func (s *Service) AdminCreateTask(
 	if err != nil {
 		return nil, err
 	}
-	if task.Type == TaskTypeInstance {
+	if task.InstanceEnabled {
 		if s.instanceBinder == nil {
 			_ = s.store.DeleteTask(ctx, boardID, moduleID, created.ID,
 				auditEvent(principal, &boardID, &moduleID, "task.delete", "task", &created.ID,

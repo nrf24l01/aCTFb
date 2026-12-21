@@ -225,8 +225,11 @@ func validateTaskInput(task Task, module Module) error {
 	if task.Type == TaskTypeInstance && !task.InstanceEnabled {
 		return Invalid("body.instance.enabled", "INSTANCE tasks require instance.enabled=true", "REQUIRED")
 	}
-	if task.Type != TaskTypeInstance && task.InstanceEnabled {
-		return Unsupported("body.instance.enabled", "only INSTANCE tasks may enable an instance")
+	// Answer evaluation and runtime provisioning are independent: FLAG and
+	// MANUAL challenges may require an environment. EXTENSION keeps its
+	// dedicated workflow and never carries a runtime.
+	if task.InstanceEnabled && task.Type != TaskTypeFlag && task.Type != TaskTypeManual && task.Type != TaskTypeInstance {
+		return Unsupported("body.instance.enabled", "only FLAG, MANUAL and INSTANCE tasks may enable an instance")
 	}
 	return nil
 }

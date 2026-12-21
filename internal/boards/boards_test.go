@@ -134,8 +134,17 @@ func TestValidateTaskPolicy(t *testing.T) {
 		t.Fatal("file policy accepted")
 	}
 	task.InstanceEnabled = true
-	if err := validateTaskInput(task, module); err == nil {
-		t.Fatal("instance task accepted")
+	if err := validateTaskInput(task, module); err != nil {
+		t.Fatalf("FLAG with runtime rejected: %v", err)
+	}
+	extension := Task{
+		Type: TaskTypeExtension, Title: "Plugin task", Category: "web", Points: 10,
+		SubmissionMode: SubmissionModeText, SubmissionChecker: SubmissionCheckerPlugin,
+		InstanceEnabled: true, ExtensionKey: "plugin.example.extension",
+	}
+	if err := validateTaskInput(extension, Module{Type: ModuleTypeExtension, ExtensionKey: "plugin.example",
+		AllowedTaskTypes: []string{TaskTypeExtension}, Enabled: true}); err == nil {
+		t.Fatal("EXTENSION with runtime accepted")
 	}
 	if err := validateAcceptedAnswers([]string{" ", "x"}); err == nil {
 		t.Fatal("empty accepted answer accepted")

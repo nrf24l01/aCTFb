@@ -400,11 +400,11 @@ func (s *Service) publishBoard(ctx context.Context, principal authorization.Prin
 		switch task.Type {
 		case TaskTypeFlag:
 			if task.SubmissionMode != SubmissionModeText || task.SubmissionChecker != SubmissionCheckerAutomatic ||
-				task.InstanceEnabled || task.AcceptedAnswersCount == 0 {
+				task.AcceptedAnswersCount == 0 {
 				return nil, ErrBoardStateConflict
 			}
 		case TaskTypeManual:
-			if task.SubmissionMode == SubmissionModeNone || task.SubmissionChecker != SubmissionCheckerManual || task.InstanceEnabled {
+			if task.SubmissionMode == SubmissionModeNone || task.SubmissionChecker != SubmissionCheckerManual {
 				return nil, ErrBoardStateConflict
 			}
 		case TaskTypeExtension:
