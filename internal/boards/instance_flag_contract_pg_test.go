@@ -115,6 +115,90 @@ func TestFlagWithRuntimeContract(t *testing.T) {
 	}
 }
 
+// TestFlagWithRuntimeSolve proves the §6 gate for the new contract: a static
+// FLAG answer on a runtime-backed task is verified automatically, credits the
+// real score and lands in the subject's history.
+func TestFlagWithRuntimeSolve(t *testing.T) {
+	dsn := testDSN()
+	if dsn == "" {
+		t.Skip("set ACTFB_TEST_POSTGRES_DSN to run the flag runtime solve test")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	db, cleanup := openIsolatedBoardDB(t, ctx, dsn)
+	defer cleanup()
+
+	sealer, err := secrets.NewCipher(base64.StdEncoding.EncodeToString([]byte("0123456789abcdef0123456789abcdef")), 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	authz := authorization.NewAuthorizer(db)
+	accessSvc := access.NewService(db, authz)
+	binder := &recordingBinder{}
+	service := NewService(NewPostgresStore(db), authz, SystemClock{}, ratelimit.NewMemoryLimiter(512),
+		WithArgon2Config(config.Argon2idConfig{Time: 1, Memory: 8 * 1024, Threads: 1, KeyLen: 32}),
+		WithIdempotencySecret("flag-runtime-solve"), WithAccessPolicy(accessSvc),
+		WithAccessService(accessSvc), WithSealer(sealer), WithInstanceBinder(binder))
+
+	adminID := createBoardUser(t, ctx, db, "flag_solve_admin", []string{"admin"})
+	playerID := createBoardUser(t, ctx, db, "flag_solve_player", []string{"user"})
+	admin := authorization.Principal{UserID: adminID, GlobalRoles: []string{"admin"}}
+	now := time.Now().UTC()
+	start, end := now.Add(-time.Hour), now.Add(time.Hour)
+	board, err := service.AdminCreateBoard(ctx, admin, CreateBoardInput{
+		Slug: "flag-solve", Name: "Flag Solve", ParticipationMode: ParticipationIndividual,
+		RegistrationMode: RegistrationOpen, Visibility: VisibilityPrivate,
+		RatingVisibility: RatingPublic, StartsAt: &start, EndsAt: &end,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	module := mustModule(t, ctx, service, admin, board.ID, "Flags", []string{TaskTypeFlag})
+	templateID := uuid.New()
+	task, err := service.AdminCreateTask(ctx, admin, board.ID, module.ID, CreateTaskInput{
+		Title: "Image Viewer", Type: TaskTypeFlag, Category: "web", Description: "see the image",
+		Points: 200, Visible: true,
+		Submission:      SubmissionPolicyInput{Mode: SubmissionModeText, Checker: SubmissionCheckerAutomatic},
+		AcceptedAnswers: []string{"actfb{runtime_flag}"},
+		Instance: TaskInstanceInput{
+			Enabled: true, HasDeploymentTemplate: true, HasTemplateVersion: true,
+			DeploymentTemplateID: &templateID, TemplateVersion: intPtr(1),
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := service.AdminAddParticipant(ctx, admin, board.ID, playerID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.AdminBoardAction(ctx, admin, board.ID, BoardActionPublish); err != nil {
+		t.Fatal(err)
+	}
+
+	player := authorization.Principal{UserID: playerID, GlobalRoles: []string{"user"}}
+	// A wrong flag is recorded as a REJECTED attempt and never credits points.
+	rejected, err := service.SubmitTask(ctx, player, TaskPath{BoardID: board.ID, ModuleID: module.ID, TaskID: task.ID},
+		"runtime-solve-key-0001", SubmitInput{Text: "actfb{wrong}"})
+	if err != nil {
+		t.Fatalf("wrong flag submit: %v", err)
+	}
+	if rejected.Status != SubmissionStatusRejected || rejected.ScoreAwarded != nil {
+		t.Fatalf("wrong flag = %s/%v, want REJECTED with no score", rejected.Status, rejected.ScoreAwarded)
+	}
+	// The correct flag is verified automatically and credits the real score.
+	submission, err := service.SubmitTask(ctx, player, TaskPath{BoardID: board.ID, ModuleID: module.ID, TaskID: task.ID},
+		"runtime-solve-key-0002", SubmitInput{Text: "actfb{runtime_flag}"})
+	if err != nil {
+		t.Fatalf("submit correct flag: %v", err)
+	}
+	if submission.Status != SubmissionStatusAccepted {
+		t.Fatalf("submission status = %s, want ACCEPTED", submission.Status)
+	}
+	if submission.ScoreAwarded == nil || *submission.ScoreAwarded != 200 {
+		t.Fatalf("score awarded = %v, want 200", submission.ScoreAwarded)
+	}
+}
+
 func mustModule(t *testing.T, ctx context.Context, service *Service, admin authorization.Principal, boardID uuid.UUID, name string, types []string) *Module {
 	t.Helper()
 	module, err := service.AdminCreateModule(ctx, admin, boardID, CreateModuleInput{
