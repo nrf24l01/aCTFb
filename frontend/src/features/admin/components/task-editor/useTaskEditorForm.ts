@@ -28,12 +28,11 @@ import type {
 /**
  * Single source of truth for the task authoring form.
  *
- * Both surfaces render it: the legacy `TaskEditorDialog` (kept for entry-point
- * compatibility) and the dedicated `AdminTaskEditorPage`. The state, the
- * validation, the accepted-answer parsing and the request builders live here
- * exactly once, so a change to the wire contract cannot drift between them.
+ * The dedicated `AdminTaskEditorPage` renders it. The state, the validation,
+ * the accepted-answer parsing and the request builders live here exactly once,
+ * so a change to the wire contract cannot drift between admin surfaces.
  *
- * Invariants preserved from the dialog implementation:
+ * Invariants preserved from the original implementation:
  * - accepted answers are write-only: they are never pre-filled from a task and
  *   an empty field keeps the stored answers;
  * - the FLAG policy stays the backend default (mode/checker only);

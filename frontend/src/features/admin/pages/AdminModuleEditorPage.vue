@@ -29,8 +29,9 @@ import type { AdminBoard, AdminModule, Audience, BoardPermissionsResponse } from
  * is the only source of write authority.
  *
  * The form, its validation and the request payload come from the shared module
- * editor composable, so this page and `ModuleEditorDialog` cannot diverge.
- * Nothing is auto-saved, and a failure keeps the whole draft on screen.
+ * editor composable, so the admin surfaces cannot diverge in their wire
+ * contract. Nothing is auto-saved, and a failure keeps the whole draft on
+ * screen.
  */
 const route = useRoute()
 const router = useRouter()
@@ -86,12 +87,12 @@ async function load() {
     const [loadedBoard, loadedPermissions, modules] = await Promise.all([
       boardsApi.getAdminBoard(uuid),
       boardsApi.getMyPermissions(uuid),
-      moduleId ? loadAllAdminModules(uuid) : Promise.resolve<AdminModule[]>([]),
+      moduleId ? loadAllAdminModules(uuid) : Promise.resolve({ items: [], total: 0 }),
     ])
     if (token !== loadToken) return
     board.value = loadedBoard
     permissions.value = loadedPermissions
-    module.value = moduleId ? (modules.find((entry) => entry.uuid === moduleId) ?? null) : null
+    module.value = moduleId ? (modules.items.find((entry) => entry.uuid === moduleId) ?? null) : null
     try {
       const audiencePage = await audiencesApi.adminList(uuid, 100, 0)
       if (token !== loadToken) return

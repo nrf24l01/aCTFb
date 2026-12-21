@@ -9,12 +9,11 @@ import type { AdminModule, Audience, ModuleType, TaskType } from '@/shared/types
 /**
  * Single source of truth for the module settings form.
  *
- * Both surfaces render it: the `ModuleEditorDialog` (kept for entry-point
- * compatibility) and the dedicated `AdminModuleEditorPage`. The state, the
- * validation and the request builder live here exactly once, so the wire
- * contract cannot drift between them.
+ * The dedicated `AdminModuleEditorPage` renders it. The state, the validation
+ * and the request builder live here exactly once, so the wire contract cannot
+ * drift between admin surfaces.
  *
- * Invariants preserved from the dialog implementation:
+ * Invariants preserved from the original implementation:
  * - a module has one format, immutable after creation; an installed plugin
  *   format keeps exactly the task types its provider declared;
  * - a legacy mixed module is never resolved implicitly: an unrelated save

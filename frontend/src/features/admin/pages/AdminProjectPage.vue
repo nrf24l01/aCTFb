@@ -3,6 +3,7 @@ import { computed, defineAsyncComponent, onBeforeUnmount, ref, watch } from 'vue
 import { useRoute } from 'vue-router'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import ConfirmDialog from '@/components/layout/ConfirmDialog.vue'
 import EmptyState from '@/components/layout/EmptyState.vue'
 import ErrorAlert from '@/components/layout/ErrorAlert.vue'
 import LoadingState from '@/components/layout/LoadingState.vue'
@@ -11,6 +12,7 @@ import PageHeader from '@/components/layout/PageHeader.vue'
 import ImportDialog from '@/features/projects/components/ImportDialog.vue'
 import { projectsApi } from '@/features/projects/api'
 import { useSession } from '@/features/auth/session'
+import { useEditorPageGuard } from '@/features/admin/studio/useEditorPageGuard'
 import { formatDateTime } from '@/shared/lib/format'
 import type { Project, ProjectCommit, ProjectDraft, ProjectDraftPath, ProjectRelease } from '@/shared/types/api'
 
@@ -42,6 +44,10 @@ const tab = ref<'files' | 'history' | 'releases'>('files')
 const history = ref<ProjectCommit[]>([])
 const releases = ref<ProjectRelease[]>([])
 const tabLoading = ref(false)
+
+// Draft edits live only in memory until Save; leaving with unsaved edits asks
+// exactly like the studio authoring pages do.
+const guard = useEditorPageGuard(() => activeDirty.value, { identityParams: ['projectUuid'] })
 
 const files = computed<ProjectDraftPath[]>(() => draft.value?.paths ?? [])
 const binaryHints = /\.(png|jpe?g|gif|webp|ico|zip|tar|gz|tgz|pdf|woff2?|ttf|otf|so|dll|bin)$/i
@@ -193,6 +199,15 @@ void load()
 
 <template>
   <PageContainer>
+    <ConfirmDialog
+      :open="guard.discardOpen.value"
+      title="Discard unsaved changes?"
+      description="Your unsaved draft edits will be lost."
+      confirm-label="Discard changes"
+      destructive
+      @update:open="(open) => { if (!open) guard.keepEditing() }"
+      @confirm="guard.discardAndLeave"
+    />
     <LoadingState v-if="loading && !project" />
     <EmptyState
       v-else-if="!isStaff"
