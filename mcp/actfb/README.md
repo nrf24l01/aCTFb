@@ -9,6 +9,20 @@ OpenCode users get this automatically: the repo ships a project-level config
 resolves `ACTFB_TOKEN` or `ACTFB_USERNAME`/`ACTFB_PASSWORD` from the
 environment (optional file fallbacks, never committed secrets).
 
+## Credentials
+
+`ACTFB_TOKEN` is the intended credential for agents: an admin-created API
+token (created per user in the admin UI with scoped permission grants).
+`ACTFB_USERNAME`/`ACTFB_PASSWORD` remain supported for local bootstrap.
+
+## Task creation
+
+`actfb_task_create` creates all four task types: `FLAG` (requires
+`acceptedAnswers`), `MANUAL` (reviewer-checked, no flags), `INSTANCE`
+(template UUID + published version; requires `deployment_templates.use`),
+and `EXTENSION` (requires `extensionKey` and an installed provider —
+backend 422 findings surface verbatim).
+
 ```sh
 bun install
 ACTFB_BASE_URL=http://127.0.0.1:8080 \

@@ -303,48 +303,161 @@ export const tools: ToolSpec[] = [
     },
   },
   {
-    name: "actfb_task_instance_create",
+    name: "actfb_task_create",
     description:
-      "Create an INSTANCE task in a TASKS module, bound to an approved template version.",
+      "Create a task in a TASKS or EXTENSION module. type=FLAG requires acceptedAnswers; MANUAL is reviewer-checked with no flags; INSTANCE binds a deployment template + published version (requires deployment_templates.use); EXTENSION requires extensionKey and an installed provider (backend 422 findings surface verbatim).",
     schema: {
       type: "object",
-      required: ["board", "module", "template", "version"],
+      required: ["board", "module", "type", "title", "description"],
       properties: {
-        board: { type: "string" },
-        module: { type: "string" },
-        template: { type: "string" },
-        version: { type: "number" },
+        board: { type: "string", description: "board UUID" },
+        module: { type: "string", description: "module UUID" },
+        type: {
+          type: "string",
+          enum: ["FLAG", "MANUAL", "INSTANCE", "EXTENSION"],
+          description: "task type",
+        },
         title: { type: "string" },
-        points: { type: "number" },
+        description: { type: "string" },
+        category: { type: "string", description: "default general" },
+        points: { type: "number", description: "default 100" },
+        visible: { type: "boolean", description: "default true" },
+        acceptedAnswers: {
+          type: "array",
+          items: { type: "string" },
+          description: "FLAG only: required non-empty array of accepted answers",
+        },
+        checker: {
+          type: "string",
+          description: "FLAG checker override (default AUTOMATIC)",
+        },
+        extensionKey: {
+          type: "string",
+          description: "required for EXTENSION tasks; names the installed provider",
+        },
+        template: {
+          type: "string",
+          description: "INSTANCE deployment template UUID",
+        },
+        version: {
+          type: "number",
+          description: "INSTANCE published template version",
+        },
       },
       additionalProperties: false,
     },
     async run(client, input) {
       const i = asRecord(input)
+      const type = String(i.type ?? "")
+      if (!["FLAG", "MANUAL", "INSTANCE", "EXTENSION"].includes(type)) {
+        return text(
+          { error: "type must be one of FLAG, MANUAL, INSTANCE, EXTENSION" },
+          true,
+        )
+      }
+      const shared = {
+        title: i.title,
+        type,
+        category: i.category ?? "general",
+        description: i.description,
+        points: i.points ?? 100,
+        visible: i.visible ?? true,
+      }
+      const textPolicy = { required: true, minLength: 1, maxLength: 1000 }
+      let payload: Record<string, unknown>
+      switch (type) {
+        case "FLAG": {
+          const answers = i.acceptedAnswers
+          if (
+            !Array.isArray(answers) ||
+            answers.length === 0 ||
+            !answers.every((answer) => typeof answer === "string")
+          ) {
+            return text(
+              { error: "acceptedAnswers (non-empty array of strings) is required for FLAG tasks" },
+              true,
+            )
+          }
+          const rawChecker =
+            typeof i.checker === "string" && i.checker.length > 0
+              ? i.checker
+              : "AUTOMATIC"
+          // The wire enum is AUTOMATIC; accept the brief's "AUTO" alias too.
+          const checker = rawChecker.toUpperCase() === "AUTO" ? "AUTOMATIC" : rawChecker
+          payload = {
+            ...shared,
+            submission: { mode: "TEXT", checker, text: textPolicy },
+            acceptedAnswers: answers,
+            instance: { enabled: false },
+          }
+          break
+        }
+        case "MANUAL": {
+          payload = {
+            ...shared,
+            submission: { mode: "TEXT", checker: "MANUAL", text: textPolicy },
+            instance: { enabled: false },
+          }
+          // Leave absent normally; if supplied, the backend rejects it verbatim.
+          if (i.acceptedAnswers !== undefined) payload.acceptedAnswers = i.acceptedAnswers
+          break
+        }
+        case "INSTANCE": {
+          if (!i.template || i.version === undefined || i.version === null) {
+            return text(
+              {
+                error:
+                  "template (deployment template UUID) and version are required for INSTANCE tasks",
+              },
+              true,
+            )
+          }
+          payload = {
+            ...shared,
+            submission: { mode: "TEXT", checker: "MANUAL", text: textPolicy },
+            instance: {
+              enabled: true,
+              deploymentTemplateUuid: i.template,
+              templateVersion: i.version,
+            },
+          }
+          if (i.acceptedAnswers !== undefined) payload.acceptedAnswers = i.acceptedAnswers
+          break
+        }
+        case "EXTENSION": {
+          if (!i.extensionKey || typeof i.extensionKey !== "string") {
+            return text(
+              { error: "extensionKey is required for EXTENSION tasks" },
+              true,
+            )
+          }
+          const checker =
+            typeof i.checker === "string" && i.checker.length > 0
+              ? i.checker
+              : "PLUGIN"
+          payload = {
+            ...shared,
+            extensionKey: i.extensionKey,
+            submission: {
+              mode: "TEXT",
+              checker,
+              checkerKey: i.extensionKey,
+              text: textPolicy,
+            },
+            instance: { enabled: false },
+          }
+          // Leave absent normally; if supplied, the backend rejects it verbatim.
+          if (i.acceptedAnswers !== undefined) payload.acceptedAnswers = i.acceptedAnswers
+          break
+        }
+      }
       const created = await client.require(
         "POST",
         `/api/v2/admin/boards/${i.board}/modules/${i.module}/tasks`,
         201,
-        {
-          title: i.title ?? "Instance task",
-          type: "INSTANCE",
-          category: "instance",
-          description: "created via actfb MCP",
-          points: i.points ?? 10,
-          visible: true,
-          submission: {
-            mode: "TEXT",
-            checker: "MANUAL",
-            text: { required: true, minLength: 1, maxLength: 1000 },
-          },
-          instance: {
-            enabled: true,
-            deploymentTemplateUuid: i.template,
-            templateVersion: i.version,
-          },
-        },
+        payload,
       )
-      return ok({ taskUuid: created.body.uuid })
+      return ok({ taskUuid: created.body.uuid, type: created.body.type ?? type })
     },
   },
   {
