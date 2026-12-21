@@ -52,7 +52,23 @@ func newApiTokenTestEnv(t *testing.T) apiTokenTestEnv {
 	}
 }
 
-// (a) create returns the secret once and persists only SHA-256(secret).
+func apiTokenInnerSecret(t *testing.T, bearer string, wantID uuid.UUID) string {
+	t.Helper()
+	if !strings.HasPrefix(bearer, "actfb_") {
+		t.Fatalf("bearer token %q missing actfb_ prefix", bearer)
+	}
+	parts := strings.SplitN(strings.TrimPrefix(bearer, "actfb_"), "_", 2)
+	if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
+		t.Fatalf("bearer token %q is not actfb_<uuid>_<secret>", bearer)
+	}
+	if parts[0] != wantID.String() {
+		t.Fatalf("bearer token uuid segment = %q, want token id %s", parts[0], wantID)
+	}
+	return parts[1]
+}
+
+// (a) create returns the full actfb_ bearer secret once and persists only
+// SHA-256(inner secret), matching the users authenticator's parsing.
 func TestApiTokenCreateReturnsSecretOnceAndPersistsHash(t *testing.T) {
 	env := newApiTokenTestEnv(t)
 	ctx := context.Background()
@@ -88,27 +104,32 @@ func TestApiTokenCreateReturnsSecretOnceAndPersistsHash(t *testing.T) {
 	if created.Secret == "" {
 		t.Fatal("created secret is empty")
 	}
-	if len(created.Secret) != 43 {
-		t.Fatalf("secret length = %d, want 43 (base64url of 32 bytes)", len(created.Secret))
+	innerSecret := apiTokenInnerSecret(t, created.Secret, created.ID)
+	if len(innerSecret) != 43 {
+		t.Fatalf("inner secret length = %d, want 43 (base64url of 32 bytes)", len(innerSecret))
 	}
-	rawSecret, err := base64.RawURLEncoding.DecodeString(created.Secret)
+	rawSecret, err := base64.RawURLEncoding.DecodeString(innerSecret)
 	if err != nil {
-		t.Fatalf("secret is not base64url: %v", err)
+		t.Fatalf("inner secret is not base64url: %v", err)
 	}
 	if len(rawSecret) != 32 {
-		t.Fatalf("decoded secret length = %d, want 32", len(rawSecret))
+		t.Fatalf("decoded inner secret length = %d, want 32", len(rawSecret))
 	}
 
 	var storedHash []byte
 	if err := env.db.Pool.QueryRow(ctx, `SELECT secret_hash FROM api_tokens WHERE id = $1`, created.ID).Scan(&storedHash); err != nil {
 		t.Fatalf("load persisted secret hash: %v", err)
 	}
-	if bytes.Equal(storedHash, []byte(created.Secret)) {
-		t.Fatal("persisted secret_hash equals the plaintext secret")
+	if bytes.Equal(storedHash, []byte(created.Secret)) || bytes.Equal(storedHash, []byte(innerSecret)) {
+		t.Fatal("persisted secret_hash equals a plaintext secret")
 	}
-	wantHash := sha256.Sum256([]byte(created.Secret))
+	wantHash := sha256.Sum256([]byte(innerSecret))
+	fullBearerHash := sha256.Sum256([]byte(created.Secret))
+	if bytes.Equal(storedHash, fullBearerHash[:]) {
+		t.Fatal("persisted secret_hash hashes the full bearer token, want SHA-256(inner secret) only")
+	}
 	if !bytes.Equal(storedHash, wantHash[:]) {
-		t.Fatalf("persisted secret_hash = %x, want SHA-256(secret) = %x", storedHash, wantHash[:])
+		t.Fatalf("persisted secret_hash = %x, want SHA-256(inner secret) = %x", storedHash, wantHash[:])
 	}
 	if !bytes.Equal(created.SecretHash, wantHash[:]) {
 		t.Fatalf("returned SecretHash = %x, want %x", created.SecretHash, wantHash[:])
@@ -133,8 +154,9 @@ func TestApiTokenCreateReturnsSecretOnceAndPersistsHash(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create second api token: %v", err)
 	}
-	if second.Secret == created.Secret {
-		t.Fatal("two created tokens share the same secret")
+	secondInner := apiTokenInnerSecret(t, second.Secret, second.ID)
+	if secondInner == innerSecret {
+		t.Fatal("two created tokens share the same inner secret")
 	}
 }
 
@@ -343,6 +365,7 @@ func TestApiTokenAuditRowsExistAndNeverContainSecret(t *testing.T) {
 
 	seen := map[string]bool{}
 	secretHashHex := hex.EncodeToString(created.SecretHash)
+	innerSecret := apiTokenInnerSecret(t, created.Secret, created.ID)
 	for rows.Next() {
 		var action, resourceType, detailsText string
 		var actorUserID uuid.UUID
@@ -363,7 +386,7 @@ func TestApiTokenAuditRowsExistAndNeverContainSecret(t *testing.T) {
 		if !tokenID.Valid || uuid.UUID(tokenID.Bytes) != created.ID {
 			t.Fatalf("%s audit token_id = %v, want %s", action, tokenID, created.ID)
 		}
-		if strings.Contains(detailsText, created.Secret) {
+		if strings.Contains(detailsText, created.Secret) || strings.Contains(detailsText, innerSecret) {
 			t.Fatalf("%s audit details contain the plaintext secret: %s", action, detailsText)
 		}
 		if strings.Contains(strings.ToLower(detailsText), strings.ToLower(secretHashHex)) {

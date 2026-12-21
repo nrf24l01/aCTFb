@@ -216,7 +216,11 @@ func (s *ApiTokenService) CreateApiToken(
 		}
 		return nil, fmt.Errorf("access: api token audit failed; compensating revoke succeeded: %w", err)
 	}
-	return &CreatedApiToken{Token: token, Secret: secret}, nil
+	// The stored hash covers the inner base64url secret only; the returned
+	// string is the ready-to-use bearer actfb_<tokenID>_<secret> that the users
+	// authenticator parses and hashes as its secret segment.
+	fullSecret := "actfb_" + token.ID.String() + "_" + secret
+	return &CreatedApiToken{Token: token, Secret: fullSecret}, nil
 }
 
 // ListApiTokens lists every token for holderUserID in any state. The returned
