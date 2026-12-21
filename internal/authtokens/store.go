@@ -27,7 +27,8 @@ func NewTokenStore(db *postgres.DB) *TokenStore {
 // Create persists one token row. The caller must supply a non-nil ID; a zero
 // CreatedAt is filled with the database clock and nil Grants is stored as an
 // empty JSON array. A live token with the same (user_id, name) is rejected
-// with ErrTokenNameExists.
+// with ErrTokenNameExists; an expired predecessor is retired so its name can
+// be reused (migration 040).
 func (s *TokenStore) Create(ctx context.Context, t Token) error {
 	if t.ID == uuid.Nil {
 		return ErrTokenIDRequired

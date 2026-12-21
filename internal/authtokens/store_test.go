@@ -347,6 +347,47 @@ func TestTokenStoreUniqueLiveNameIndex(t *testing.T) {
 	}
 }
 
+func TestTokenStoreExpiredTokenFreesName(t *testing.T) {
+	db := newTestDB(t)
+	admin := insertUser(t, db, "admin")
+	user := insertUser(t, db, "holder")
+	store := NewTokenStore(db)
+	ctx := context.Background()
+
+	past := time.Now().UTC().Add(-time.Minute)
+	expired := testToken(user, admin, "reusable-agent", []TokenGrant{{Permission: "board.read"}})
+	expired.ExpiresAt = &past
+	if err := store.Create(ctx, expired); err != nil {
+		t.Fatalf("create expired token: %v", err)
+	}
+
+	reused := testToken(user, admin, "reusable-agent", []TokenGrant{{Permission: "board.read"}})
+	future := time.Now().UTC().Add(time.Hour)
+	reused.ExpiresAt = &future
+	if err := store.Create(ctx, reused); err != nil {
+		t.Fatalf("reuse name after expiry: %v", err)
+	}
+
+	listed, err := store.ListForUser(ctx, user)
+	if err != nil {
+		t.Fatalf("list tokens: %v", err)
+	}
+	if len(listed) != 2 {
+		t.Fatalf("listed tokens after expiry reuse = %d, want 2", len(listed))
+	}
+	for _, token := range listed {
+		if token.ID == expired.ID && token.RevokedAt == nil {
+			t.Fatalf("expired predecessor %s was not retired when its name was reused", token.ID)
+		}
+		if token.ID == reused.ID && token.RevokedAt != nil {
+			t.Fatalf("new live token %s unexpectedly revoked", token.ID)
+		}
+	}
+	if _, err := store.FindLiveByTokenID(ctx, reused.ID); err != nil {
+		t.Fatalf("reused token not live: %v", err)
+	}
+}
+
 func TestTokenStoreCreateRequiresID(t *testing.T) {
 	db := newTestDB(t)
 	admin := insertUser(t, db, "admin")
