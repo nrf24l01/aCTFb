@@ -525,6 +525,16 @@ func TestApiTokenCreateValidationBeforeWrite(t *testing.T) {
 			wantErr: ErrApiTokenGrantInvalid,
 		},
 		{
+			name: "past expiry",
+			input: CreateApiTokenInput{
+				HolderUserID: env.fixture.User1,
+				Name:         "past-expiry",
+				Grants:       []authtokens.TokenGrant{validBoardRead},
+				ExpiresAt:    timePtr(time.Now().UTC().Add(-time.Minute)),
+			},
+			wantErr: ErrApiTokenExpiresAtInvalid,
+		},
+		{
 			name: "global permission with board scope",
 			input: CreateApiTokenInput{
 				HolderUserID: env.fixture.User1,
@@ -613,7 +623,9 @@ func TestApiTokenCreateCompensatesAuditFailure(t *testing.T) {
 	}
 }
 
-func TestApiTokenCreateAuditFailureSurfacesCompensationFailure(t *testing.T) {
+func timePtr(value time.Time) *time.Time { return &value }
+
+func TestApiTokenCreateCompensatesAuditFailureEvenWithCancelledRequestContext(t *testing.T) {
 	env := newApiTokenTestEnv(t)
 	baseCtx := context.Background()
 	ctx, cancel := context.WithCancel(baseCtx)
@@ -629,30 +641,34 @@ func TestApiTokenCreateAuditFailureSurfacesCompensationFailure(t *testing.T) {
 
 	created, err := svc.CreateApiToken(ctx, admin, CreateApiTokenInput{
 		HolderUserID: env.fixture.User1,
-		Name:         "compensation-failed-agent",
+		Name:         "compensation-cancelled-agent",
 		Grants:       []authtokens.TokenGrant{{Permission: string(authorization.PermissionBoardRead), BoardID: &boardID}},
 	})
 	if err == nil {
-		t.Fatal("create with failing audit and cancelled compensation context succeeded, want error")
+		t.Fatal("create with audit failure and cancelled request context succeeded, want error")
 	}
 	if created != nil {
-		t.Fatalf("create with failing audit returned token %+v, want nil", created)
+		t.Fatalf("create with audit failure returned token %+v, want nil", created)
 	}
 	if !errors.Is(err, injected) {
 		t.Fatalf("create error = %v, want wrapped injected audit failure", err)
 	}
-	if !strings.Contains(err.Error(), "compensating revoke failed") {
-		t.Fatalf("create error = %q, want it to report the failed compensating revoke", err.Error())
+	if !strings.Contains(err.Error(), "compensating revoke succeeded") {
+		t.Fatalf("create error = %q, want compensating revoke to succeed despite cancelled request context", err.Error())
 	}
 
+	var tokenID uuid.UUID
 	var revoked bool
 	if err := env.db.Pool.QueryRow(baseCtx, `
-		SELECT revoked_at IS NOT NULL FROM api_tokens WHERE name = $1
-	`, "compensation-failed-agent").Scan(&revoked); err != nil {
-		t.Fatalf("load uncompensated token row: %v", err)
+		SELECT id, revoked_at IS NOT NULL FROM api_tokens WHERE name = $1
+	`, "compensation-cancelled-agent").Scan(&tokenID, &revoked); err != nil {
+		t.Fatalf("load compensated token row: %v", err)
 	}
-	if revoked {
-		t.Fatal("token row was revoked despite the cancelled compensation context")
+	if !revoked {
+		t.Fatal("token row persisted without audit was not compensated via revoke")
+	}
+	if _, err := env.tokens.FindLiveByTokenID(baseCtx, tokenID); !errors.Is(err, authtokens.ErrTokenNotFound) {
+		t.Fatalf("find compensated token = %v, want authtokens.ErrTokenNotFound", err)
 	}
 }
 

@@ -693,23 +693,24 @@ func (h *Handler) ListPermissions(c *echo.Context) error {
 	if err := h.apiTokens.RequireManage(c.Request().Context(), principal); err != nil {
 		return h.writeServiceError(c, err)
 	}
+	if h.permissions == nil {
+		return h.writeServiceError(c, access.ErrNoAuthorizer)
+	}
 	response := permissionCatalogResponse{Items: make([]permissionCatalogEntryResponse, 0, len(authorization.AllPermissions))}
-	if h.permissions != nil {
-		for _, definition := range h.permissions.List() {
-			if definition.Source != "core" {
-				continue
-			}
-			scopes := make([]string, 0, len(definition.Scopes))
-			for _, scope := range definition.Scopes {
-				scopes = append(scopes, string(scope))
-			}
-			response.Items = append(response.Items, permissionCatalogEntryResponse{
-				Permission:  string(definition.Permission),
-				Scopes:      scopes,
-				Source:      definition.Source,
-				Description: definition.Description,
-			})
+	for _, definition := range h.permissions.List() {
+		if definition.Source != "core" {
+			continue
 		}
+		scopes := make([]string, 0, len(definition.Scopes))
+		for _, scope := range definition.Scopes {
+			scopes = append(scopes, string(scope))
+		}
+		response.Items = append(response.Items, permissionCatalogEntryResponse{
+			Permission:  string(definition.Permission),
+			Scopes:      scopes,
+			Source:      definition.Source,
+			Description: definition.Description,
+		})
 	}
 	return c.JSON(http.StatusOK, response)
 }

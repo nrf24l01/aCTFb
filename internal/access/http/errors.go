@@ -168,6 +168,9 @@ func (h *Handler) writeServiceError(c *echo.Context, err error) error {
 		return writeProblem(c, http.StatusUnauthorized, errorCodeUnauthorized, "Authentication required or credentials invalid")
 	case stderrors.Is(err, access.ErrForbidden), stderrors.Is(err, authorization.ErrForbidden):
 		return writeProblem(c, http.StatusForbidden, errorCodeForbidden, "Forbidden")
+	case stderrors.Is(err, access.ErrNoDatabase), stderrors.Is(err, access.ErrNoAuthorizer),
+		stderrors.Is(err, authorization.ErrNoDatabase), stderrors.Is(err, authorization.ErrNoAuthorizer):
+		return writeProblem(c, http.StatusInternalServerError, errorCodeInternalError, "Internal server error")
 	case stderrors.Is(err, access.ErrBoardNotFound), stderrors.Is(err, authorization.ErrBoardNotFound):
 		return writeProblem(c, http.StatusNotFound, errorCodeBoardNotFound, "Board not found")
 	case stderrors.Is(err, access.ErrModuleNotFound), stderrors.Is(err, authorization.ErrModuleNotFound):
@@ -212,6 +215,8 @@ func (h *Handler) writeServiceError(c *echo.Context, err error) error {
 		return validationProblem("body", "Invalid value", "INVALID_VALUE").write(c)
 	case stderrors.Is(err, access.ErrApiTokenNameRequired):
 		return validationProblem("name", "name is required", "INVALID_VALUE").write(c)
+	case stderrors.Is(err, access.ErrApiTokenExpiresAtInvalid):
+		return validationProblem("expiresAt", "expiresAt must be in the future", "INVALID_VALUE").write(c)
 	case stderrors.Is(err, access.ErrApiTokenGrantInvalid):
 		return writeProblem(c, http.StatusUnprocessableEntity, errorCodeTokenGrantInvalid, "API token grant is invalid")
 	case stderrors.Is(err, access.ErrApiTokenGrantNotAllowed):

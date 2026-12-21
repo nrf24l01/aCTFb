@@ -31,8 +31,9 @@ var (
 	ErrInvalidSubject         = errors.New("access: invalid audience subject")
 	ErrPublicBoardGroups      = errors.New("access: public boards cannot have access groups")
 
-	ErrApiTokenNameRequired    = errors.New("access: api token name is required")
-	ErrApiTokenGrantInvalid    = errors.New("access: api token grant is invalid")
-	ErrApiTokenGrantNotAllowed = errors.New("access: api token grant is not allowed")
-	ErrApiTokenNotFound        = errors.New("access: api token not found")
+	ErrApiTokenNameRequired     = errors.New("access: api token name is required")
+	ErrApiTokenExpiresAtInvalid = errors.New("access: api token expiry must be in the future")
+	ErrApiTokenGrantInvalid     = errors.New("access: api token grant is invalid")
+	ErrApiTokenGrantNotAllowed  = errors.New("access: api token grant is not allowed")
+	ErrApiTokenNotFound         = errors.New("access: api token not found")
 )

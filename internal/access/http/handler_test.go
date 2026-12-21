@@ -29,6 +29,8 @@ func TestAccessHTTPErrorMapping(t *testing.T) {
 		{access.ErrEmailExists, http.StatusConflict, "EMAIL_ALREADY_EXISTS"},
 		{access.ErrUserNotFound, http.StatusNotFound, "USER_NOT_FOUND"},
 		{access.ErrLastAdmin, http.StatusConflict, "ACTION_NOT_SUPPORTED"},
+		{access.ErrNoDatabase, http.StatusInternalServerError, "INTERNAL_ERROR"},
+		{access.ErrNoAuthorizer, http.StatusInternalServerError, "INTERNAL_ERROR"},
 		{access.ErrInvalidRole, http.StatusUnprocessableEntity, "VALIDATION_FAILED"},
 		{access.ErrPublicBoardGroups, http.StatusUnprocessableEntity, "VALIDATION_FAILED"},
 		{authorization.ErrBoardNotFound, http.StatusNotFound, "BOARD_NOT_FOUND"},

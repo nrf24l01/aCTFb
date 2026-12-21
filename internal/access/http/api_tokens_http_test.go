@@ -397,6 +397,18 @@ func TestApiTokenHTTPValidationAndConflictErrors(t *testing.T) {
 		t.Fatalf("empty-grants validation body = %s, want field grants INVALID_VALUE", string(noGrants))
 	}
 
+	pastExpiry := doAPIHTTPRequest(t, f.router, http.MethodPost, holderPath, "admin-token", map[string]any{
+		"name": "past-expiry",
+		"grants": []map[string]any{{
+			"permission": string(authorization.PermissionBoardCreate),
+		}},
+		"expiresAt": "2020-01-01T00:00:00Z",
+	}, http.StatusUnprocessableEntity)
+	assertAPIErrorCode(t, pastExpiry, "VALIDATION_FAILED")
+	if !strings.Contains(string(pastExpiry), `"field":"expiresAt"`) || !strings.Contains(string(pastExpiry), `"code":"INVALID_VALUE"`) {
+		t.Fatalf("past-expiry validation body = %s, want field expiresAt INVALID_VALUE", string(pastExpiry))
+	}
+
 	unknownGrant := doAPIHTTPRequest(t, f.router, http.MethodPost, holderPath, "admin-token", map[string]any{
 		"name": "bad-grant",
 		"grants": []map[string]any{{
@@ -542,6 +554,28 @@ func TestApiTokenHTTPGrantNotAllowedMapsTo403(t *testing.T) {
 	assertAPIErrorCode(t, raw, "TOKEN_GRANT_NOT_ALLOWED")
 }
 
+func TestApiTokenHTTPCatalogNilRegistryReturnsError(t *testing.T) {
+	f := newApiTokenHTTPFixture(t)
+	authorizer := authorization.NewAuthorizer(f.db, authorization.WithPermissionRegistry(f.registry))
+	authenticator := apiTokenHTTPAuthenticator{"admin-token": f.admin}
+
+	t.Run("service without registry", func(t *testing.T) {
+		router := echo.New()
+		apiTokens := access.NewApiTokenService(f.db, authtokens.NewTokenStore(f.db), nil, authorizer)
+		NewHandler(access.NewService(f.db, authorizer), apiTokens, f.registry, authenticator).RegisterRoutes(router)
+		raw := doAPIHTTPRequest(t, router, http.MethodGet, "/api/v2/admin/permissions", "admin-token", nil, http.StatusInternalServerError)
+		assertAPIErrorCode(t, raw, "INTERNAL_ERROR")
+	})
+
+	t.Run("handler without registry", func(t *testing.T) {
+		router := echo.New()
+		apiTokens := access.NewApiTokenService(f.db, authtokens.NewTokenStore(f.db), f.registry, authorizer)
+		NewHandler(access.NewService(f.db, authorizer), apiTokens, nil, authenticator).RegisterRoutes(router)
+		raw := doAPIHTTPRequest(t, router, http.MethodGet, "/api/v2/admin/permissions", "admin-token", nil, http.StatusInternalServerError)
+		assertAPIErrorCode(t, raw, "INTERNAL_ERROR")
+	})
+}
+
 func TestApiTokenHTTPErrorMapping(t *testing.T) {
 	cases := []struct {
 		err    error
@@ -549,6 +583,7 @@ func TestApiTokenHTTPErrorMapping(t *testing.T) {
 		code   string
 	}{
 		{access.ErrApiTokenNameRequired, http.StatusUnprocessableEntity, "VALIDATION_FAILED"},
+		{access.ErrApiTokenExpiresAtInvalid, http.StatusUnprocessableEntity, "VALIDATION_FAILED"},
 		{access.ErrApiTokenGrantInvalid, http.StatusUnprocessableEntity, "TOKEN_GRANT_INVALID"},
 		{access.ErrApiTokenGrantNotAllowed, http.StatusForbidden, "TOKEN_GRANT_NOT_ALLOWED"},
 		{access.ErrApiTokenNotFound, http.StatusNotFound, "TOKEN_NOT_FOUND"},

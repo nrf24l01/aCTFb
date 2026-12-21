@@ -20,14 +20,15 @@ import (
 )
 
 const (
-	apiTokenAuditActionCreate = "api_token.create"
-	apiTokenAuditActionRevoke = "api_token.revoke"
-	apiTokenAuditResourceType = "api_token"
-	apiTokenSecretSize        = 32
-	apiTokenNameMaxLength     = 128
-	apiTokenMinGrants         = 1
-	apiTokenMaxGrants         = 64
-	apiTokenGrantSourceCore   = "core"
+	apiTokenAuditActionCreate   = "api_token.create"
+	apiTokenAuditActionRevoke   = "api_token.revoke"
+	apiTokenAuditResourceType   = "api_token"
+	apiTokenSecretSize          = 32
+	apiTokenNameMaxLength       = 128
+	apiTokenMinGrants           = 1
+	apiTokenMaxGrants           = 64
+	apiTokenGrantSourceCore     = "core"
+	apiTokenCompensationTimeout = 5 * time.Second
 )
 
 // CreateApiTokenInput is the admin request to mint an API token for a holder.
@@ -144,6 +145,9 @@ func (s *ApiTokenService) CreateApiToken(
 	if len(name) > apiTokenNameMaxLength {
 		return nil, ErrInvalidInput
 	}
+	if in.ExpiresAt != nil && !in.ExpiresAt.After(time.Now()) {
+		return nil, ErrApiTokenExpiresAtInvalid
+	}
 	if len(in.Grants) < apiTokenMinGrants || len(in.Grants) > apiTokenMaxGrants {
 		return nil, ErrApiTokenGrantInvalid
 	}
@@ -211,7 +215,9 @@ func (s *ApiTokenService) CreateApiToken(
 	// delegated credential exists without its audit row. Details never include
 	// the secret or its hash.
 	if err := s.writeAudit(ctx, actor.UserID, apiTokenAuditActionCreate, token); err != nil {
-		if compensateErr := s.tokens.Revoke(ctx, token.ID); compensateErr != nil {
+		compensateCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), apiTokenCompensationTimeout)
+		defer cancel()
+		if compensateErr := s.tokens.Revoke(compensateCtx, token.ID); compensateErr != nil {
 			return nil, fmt.Errorf("access: api token audit failed: %w; compensating revoke failed: %w", err, compensateErr)
 		}
 		return nil, fmt.Errorf("access: api token audit failed; compensating revoke succeeded: %w", err)
