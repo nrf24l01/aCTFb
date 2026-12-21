@@ -2076,6 +2076,15 @@ Subagent review of admin + boards frontend; claims re-verified against the worki
   the unit-tested resolveInitialLocale (navigator.languages) — live browser check used the
   saved-choice path.
 
+### Instance-task normalization follow-up (2026-12-21, 0d41191)
+- [x] Legacy INSTANCE tasks are now updated everywhere: participant view uses the §1 target
+  table ordering in one reading column (condition → instance panel → report form → review
+  history; the two-column workspace/aside is gone); Studio no longer offers INSTANCE as an
+  answer type — a legacy INSTANCE loads normalized as Answer=MANUAL + Environment on, and
+  saving converts deliberately through the conversion confirmation; the server admits MANUAL
+  tasks in modules that allow INSTANCE (normalized legacy modules). No mass rewrite of
+  published tasks. Tests added; deployed to actfb-prod.
+
 ### Environmental / owner-gated (unchanged)
 - [ ] Proxmox pair (A10/A18) — BLOCKED on owner host.
 - [ ] GHCR release images, browser captures/WCAG audit — owner/CI.
