@@ -18,12 +18,11 @@ import type {
 /**
  * Single source of truth for the board settings form.
  *
- * Both surfaces render it: the `BoardSettingsDialog` (kept for entry-point
- * compatibility) and the dedicated `AdminBoardEditorPage`. The state, the
- * validation and the request builder live here exactly once, so the wire
- * contract cannot drift between them.
+ * The dedicated `AdminBoardEditorPage` renders it. The state, the validation
+ * and the request builder live here exactly once, so the wire contract cannot
+ * drift between admin surfaces.
  *
- * Invariants preserved from the dialog implementation:
+ * Invariants preserved from the original implementation:
  * - a LEGACY board has no canonical mode, so a metadata-only save never sends
  *   one and cannot silently replace its gates;
  * - replacing a live gate set needs an explicit acknowledgement;

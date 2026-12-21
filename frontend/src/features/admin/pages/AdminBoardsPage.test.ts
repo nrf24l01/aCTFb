@@ -6,7 +6,6 @@ import { boardsApi } from '@/features/boards/api/boards'
 vi.mock('vue-router', () => ({ useRoute: () => ({ query: {} }) }))
 vi.mock('@/features/auth/session', () => ({ useSession: () => ({ state: { status: 'authenticated', user: { uuid: 'admin', roles: ['admin'] } } }) }))
 vi.mock('@/features/boards/api/boards', () => ({ boardsApi: { listAdminBoards: vi.fn() } }))
-vi.mock('@/features/admin/components/BoardSettingsDialog.vue', () => ({ default: { template: '<div />' } }))
 
 beforeEach(() => {
   vi.mocked(boardsApi.listAdminBoards).mockResolvedValue({ items: [], total: 0, limit: 50, offset: 0 })

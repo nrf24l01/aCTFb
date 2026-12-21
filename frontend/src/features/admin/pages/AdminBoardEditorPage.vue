@@ -24,8 +24,8 @@ import type { AdminBoard, BoardPermissionsResponse } from '@/shared/types/api'
  * Editing `/admin/boards/:boardUuid/settings` loads the real board and the live
  * scoped permissions; creating `/admin/boards/new` stays a global-admin action,
  * exactly like the board list's Create board dialog. The form, its validation
- * and the request payload come from the shared board editor composable, so this
- * page and `BoardSettingsDialog` cannot diverge.
+ * and the request payload come from the shared board editor composable, so the
+ * admin surfaces cannot diverge in their wire contract.
  *
  * Nothing is auto-saved: only an explicit submit writes, and a failure keeps
  * the whole draft on screen.

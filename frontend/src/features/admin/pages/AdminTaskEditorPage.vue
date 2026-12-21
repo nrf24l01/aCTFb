@@ -19,6 +19,7 @@ import TaskEditorAnswerFields from '@/features/admin/components/task-editor/Task
 import TaskEditorRuntimeFields from '@/features/admin/components/task-editor/TaskEditorRuntimeFields.vue'
 import { useTaskEditorForm } from '@/features/admin/components/task-editor/useTaskEditorForm'
 import { useEditorPageGuard } from '@/features/admin/studio/useEditorPageGuard'
+import { loadAllAdminModules } from '@/features/admin/studio/loadAllAdminModules'
 import { boardsApi } from '@/features/boards/api/boards'
 import { hasModulePermission } from '@/features/boards/permissions'
 import type {
@@ -26,7 +27,6 @@ import type {
   AdminModule,
   AdminTask,
   BoardPermissionsResponse,
-  Page,
 } from '@/shared/types/api'
 
 /**
@@ -93,24 +93,6 @@ const tabs = computed(() =>
   ],
 )
 
-/**
- * Reads every admin module page so a module on a later page still resolves its
- * persisted policy. The list endpoint is paginated; no single-module admin read
- * is invented.
- */
-async function loadAllModules(uuid: string): Promise<AdminModule[]> {
-  const items: AdminModule[] = []
-  const limit = 100
-  let offset = 0
-  for (let pageIndex = 0; pageIndex < 50; pageIndex += 1) {
-    const page: Page<AdminModule> = await boardsApi.listAdminModules(uuid, { limit, offset })
-    items.push(...page.items)
-    offset += page.items.length
-    if (page.items.length === 0 || offset >= page.total) break
-  }
-  return items
-}
-
 let loadToken = 0
 
 async function load() {
@@ -131,9 +113,9 @@ async function load() {
     const [loadedBoard, loadedPermissions, modules] = await Promise.all([
       boardsApi.getAdminBoard(uuid),
       boardsApi.getMyPermissions(uuid),
-      loadAllModules(uuid),
+      loadAllAdminModules(uuid),
     ])
-    const found = modules.find((entry) => entry.uuid === moduleId) ?? null
+    const found = modules.items.find((entry) => entry.uuid === moduleId) ?? null
     const task = taskId ? await boardsApi.getAdminTask(uuid, moduleId, taskId) : null
     if (token !== loadToken) return
     board.value = loadedBoard

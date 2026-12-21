@@ -16,6 +16,7 @@ import ReviewSubmissionsPanel from '@/features/boards/components/ReviewSubmissio
 import StatusPill from '@/components/layout/StatusPill.vue'
 import AdminModuleSection from '@/features/admin/components/AdminModuleSection.vue'
 import { boardsApi } from '@/features/boards/api/boards'
+import { loadAllAdminModules } from '@/features/admin/studio/loadAllAdminModules'
 import { moduleFormatLabel } from '@/features/boards/format'
 import {
   canCreateModule,
@@ -182,19 +183,15 @@ async function load(mode: 'initial' | 'refresh' = 'initial') {
       boardsApi.listAdminModules(uuid, { limit: 100 }),
     ])
     if (token !== loadToken) return
-    const allModules = [...modulePage.items]
-    let offset = modulePage.items.length
-    let moduleTotal = modulePage.total
-    while (offset < moduleTotal) {
-      const next = await boardsApi.listAdminModules(uuid, { limit: 100, offset })
-      if (token !== loadToken) return
-      if (!next.items.length) throw new Error('Could not load the remaining modules. Try again.')
-      allModules.push(...next.items)
-      offset += next.items.length
-      moduleTotal = next.total
+    // Page one was fetched beside the board; the shared helper walks the rest.
+    // A walk cut short (broken pagination) is surfaced, never rendered silently.
+    const moduleWalk = await loadAllAdminModules(uuid, { resume: modulePage })
+    if (token !== loadToken) return
+    if (moduleWalk.items.length < moduleWalk.total) {
+      throw new Error('Could not load the remaining modules. Try again.')
     }
     board.value = loadedBoard
-    modules.value = allModules
+    modules.value = moduleWalk.items
     permissionsError.value = null
     try {
       const loaded = await boardsApi.getMyPermissions(uuid)
