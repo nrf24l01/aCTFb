@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { ChevronDownIcon, CircleCheckIcon, DropletIcon, FlagIcon, LockIcon } from '@lucide/vue'
+import { ChevronDownIcon, CircleCheckIcon, FlagIcon, LockIcon } from '@lucide/vue'
 import ErrorAlert from '@/components/layout/ErrorAlert.vue'
+import SolveResult from '@/features/boards/components/challenge/SolveResult.vue'
 import { boardsApi } from '@/features/boards/api/boards'
 import { createIdempotencyKey } from '@/shared/api/idempotency'
 import { isApiError, isNetworkError } from '@/shared/api/errors'
@@ -266,24 +267,24 @@ async function retry() {
       This task is not available for submission right now.
     </p>
 
-    <!-- Inline verdict immediately below the composer. -->
+    <!-- §7: a fresh acceptance replaces the composer with one persistent
+         result strip (real delta, First Blood once within the strip); the
+         strip animates only for the submitting tab's fresh verdict — a
+         reopen or reconciliation shows it static. -->
+    <SolveResult
+      v-if="verdict?.status === 'ACCEPTED'"
+      :points="verdict.scoreAwarded"
+      :first-blood="verdict.firstBlood === true"
+    />
+    <!-- Rejected verdicts keep the one inline outcome line. -->
     <div
-      v-if="outcome && !networkFailure"
+      v-else-if="outcome && !networkFailure"
       data-slot="dock-verdict"
       class="dock-verdict"
       :class="outcomeTone"
       role="status"
     >
-      <CircleCheckIcon v-if="verdict?.status === 'ACCEPTED'" aria-hidden="true" class="size-4 shrink-0" />
       <span>{{ outcome }}</span>
-      <span
-        v-if="verdict?.status === 'ACCEPTED' && verdict?.firstBlood"
-        data-slot="dock-first-blood"
-        class="dock-first-blood"
-      >
-        <DropletIcon aria-hidden="true" class="size-3.5 shrink-0" />
-        First blood
-      </span>
     </div>
     <!-- Server failure: exactly one inline failure surface. -->
     <ErrorAlert v-if="serverError" :error="serverError" title="Submission failed" />

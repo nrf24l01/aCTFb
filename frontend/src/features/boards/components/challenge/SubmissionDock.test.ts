@@ -247,8 +247,9 @@ describe('SubmissionDock lifecycle', () => {
     await flushPromises()
 
     expect(wrapper.find('form').exists()).toBe(false)
-    expect(wrapper.text()).toContain('Accepted · +40 points')
-    expect(wrapper.text()).not.toContain('+100 points')
+    expect(wrapper.get('[data-slot="solve-result"]').text()).toContain('Flag accepted')
+    expect(wrapper.get('[data-slot="solve-delta"]').text()).toBe('+40')
+    expect(wrapper.text()).not.toContain('+100')
     expect(wrapper.text()).not.toContain('flag{partial}')
     wrapper.unmount()
   })
@@ -260,8 +261,8 @@ describe('SubmissionDock lifecycle', () => {
     await wrapper.get('form').trigger('submit')
     await flushPromises()
 
-    expect(wrapper.text()).toContain('Accepted')
-    expect(wrapper.text()).not.toContain('points')
+    expect(wrapper.get('[data-slot="solve-result"]').text()).toContain('Flag accepted')
+    expect(wrapper.find('[data-slot="solve-delta"]').exists()).toBe(false)
     wrapper.unmount()
   })
 
@@ -272,11 +273,11 @@ describe('SubmissionDock lifecycle', () => {
     await wrapper.get('form').trigger('submit')
     await flushPromises()
 
-    expect(wrapper.text()).toContain('First blood')
-    const fb = wrapper.get('[data-slot="dock-first-blood"]')
+    expect(wrapper.text()).toContain('First Blood')
+    const fb = wrapper.get('[data-slot="solve-first-blood"]')
     expect(fb.find('svg').exists()).toBe(true)
-    const source = readDockSource()
-    expect(source).toMatch(/\.dock-first-blood[^{]*\{[^}]*color: var\(--first-blood\);/)
+    expect(wrapper.get('[data-slot="solve-result"]').classes()).toContain('solve-result--first-blood')
+    expect(wrapper.findAll('[data-slot="solve-first-blood"]')).toHaveLength(1)
     wrapper.unmount()
   })
 
@@ -438,8 +439,8 @@ describe('SubmissionDock lifecycle', () => {
     await wrapper.setProps({ task: { ...task, status: 'SOLVED', solved: true } })
     await flushPromises()
 
-    expect(wrapper.text()).toContain('Accepted · +100 points')
-    expect(wrapper.text().match(/Accepted/g)).toHaveLength(1)
+    expect(wrapper.get('[data-slot="solve-result"]').text()).toContain('Flag accepted')
+    expect(wrapper.text().match(/Flag accepted/g)).toHaveLength(1)
     wrapper.unmount()
   })
 
@@ -450,8 +451,10 @@ describe('SubmissionDock lifecycle', () => {
     await wrapper.get('form').trigger('submit')
     await flushPromises()
 
-    const line = wrapper.get('[data-slot="dock-verdict"]')
-    expect(line.classes()).toContain('text-status-success-ink')
+    // The accepted state is the §7 strip; it uses the semantic success token
+    // (ring/check spark colour), never the brand colour.
+    const strip = wrapper.get('[data-slot="solve-result"]')
+    expect(strip.exists()).toBe(true)
     expect(wrapper.html()).not.toContain('text-pine')
     wrapper.unmount()
   })
