@@ -305,7 +305,7 @@ export const tools: ToolSpec[] = [
   {
     name: "actfb_task_create",
     description:
-      "Create a task in a TASKS or EXTENSION module. type=FLAG requires acceptedAnswers; MANUAL is reviewer-checked with no flags; INSTANCE binds a deployment template + published version (requires deployment_templates.use); EXTENSION requires extensionKey and an installed provider (backend 422 findings surface verbatim).",
+      "Create a task in a TASKS or EXTENSION module. type=FLAG requires acceptedAnswers; MANUAL is reviewer-checked with no flags; INSTANCE binds a deployment template + published version (requires deployment_templates.use); EXTENSION requires extensionKey and checkerKey (checkerKey defaults to extensionKey) plus an installed provider (backend 422 findings surface verbatim).",
     schema: {
       type: "object",
       required: ["board", "module", "type", "title", "description"],
@@ -334,6 +334,11 @@ export const tools: ToolSpec[] = [
         extensionKey: {
           type: "string",
           description: "required for EXTENSION tasks; names the installed provider",
+        },
+        checkerKey: {
+          type: "string",
+          minLength: 1,
+          description: "Checker key of the installed extension provider; defaults to extensionKey",
         },
         template: {
           type: "string",
@@ -441,7 +446,7 @@ export const tools: ToolSpec[] = [
             submission: {
               mode: "TEXT",
               checker,
-              checkerKey: i.extensionKey,
+              checkerKey: i.checkerKey ?? i.extensionKey,
               text: textPolicy,
             },
             instance: { enabled: false },
@@ -449,6 +454,12 @@ export const tools: ToolSpec[] = [
           // Leave absent normally; if supplied, the backend rejects it verbatim.
           if (i.acceptedAnswers !== undefined) payload.acceptedAnswers = i.acceptedAnswers
           break
+        }
+        default: {
+          return text(
+            { error: "unsupported task type; use FLAG, MANUAL, INSTANCE or EXTENSION" },
+            true,
+          )
         }
       }
       const created = await client.require(

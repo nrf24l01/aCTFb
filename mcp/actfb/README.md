@@ -20,8 +20,9 @@ token (created per user in the admin UI with scoped permission grants).
 `actfb_task_create` creates all four task types: `FLAG` (requires
 `acceptedAnswers`), `MANUAL` (reviewer-checked, no flags), `INSTANCE`
 (template UUID + published version; requires `deployment_templates.use`),
-and `EXTENSION` (requires `extensionKey` and an installed provider —
-backend 422 findings surface verbatim).
+and `EXTENSION` (requires `extensionKey` + `checkerKey`, the latter
+defaulting to `extensionKey`, and an installed provider — backend 422
+is honest failure and findings surface verbatim).
 
 ```sh
 bun install

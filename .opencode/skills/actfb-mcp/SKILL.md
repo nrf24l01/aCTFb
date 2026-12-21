@@ -61,8 +61,9 @@ namespace (Code Mode: `tools.actfb.<tool_name>`).
 - **Tasks**: `actfb_task_create` for all four task types: `FLAG`
   (`acceptedAnswers`), `MANUAL` (reviewer-checked, no flags), `INSTANCE`
   (template + published version; requires `deployment_templates.use`),
-  `EXTENSION` (`extensionKey`; needs an installed provider — backend 422
-  findings surface verbatim).
+  `EXTENSION` (`extensionKey` + `checkerKey`, defaulting to `extensionKey`;
+  needs installed provider — backend 422 is honest failure and findings
+  surface verbatim).
 - **Bindings**: `actfb_pentest_bind` (PENTEST module config).
 - **Instances**: `actfb_instance_start` (202 PROVISIONING),
   `actfb_instance_status`, `actfb_instance_wait_running` (polls to
